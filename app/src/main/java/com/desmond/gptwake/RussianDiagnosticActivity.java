@@ -123,6 +123,8 @@ public final class RussianDiagnosticActivity extends Activity {
     }
 
     private float[] capture(int id) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            throw new SecurityException("Микрофон не разрешён");
         int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         if (min <= 0) throw new IllegalStateException("Неподдерживаемый аудиоформат");
         AudioRecord mic = new AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO,
