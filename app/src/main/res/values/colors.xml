@@ -6,13 +6,13 @@
   literals exist only for the surfaces that are drawn before any Compose code runs, or that the
   system draws on our behalf: the adaptive launcher icon and the splash window.
 
-  Seed is #FFFF6A3D (warm coral); the light and deep tones are the same hue family.
+  Seed is #FF102E45 (warm coral); the light and deep tones are the same hue family.
 -->
 <resources>
     <color name="brand_coral">#FFFF6A3D</color>
-    <color name="brand_coral_light">#FFFF7C4E</color>
-    <color name="brand_coral_deep">#FFE24E27</color>
+    <color name="brand_coral_light">#FF146080</color>
+    <color name="brand_coral_deep">#FF050D16</color>
 
     <!-- Splash background: a light tint of the same hue, so the icon reads calmly on it. -->
-    <color name="brand_splash_background">#FFFFDBCF</color>
+    <color name="brand_splash_background">#FF050D16</color>
 </resources>
