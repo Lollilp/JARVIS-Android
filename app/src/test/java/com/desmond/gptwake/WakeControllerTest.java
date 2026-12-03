@@ -25,6 +25,7 @@ public class WakeControllerTest {
     private MockedStatic<AudioStateMonitor> monitor;
     private MockedStatic<GptLauncher> launcher;
     private KwsEngine engine;
+    private WakeFeedback feedback;
     private WakeController controller;
     private final List<Runnable> delayed = new ArrayList<>();
 
@@ -46,7 +47,8 @@ public class WakeControllerTest {
                     delayed.add(call.getArgument(0));
                     return mock(ScheduledFuture.class);
                 });
-        controller = new WakeController(RuntimeEnvironment.getApplication(), engine, executor);
+        feedback = mock(WakeFeedback.class);
+        controller = new WakeController(RuntimeEnvironment.getApplication(), engine, executor, feedback);
     }
 
     @After
@@ -61,6 +63,32 @@ public class WakeControllerTest {
         controller.start();
         controller.onFirstFrame();
         assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+    }
+
+    @Test
+    public void lockedWakeUsesNotificationAndNeverLaunchesDirectly() {
+        listen();
+        when(feedback.locked()).thenReturn(true);
+        monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
+        controller.onKeyword("wake");
+        delayed.get(delayed.size() - 1).run();
+        verify(feedback).play(any());
+        verify(feedback).notifyLocked();
+        launcher.verifyNoInteractions();
+        assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+    }
+
+    @Test
+    public void testModeDoesNotPlayOrLaunch() {
+        listen();
+        boolean old = Cfg.evalMode;
+        Cfg.evalMode = true;
+        try {
+            controller.onKeyword("wake");
+            verify(feedback, never()).play(any());
+            verify(feedback, never()).notifyLocked();
+            launcher.verifyNoInteractions();
+        } finally { Cfg.evalMode = old; }
     }
 
     @Test
