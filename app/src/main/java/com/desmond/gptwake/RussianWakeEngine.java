@@ -19,7 +19,8 @@ import org.vosk.LogLevel;
 final class RussianWakeEngine {
     private static final int RATE = 16000, WINDOW = 512;
     private static final String[] PHRASES = {
-        RussianWakeGate.TARGET, "привет как дела", "джарвис", "добрый вечер джарвис",
+        RussianWakeGate.TARGET, RussianWakeGate.READY, RussianWakeGate.DIAGNOSTIC,
+        RussianWakeGate.DISMISS, "привет как дела", "джарвис", "добрый вечер джарвис",
         "привет друг", "привет джарвис включи музыку", "привет жарко",
         "привет алекс", "привет сервис", "что нового", "доброе утро", "привет", "[unk]"
     };
@@ -30,7 +31,7 @@ final class RussianWakeEngine {
     private final float[] window = new float[WINDOW];
     private int length;
     private long generation, pendingGeneration;
-    private Future<Boolean> pending;
+    private Future<String> pending;
     private boolean active, closed;
 
     static RussianWakeEngine load(Context context, AssetManager assets) throws Exception {
@@ -84,12 +85,12 @@ final class RussianWakeEngine {
         if (!active || closed) return null;
         if (rate != RATE) throw new IllegalArgumentException("Expected 16 kHz audio");
         if (pending != null && pending.isDone()) {
-            boolean hit;
+            String hit;
             try { hit = pending.get(); }
             catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(e); }
             catch (ExecutionException e) { throw new IllegalStateException(e.getCause()); }
             pending = null;
-            if (hit && pendingGeneration == generation) return RussianWakeGate.TARGET;
+            if (hit != null && pendingGeneration == generation) return hit;
         }
         for (int i = 0; i < samples.length;) {
             int n = Math.min(WINDOW-length, samples.length-i);
@@ -115,9 +116,9 @@ final class RussianWakeEngine {
                         long start = System.nanoTime();
                         String free = decode(pcm,false);
                         // Run the second recognizer only for exact free-mode candidates.
-                        boolean hit = RussianWakeGate.TARGET.equals(free)
-                                && RussianWakeGate.matches(free,decode(pcm,true));
-                        L.i("RU_ASR_STATS decodeMs="+(System.nanoTime()-start)/1000000+" matched="+hit);
+                        String hit = RussianWakeGate.allowed(free)
+                                ? RussianWakeGate.command(free,decode(pcm,true)) : null;
+                        L.i("RU_ASR_STATS decodeMs="+(System.nanoTime()-start)/1000000+" matched="+(hit!=null));
                         return hit;
                     } finally { Arrays.fill(pcm,(short)0); }
                 });

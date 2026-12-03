@@ -109,4 +109,16 @@
     <string name="monitor_decode">日志中最近一次俄语匹配解码：%1$s</string>
     <string name="monitor_cpu">进程 CPU 时间：%1$.1f 秒</string>
     <string name="monitor_note">CPU 时间仅为负载指标，不是实测耗电量。通过通知启动的会话不计入直接会话。</string>
+    <string name="local_title">本地指令</string>
+    <string name="local_pack_ok">已安装四段原版音频</string>
+    <string name="local_pack_missing">导入语音包以启用本地语音回复</string>
+    <string name="local_import">导入语音 ZIP</string>
+    <string name="local_import_fail">语音包不完整或不匹配</string>
+    <string name="local_help">仅俄语指令：Джарвис, ты здесь? · Джарвис, диагностика · Джарвис, отбой。仅在监听时有效；测试模式只记录。</string>
+    <string name="local_count">已执行本地指令：%1$d</string>
+    <string name="local_ok">正常</string>
+    <string name="local_not_ready">未就绪</string>
+    <string name="local_report_diagnostic">监听快照 — 模型：%1$s；麦克风：%2$s；已接受：%3$d；运行：%4$d 秒。</string>
+    <string name="local_report_dismiss">已取消待启动请求，恢复监听。</string>
+    <string name="local_report_ready">本地助手已响应。</string>
 </resources>

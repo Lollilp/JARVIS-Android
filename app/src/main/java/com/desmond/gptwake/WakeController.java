@@ -48,6 +48,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     private volatile long sessionStartedMs = -1;
     private volatile long sessionCpuStartMs;
     private volatile long confirmedVoiceSessions;
+    private volatile long localCommands;
+    private volatile String lastLocalReport = "";
 
     public WakeController(Context c) {
         this(c, new KwsEngine(), EXEC, new WakeFeedback(c));
@@ -202,8 +204,12 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 pauseForCommunication();
                 return;
             }
+            if (RussianWakeGate.local(keyword) && WakeWordStore.read(ctx).language == WakeLanguage.RUSSIAN) {
+                runLocal(keyword);
+                return;
+            }
             set(State.MIC_HANDOFF);
-            handoff();
+            handoff(this::launchChatGpt);
         });
     }
 
@@ -301,7 +307,45 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         });
     }
 
-    private void handoff() {
+    public long localCommands() { return localCommands; }
+    public String lastLocalReport() { return lastLocalReport; }
+
+    private void runLocal(String keyword) {
+        // Check the real listening state before releasing capture for audio playback.
+        boolean modelReady = kws.isLoaded();
+        boolean micReady = AudioProbe.isRunning() && AudioStateMonitor.hasOwnLiveCapture();
+        String clip;
+        if (RussianWakeGate.DIAGNOSTIC.equals(keyword)) {
+            clip = LocalVoicePack.DIAGNOSTIC;
+            lastLocalReport = ctx.getString(R.string.local_report_diagnostic,
+                    ctx.getString(modelReady ? R.string.local_ok : R.string.local_not_ready),
+                    ctx.getString(micReady ? R.string.local_ok : R.string.local_not_ready),
+                    acceptedHits, sessionElapsedMs()/1000L);
+        } else if (RussianWakeGate.DISMISS.equals(keyword)) {
+            clip = LocalVoicePack.DISMISS;
+            lastLocalReport = ctx.getString(R.string.local_report_dismiss);
+            if (feedback != null) { feedback.cancelNotification(); feedback.cancelLocalReport(); }
+        } else {
+            clip = LocalVoicePack.READY;
+            lastLocalReport = ctx.getString(R.string.local_report_ready);
+        }
+        localCommands++;
+        L.i("LOCAL_COMMAND_ACCEPTED command="+keyword);
+        set(State.MIC_HANDOFF);
+        handoff(() -> {
+            if (state != State.MIC_HANDOFF || stopped.get()) return;
+            if (hasCommunication()) { pauseForCommunication(); return; }
+            if (feedback != null) {
+                if (RussianWakeGate.DIAGNOSTIC.equals(keyword)) feedback.reportLocal(lastLocalReport);
+                feedback.play(clip, () -> stopped.get() || hasCommunication());
+            }
+            if (stopped.get()) return;
+            L.i("LOCAL_COMMAND_DONE command="+keyword);
+            reacquire();
+        });
+    }
+
+    private void handoff(Runnable next) {
         long t0 = SystemClock.elapsedRealtime();
         L.i("MIC_RELEASE_BEGIN");
         AudioProbe.setFeeding(false);
@@ -321,7 +365,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         L.i("MIC_RELEASE_DONE elapsedMs=" + (SystemClock.elapsedRealtime() - t0)
                 + " ownConfigStillPresent=" + AudioStateMonitor.hasOwnCaptureConfig());
 
-        later(this::launchChatGpt, HANDOFF_DRAIN_MS);
+        later(next, HANDOFF_DRAIN_MS);
     }
 
     private void launchChatGpt() {
@@ -485,7 +529,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 AudioStateMonitor.clearListener(this);
                 kws.release();
             } finally {
-                if (feedback != null) feedback.cancelNotification();
+                if (feedback != null) { feedback.cancelNotification(); feedback.cancelLocalReport(); }
                 set(State.STOPPED);
             }
         });

@@ -39,6 +39,8 @@ data class WakeUiState(
     val suppressed: Long = 0,
     val voiceConfirmed: Long = 0,
     val lastDecodeMs: Long? = null,
+    val localCommands: Long = 0,
+    val lastLocalReport: String = "",
 )
 
 /** Which setup step is still outstanding. Ordered; the banner offers the first unsatisfied one. */
@@ -113,6 +115,8 @@ fun rememberWakeUiState(): State<WakeUiState> {
                     suppressed = controller?.suppressedHits() ?: 0,
                     voiceConfirmed = controller?.confirmedVoiceSessions() ?: 0,
                     lastDecodeMs = lastMatchedDecode(),
+                    localCommands = controller?.localCommands() ?: 0,
+                    lastLocalReport = controller?.lastLocalReport().orEmpty(),
                 )
                 delay(700)
             }

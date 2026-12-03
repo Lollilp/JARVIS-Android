@@ -109,4 +109,16 @@
     <string name="monitor_decode">Last matching Russian decode in log: %1$s</string>
     <string name="monitor_cpu">Process CPU time: %1$.1f s</string>
     <string name="monitor_note">CPU time is a load indicator, not measured battery energy. Notification launches are not counted as confirmed direct sessions.</string>
+    <string name="local_title">Local commands</string>
+    <string name="local_pack_ok">Four original clips installed</string>
+    <string name="local_pack_missing">Import pack for spoken local responses</string>
+    <string name="local_import">Import voice ZIP</string>
+    <string name="local_import_fail">Voice pack is incomplete or does not match</string>
+    <string name="local_help">Russian commands only: Джарвис, ты здесь? · Джарвис, диагностика · Джарвис, отбой. Available while JARVIS is listening; test mode only logs.</string>
+    <string name="local_count">Local commands executed: %1$d</string>
+    <string name="local_ok">OK</string>
+    <string name="local_not_ready">not ready</string>
+    <string name="local_report_diagnostic">Listening snapshot — model: %1$s; microphone: %2$s; accepted: %3$d; uptime: %4$d s.</string>
+    <string name="local_report_dismiss">Pending launch dismissed; listening resumes.</string>
+    <string name="local_report_ready">Local assistant responded.</string>
 </resources>

@@ -71,9 +71,31 @@ public final class WakeFeedback {
             L.i("WAKE_LOCKED_NOTIFICATION_POSTED");
         } catch (Exception e) { L.e("WAKE_NOTIFICATION_FAIL", e); }
     }
+    void reportLocal(String report) {
+        try {
+            NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+            if (nm == null || !nm.areNotificationsEnabled()) return;
+            if (android.os.Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+            NotificationChannel ch=new NotificationChannel("local_report",ctx.getString(R.string.local_title),NotificationManager.IMPORTANCE_LOW);
+            ch.setShowBadge(false);
+            nm.createNotificationChannel(ch);
+            nm.notify(7318,new NotificationCompat.Builder(ctx,"local_report")
+                    .setSmallIcon(R.drawable.ic_mic).setContentTitle(ctx.getString(R.string.local_title))
+                    .setContentText(report).setStyle(new NotificationCompat.BigTextStyle().bigText(report))
+                    .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setLocalOnly(true)
+                    .setAutoCancel(true).setSilent(true).setTimeoutAfter(120000).build());
+        } catch(Exception e) { L.e("LOCAL_REPORT_FAIL",e); }
+    }
+    void cancelLocalReport() {
+        try {
+            NotificationManager nm=ctx.getSystemService(NotificationManager.class);
+            if(nm!=null) nm.cancel(7318);
+        } catch(Exception e) { L.e("LOCAL_REPORT_CANCEL_FAIL",e); }
+    }
     /** Runs on the existing serialized state worker with the microphone already released.
      * A bounded playback interval avoids delaying launch indefinitely. */
-    void play(BooleanSupplier abort) {
+    void play(BooleanSupplier abort) { play(LocalVoicePack.GREETING, abort); }
+    void play(String clip, BooleanSupplier abort) {
         if (!enabled(ctx) || abort.getAsBoolean()) return;
         AudioManager am = ctx.getSystemService(AudioManager.class);
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
@@ -95,20 +117,20 @@ public final class WakeFeedback {
         try {
             focused = am.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
             if (!focused || abort.getAsBoolean()) return;
-            if (GreetingStore.installed(ctx)) {
-                try (java.io.FileInputStream in = new java.io.FileInputStream(GreetingStore.file(ctx))) {
+            if (LocalVoicePack.available(ctx,clip)) {
+                try (java.io.FileInputStream in = new java.io.FileInputStream(LocalVoicePack.file(ctx,clip))) {
                     player = new MediaPlayer();
                     player.setAudioAttributes(attrs);
                     player.setDataSource(in.getFD());
                     player.prepare();
-                    L.i("WAKE_SOUND_SOURCE original");
+                    L.i("WAKE_SOUND_SOURCE original clip="+clip);
                 } catch (Exception error) {
                     if (player != null) player.release();
                     player = null;
                     L.e("WAKE_ORIGINAL_LOAD_FAIL", error);
                 }
             }
-            if (player == null) {
+            if (player == null && LocalVoicePack.GREETING.equals(clip)) {
                 player = MediaPlayer.create(ctx, R.raw.jarvis_greeting, attrs, 0);
                 L.i("WAKE_SOUND_SOURCE fallback");
             }

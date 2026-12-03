@@ -94,4 +94,16 @@
     <string name="monitor_decode">ログ内の直近のロシア語一致処理: %1$s</string>
     <string name="monitor_cpu">プロセス CPU 時間: %1$.1f 秒</string>
     <string name="monitor_note">CPU 時間は負荷の指標であり、消費電力の測定値ではありません。通知経由の起動は含みません。</string>
+    <string name="local_title">ローカルコマンド</string>
+    <string name="local_pack_ok">オリジナル音声4個を設定済み</string>
+    <string name="local_pack_missing">音声応答用パックを読み込んでください</string>
+    <string name="local_import">音声 ZIP を読み込む</string>
+    <string name="local_import_fail">パックが不完全、または一致しません</string>
+    <string name="local_help">ロシア語のみ：Джарвис, ты здесь? · Джарвис, диагностика · Джарвис, отбой。待機中のみ有効。テストモードは記録のみ。</string>
+    <string name="local_count">ローカル実行数: %1$d</string>
+    <string name="local_ok">正常</string>
+    <string name="local_not_ready">未準備</string>
+    <string name="local_report_diagnostic">待機状態 — モデル: %1$s; マイク: %2$s; 受理: %3$d; 稼働: %4$d 秒。</string>
+    <string name="local_report_dismiss">保留中の起動を取り消し、待機に戻ります。</string>
+    <string name="local_report_ready">ローカル応答済み。</string>
 </resources>

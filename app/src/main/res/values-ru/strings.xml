@@ -94,4 +94,16 @@
     <string name="monitor_decode">Последнее совпадение Vosk в журнале: %1$s</string>
     <string name="monitor_cpu">Время CPU процесса: %1$.1f с</string>
     <string name="monitor_note">Время CPU — показатель нагрузки, а не измеренный расход энергии. Запуски через уведомление не входят в подтверждённые прямые сеансы.</string>
+    <string name="local_title">Локальные команды</string>
+    <string name="local_pack_ok">Установлены четыре оригинальные реплики</string>
+    <string name="local_pack_missing">Импортируйте пакет для голосовых ответов</string>
+    <string name="local_import">Импортировать голосовой ZIP</string>
+    <string name="local_import_fail">Пакет неполный или не совпадает с утверждённым</string>
+    <string name="local_help">Команды: Джарвис, ты здесь? · Джарвис, диагностика · Джарвис, отбой. Работают при прослушивании; тестовый режим только регистрирует команды.</string>
+    <string name="local_count">Выполнено локальных команд: %1$d</string>
+    <string name="local_ok">исправен</string>
+    <string name="local_not_ready">не готов</string>
+    <string name="local_report_diagnostic">Снимок прослушивания — модель: %1$s; микрофон: %2$s; принято: %3$d; работа: %4$d с.</string>
+    <string name="local_report_dismiss">Ожидающий запуск отменён; возвращаюсь к прослушиванию.</string>
+    <string name="local_report_ready">Локальный помощник ответил.</string>
 </resources>

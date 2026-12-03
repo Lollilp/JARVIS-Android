@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.desmond.gptwake.GreetingStore
+import com.desmond.gptwake.LocalVoicePack
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -191,7 +192,9 @@ private fun ScreenBody(
 
     // Full width: these lines are long and monospaced.
     MonitorCard(ui)
-    WakeFeedbackCard()
+    var voicePackRevision by remember { mutableIntStateOf(0) }
+    WakeFeedbackCard(voicePackRevision)
+    LocalCommandsCard(ui) { voicePackRevision++ }
     EventsCard(ui.events)
 
     Text(
@@ -236,7 +239,7 @@ private fun StatusCard(ui: WakeUiState, phrase: String, compact: Boolean, onTogg
         ) {
             Text("J.A.R.V.I.S.", style = MaterialTheme.typography.headlineMedium,
                 color = scheme.primary)
-            Text("1.8  •  BETA", style = MaterialTheme.typography.labelMedium,
+            Text("1.9  •  BETA", style = MaterialTheme.typography.labelMedium,
                 color = scheme.onSurfaceVariant)
             ListeningIndicator(mode = mode, amplitude = { level },
                 modifier = Modifier.size(if (compact) 160.dp else 220.dp))
@@ -658,10 +661,10 @@ private fun PermissionRow(
 }
 
 @Composable
-private fun WakeFeedbackCard() {
+private fun WakeFeedbackCard(voicePackRevision: Int) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var imported by remember { mutableStateOf(GreetingStore.installed(context)) }
+    var imported by remember(voicePackRevision) { mutableStateOf(GreetingStore.installed(context)) }
     var busy by remember { mutableStateOf(false) }
     var rejected by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -683,11 +686,42 @@ private fun WakeFeedbackCard() {
         })
     }) {
         Hint(stringResource(R.string.wake_feedback_help))
-        Text(stringResource(if (imported) R.string.greeting_imported else R.string.greeting_missing))
+        Text(stringResource(if (imported || GreetingStore.installed(context)) R.string.greeting_imported else R.string.greeting_missing))
         OutlinedButton(onClick = { picker.launch(arrayOf("audio/*", "application/octet-stream", "application/wav")) }, enabled = !busy) {
             Text(stringResource(R.string.greeting_import))
         }
         if (rejected) Text(stringResource(R.string.greeting_rejected), color = MaterialTheme.colorScheme.error)
+    }
+}
+
+@Composable
+private fun LocalCommandsCard(ui: WakeUiState, onImported: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var installed by remember { mutableStateOf(LocalVoicePack.installed(context)) }
+    var busy by remember { mutableStateOf(false) }
+    var rejected by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            busy = true
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { LocalVoicePack.importApproved(context.applicationContext, uri) }
+                installed = LocalVoicePack.installed(context)
+                if (ok) onImported()
+                rejected = !ok
+                busy = false
+            }
+        }
+    }
+    SectionCard(stringResource(R.string.local_title)) {
+        Text(stringResource(if (installed) R.string.local_pack_ok else R.string.local_pack_missing))
+        OutlinedButton(onClick = { picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, enabled = !busy) {
+            Text(stringResource(R.string.local_import))
+        }
+        if (rejected) Text(stringResource(R.string.local_import_fail), color = MaterialTheme.colorScheme.error)
+        Hint(stringResource(R.string.local_help))
+        Text(stringResource(R.string.local_count, ui.localCommands))
+        if (ui.lastLocalReport.isNotEmpty()) Text(ui.lastLocalReport)
     }
 }
 
