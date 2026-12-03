@@ -64,6 +64,10 @@ public final class WakeWordStore {
     public static void save(Context c, String phrase, WakeLanguage language,
                             WakeWordTokenizer.Result result) {
         if (!result.ok) throw new IllegalArgumentException("Cannot save an invalid wake phrase");
+        if (language == WakeLanguage.RUSSIAN) {
+            saveRussian(c);
+            return;
+        }
         if (language == WakeLanguage.ZH_EN) {
             save(c, phrase, result.keywordLine);
             return;
@@ -72,6 +76,12 @@ public final class WakeWordStore {
                 .putString("language", language.id).putString("japanese_reading", result.readable)
                 .remove("line").commit();
         L.i("WAKEWORD_SAVED language=ja phrase=" + phrase + " reading=" + result.readable);
+    }
+
+    public static void saveRussian(Context c) {
+        sp(c).edit().putString("phrase", "Привет, Джарвис")
+            .putString("language", WakeLanguage.RUSSIAN.id).remove("line")
+            .remove("japanese_reading").commit();
     }
 
     public static void reset(Context c) {
