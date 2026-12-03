@@ -87,4 +87,9 @@
     <!-- Notification -->
     <string name="action_stop_listening">Stop listening</string>
     <string name="notification_channel_desc">Shows whether wake word listening is running</string>
+    <string name="language_russian">Russian (beta)</string>
+    <string name="russian_filter_label">Vosk · dual filter</string>
+    <string name="russian_filter_title">Russian voice filter</string>
+    <string name="russian_filter_help">Exact agreement between two recognizers. Sensitivity threshold does not apply.</string>
+    <string name="russian_wake_help">Say Привет, Джарвис on its own. Both local recognizers must agree. To switch language, choose another language and apply a phrase.</string>
 </resources>
