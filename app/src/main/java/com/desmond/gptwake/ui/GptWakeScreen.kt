@@ -219,31 +219,22 @@ private fun StatusCard(ui: WakeUiState, phrase: String, compact: Boolean, onTogg
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = container),
     ) {
-        Column(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ListeningIndicator(
-                    mode = mode,
-                    amplitude = { level },
-                    modifier = Modifier.size(80.dp),
-                )
-                Column(Modifier.weight(1f).padding(start = 24.dp)) {
-                    Text(statusLabel(ui), style = MaterialTheme.typography.headlineMedium)
-                    // The armed phrase is the single most useful fact here, so it sits with the
-                    // state rather than only in the card below.
-                    Text(
-                        phrase,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-                if (!compact) ServiceButton(ui.foreground, onToggle)
-            }
-            if (compact) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    ServiceButton(ui.foreground, onToggle)
-                }
-            }
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("J.A.R.V.I.S.", style = MaterialTheme.typography.headlineMedium,
+                color = scheme.primary)
+            Text("1.6  •  BETA", style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant)
+            ListeningIndicator(mode = mode, amplitude = { level },
+                modifier = Modifier.size(if (compact) 160.dp else 220.dp))
+            Text(statusLabel(ui), style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center)
+            Text(phrase, style = MaterialTheme.typography.titleMedium,
+                color = scheme.primary, textAlign = TextAlign.Center)
+            ServiceButton(ui.foreground, onToggle)
 
             Text(
                 buildString {
@@ -360,7 +351,8 @@ private fun WakeWordCard(
             color = MaterialTheme.colorScheme.primary,
         )
         Text(
-            if (current.language == WakeLanguage.JAPANESE) current.japaneseReading
+            if (current.language == WakeLanguage.RUSSIAN) "Vosk · 2/2"
+            else if (current.language == WakeLanguage.JAPANESE) current.japaneseReading
             else current.keywordLine.substringBefore(" @"),
             style = MaterialTheme.typography.bodySmall,
             fontFamily = FontFamily.Monospace,
