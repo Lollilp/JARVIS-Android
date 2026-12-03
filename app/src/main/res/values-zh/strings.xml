@@ -87,4 +87,9 @@
     <!-- 通知 -->
     <string name="action_stop_listening">停止监听</string>
     <string name="notification_channel_desc">显示唤醒词监听是否在运行</string>
+    <string name="language_russian">俄语（测试版）</string>
+    <string name="russian_filter_label">Vosk · 双重筛选</string>
+    <string name="russian_filter_title">俄语语音筛选</string>
+    <string name="russian_filter_help">两次识别结果必须完全一致。不使用灵敏度阈值。</string>
+    <string name="russian_wake_help">单独说出 Привет, Джарвис。切换语言时请选择其他语言并应用唤醒词。</string>
 </resources>
