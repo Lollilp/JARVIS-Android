@@ -1,0 +1,97 @@
+name: JARVIS Russian on-device diagnostic
+
+on:
+  push:
+    branches: [russian-device-test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" || sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Fetch offline Russian diagnostic model
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="sherpa-onnx-whisper-tiny.tar.bz2"
+          mkdir -p "$RUNNER_TEMP/ru-model" app/src/main/assets-ru-test/ru
+          gh release download asr-models --repo k2-fsa/sherpa-onnx --pattern "$archive" --dir "$RUNNER_TEMP/ru-model"
+          sha256sum "$RUNNER_TEMP/ru-model/$archive" | tee model-archive-sha256.txt
+          tar -xjf "$RUNNER_TEMP/ru-model/$archive" -C "$RUNNER_TEMP/ru-model"
+          for f in tiny-encoder.int8.onnx tiny-decoder.int8.onnx tiny-tokens.txt; do
+            cp "$RUNNER_TEMP/ru-model/sherpa-onnx-whisper-tiny/$f" app/src/main/assets-ru-test/ru/
+          done
+      - name: Compile isolated diagnostic APK
+        run: ./gradlew --no-daemon :app:assembleRelease
+      - name: Inspect packaged permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find app/build/outputs/apk/release -name '*release-unsigned.apk' -print -quit)"
+          test -n "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump permissions "$apk" | tee permissions.txt
+          if grep -E 'android\.permission\.(BIND_NOTIFICATION_LISTENER_SERVICE|INTERNET|READ_SMS|READ_CONTACTS|SYSTEM_ALERT_WINDOW|RECEIVE_BOOT_COMPLETED|FOREGROUND_SERVICE|POST_NOTIFICATIONS)' permissions.txt; then exit 1; fi
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump xmltree --file AndroidManifest.xml "$apk" > packaged-manifest.txt
+          if grep -E 'VoiceNotificationListener|BIND_NOTIFICATION_LISTENER_SERVICE|WakeService|BootReceiver|ShimActivity' packaged-manifest.txt; then exit 1; fi
+          sha256sum "$apk" > sha256.txt
+      - name: Sign one-time test APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          apk="$(find app/build/outputs/apk/release -name '*release-unsigned.apk' -print -quit)"
+          test -n "$apk"
+          export TEST_KEY_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$TEST_KEY_PASSWORD"
+          ks="$RUNNER_TEMP/jarvis-test.p12"
+          trap 'rm -f "$ks"' EXIT
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$ks" -storepass:env TEST_KEY_PASSWORD -alias jarvis-test -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=JARVIS Android Test Build"
+          "$bt/zipalign" -P 16 -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+          mkdir -p test-apk
+          "$bt/apksigner" sign --ks "$ks" --ks-key-alias jarvis-test --ks-pass env:TEST_KEY_PASSWORD --out test-apk/JARVIS-RU-diagnostic.apk "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs test-apk/JARVIS-RU-diagnostic.apk | tee test-apk/signature.txt
+          "$bt/zipalign" -c -P 16 4 test-apk/JARVIS-RU-diagnostic.apk
+          "$bt/aapt2" dump permissions test-apk/JARVIS-RU-diagnostic.apk > test-apk/permissions.txt
+          cmp permissions.txt test-apk/permissions.txt
+          (cd test-apk && sha256sum JARVIS-RU-diagnostic.apk > SHA256SUMS.txt)
+      - name: Upload signed test APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: JARVIS-RU-diagnostic-APK
+          path: test-apk/
+          if-no-files-found: error
+          retention-days: 3
+      - name: Upload review reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: russian-device-test-reports
+          if-no-files-found: warn
+          path: |
+            model-archive-sha256.txt
+            permissions.txt
+            packaged-manifest.txt
+            sha256.txt
+
