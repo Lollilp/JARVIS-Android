@@ -118,4 +118,6 @@
     <string name="device_standby">待機：再開と取消のみ。マイクは待機中</string>
     <string name="device_active">通常モードに復帰</string>
     <string name="device_help">ロシア語の時刻・ライト・カメラ・設定・音量・待機コマンド。時刻は別のオフライン音声。点灯にはロック解除、カメラと設定には通知タップが必要。</string>
+    <string name="greeting_local_report">挨拶しました。コマンド待機中。</string>
+    <string name="explicit_gpt_help">ロシア語モード：Привет, Джарвис は挨拶のみ。Джарвис, запусти GPT または Джарвис, запусти чат で ChatGPT を起動。待機モードでは先に再開してください。</string>
 </resources>

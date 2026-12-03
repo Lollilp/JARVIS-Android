@@ -79,6 +79,54 @@ public class WakeControllerTest {
     }
 
     @Test
+    public void russianGreetingStaysLocalEvenWhenLocked() {
+        WakeWordStore.saveRussian(RuntimeEnvironment.getApplication());
+        listen();
+        when(feedback.locked()).thenReturn(true);
+        monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
+        controller.onKeyword(RussianWakeGate.TARGET);
+        delayed.get(delayed.size()-1).run();
+        verify(feedback).play(eq(LocalVoicePack.GREETING), any());
+        verify(feedback, never()).notifyLocked();
+        launcher.verifyNoInteractions();
+        assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+    }
+
+    @Test
+    public void explicitRussianGptCommandUsesDismissClipAndLockedNotification() {
+        WakeWordStore.saveRussian(RuntimeEnvironment.getApplication());
+        listen();
+        when(feedback.locked()).thenReturn(true);
+        monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
+        controller.onKeyword(RussianWakeGate.GPT_PHRASES[0]);
+        delayed.get(delayed.size()-1).run();
+        verify(feedback).play(eq(LocalVoicePack.DISMISS), any());
+        verify(feedback).notifyLocked();
+        launcher.verifyNoInteractions();
+        assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+    }
+
+    @Test
+    public void explicitRussianGptCommandLaunchesWhenUnlocked() {
+        WakeWordStore.saveRussian(RuntimeEnvironment.getApplication());
+        listen();
+        controller.onKeyword(RussianWakeGate.GPT_PHRASES[0]);
+        delayed.get(delayed.size()-1).run();
+        launcher.verify(() -> GptLauncher.launchDirect(any()));
+        assertEquals(WakeController.State.CHATGPT_LAUNCHING, controller.state());
+    }
+
+    @Test
+    public void unknownRussianCommandCannotLaunch() {
+        WakeWordStore.saveRussian(RuntimeEnvironment.getApplication());
+        listen();
+        controller.onKeyword("джарвис запусти");
+        verify(feedback, never()).notifyLocked();
+        launcher.verifyNoInteractions();
+        assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+    }
+
+    @Test
     public void testModeDoesNotPlayOrLaunch() {
         listen();
         boolean old = Cfg.evalMode;

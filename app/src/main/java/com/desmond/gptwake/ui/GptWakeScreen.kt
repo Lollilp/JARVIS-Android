@@ -719,6 +719,7 @@ private fun LocalCommandsCard(ui: WakeUiState, onImported: () -> Unit) {
             Text(stringResource(R.string.local_import))
         }
         if (rejected) Text(stringResource(R.string.local_import_fail), color = MaterialTheme.colorScheme.error)
+        Hint(stringResource(R.string.explicit_gpt_help))
         Hint(stringResource(R.string.local_help))
         Hint(stringResource(R.string.device_help))
         Text(stringResource(R.string.local_count, ui.localCommands))

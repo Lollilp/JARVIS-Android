@@ -210,13 +210,22 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 pauseForCommunication();
                 return;
             }
-            if (RussianWakeGate.local(keyword) && WakeWordStore.read(ctx).language == WakeLanguage.RUSSIAN) {
-                if (RussianWakeGate.device(keyword)) runDevice(keyword);
-                else runLocal(keyword);
-                return;
+            boolean russian = WakeWordStore.read(ctx).language == WakeLanguage.RUSSIAN;
+            if (russian) {
+                if (RussianWakeGate.local(keyword)) {
+                    if (RussianWakeGate.device(keyword)) runDevice(keyword);
+                    else runLocal(keyword);
+                    return;
+                }
+                // In Russian mode only explicit GPT phrases may enter the ChatGPT launch path.
+                if (!RussianWakeGate.launchesGpt(keyword)) {
+                    L.i("RU_COMMAND_NOT_ALLOWED");
+                    resumeListening(false);
+                    return;
+                }
             }
             set(State.MIC_HANDOFF);
-            handoff(this::launchChatGpt);
+            handoff(() -> launchChatGpt(russian));
         });
     }
 
@@ -378,7 +387,10 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         boolean modelReady = kws.isLoaded();
         boolean micReady = AudioProbe.isRunning() && AudioStateMonitor.hasOwnLiveCapture();
         String clip;
-        if (RussianWakeGate.DIAGNOSTIC.equals(keyword)) {
+        if (RussianWakeGate.TARGET.equals(keyword)) {
+            clip = LocalVoicePack.GREETING;
+            lastLocalReport = ctx.getString(R.string.greeting_local_report);
+        } else if (RussianWakeGate.DIAGNOSTIC.equals(keyword)) {
             clip = LocalVoicePack.DIAGNOSTIC;
             lastLocalReport = ctx.getString(R.string.local_report_diagnostic,
                     ctx.getString(modelReady ? R.string.local_ok : R.string.local_not_ready),
@@ -431,7 +443,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         later(next, HANDOFF_DRAIN_MS);
     }
 
-    private void launchChatGpt() {
+    private void launchChatGpt(boolean explicitRussianCommand) {
         if (state != State.MIC_HANDOFF) return;
         if (hasCommunication()) {
             pauseForCommunication();
@@ -440,7 +452,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         if (feedback != null) {
             try {
                 feedback.cancelNotification();
-                feedback.play(() -> stopped.get() || hasCommunication());
+                if (explicitRussianCommand) feedback.play(LocalVoicePack.DISMISS, () -> stopped.get() || hasCommunication());
+                else feedback.play(() -> stopped.get() || hasCommunication());
             } catch (Exception e) { L.e("WAKE_FEEDBACK_FAIL", e); }
             if (stopped.get()) return;
             if (hasCommunication()) {

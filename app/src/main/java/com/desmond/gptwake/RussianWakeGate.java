@@ -6,6 +6,15 @@ package com.desmond.gptwake;
  */
 final class RussianWakeGate {
     static final String TARGET = "привет джарвис";
+    // Vosk returns spoken Russian tokens, not necessarily the Latin acronym.
+    static final String[] GPT_PHRASES = {"джарвис запусти джи пи ти",
+        "джарвис запусти джипити", "джарвис запусти джипи ти",
+        "джарвис запусти гэ пэ тэ", "джарвис запусти гпт",
+        "джарвис запусти чат"};
+    static boolean launchesGpt(String phrase) {
+        for (String candidate : GPT_PHRASES) if (candidate.equals(phrase)) return true;
+        return false;
+    }
     static final String READY = "джарвис ты здесь";
     static final String DIAGNOSTIC = "джарвис диагностика";
     static final String DISMISS = "джарвис отбой";
@@ -28,10 +37,10 @@ final class RussianWakeGate {
     static boolean time(String phrase) { return TIME.equals(phrase) || TIME2.equals(phrase) || TIME3.equals(phrase); }
     static boolean standbyAllows(String phrase) { return ACTIVATE.equals(phrase) || DISMISS.equals(phrase); }
     static boolean local(String phrase) {
-        return READY.equals(phrase) || DIAGNOSTIC.equals(phrase) || DISMISS.equals(phrase) || device(phrase);
+        return TARGET.equals(phrase) || READY.equals(phrase) || DIAGNOSTIC.equals(phrase) || DISMISS.equals(phrase) || device(phrase);
     }
     static boolean allowed(String phrase) {
-        return TARGET.equals(phrase) || local(phrase);
+        return local(phrase) || launchesGpt(phrase);
     }
     static String command(String free,String restricted) {
         if(free==null || restricted==null) return null;

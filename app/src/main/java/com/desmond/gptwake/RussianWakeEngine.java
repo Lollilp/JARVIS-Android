@@ -28,6 +28,7 @@ final class RussianWakeEngine {
     private static String grammar() {
         java.util.List<String> phrases = new java.util.ArrayList<>(Arrays.asList(PHRASES));
         phrases.addAll(Arrays.asList(RussianWakeGate.DEVICE));
+        phrases.addAll(Arrays.asList(RussianWakeGate.GPT_PHRASES));
         return new JSONArray(phrases).toString();
     }
     private final Model model;

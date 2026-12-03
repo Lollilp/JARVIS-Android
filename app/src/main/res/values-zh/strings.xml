@@ -133,4 +133,6 @@
     <string name="device_standby">待机：仅唤醒和取消指令；麦克风仍在监听</string>
     <string name="device_active">已恢复工作模式</string>
     <string name="device_help">俄语时间、手电筒、相机、设置、音量和待机指令。时间使用独立离线语音。打开手电筒需解锁，相机和设置需点击通知。</string>
+    <string name="greeting_local_report">已问候，正在等待指令。</string>
+    <string name="explicit_gpt_help">俄语模式：Привет, Джарвис 仅问候。Джарвис, запусти GPT 或 Джарвис, запусти чат 启动 ChatGPT。其他指令无需先问候；待机时请先激活。</string>
 </resources>

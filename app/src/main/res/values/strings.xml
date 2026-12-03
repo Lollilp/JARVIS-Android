@@ -133,4 +133,6 @@
     <string name="device_standby">Standby: only activate or dismiss commands; microphone still listening</string>
     <string name="device_active">Active mode restored</string>
     <string name="device_help">Time: Джарвис, сколько время? / который час?; фонарь, камера, настройки, тише, громче, режим ожидания, активируйся. Time uses a distinct offline neural voice. Flashlight on requires unlocked screen. Camera/settings require notification tap.</string>
+    <string name="greeting_local_report">Greeting acknowledged; listening for commands.</string>
+    <string name="explicit_gpt_help">Russian: Привет, Джарвис only greets. Джарвис, запусти GPT (spoken джи пи ти) or Джарвис, запусти чат requests ChatGPT. Other local commands do not require a greeting. Standby: activate first.</string>
 </resources>
