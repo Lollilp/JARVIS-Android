@@ -12,9 +12,10 @@ import org.robolectric.annotation.Config
 @Config(sdk = [32, 34])
 class PermissionsTest {
     @Test
-    fun missingNotificationsDoesNotHideRequiredOverlayStep() {
-        assertEquals(SetupStep.OVERLAY, Permissions(true, false, false, true).listeningStep)
-        assertEquals(SetupStep.DONE, Permissions(true, false, true, true).listeningStep)
+    fun notificationPermissionRequiredBeforeListening() {
+        assertEquals(SetupStep.NOTIFICATIONS, Permissions(true, false, false, true).listeningStep)
+        assertEquals(SetupStep.OVERLAY, Permissions(true, true, false, true).listeningStep)
+        assertEquals(SetupStep.DONE, Permissions(true, true, true, true).listeningStep)
         assertEquals(SetupStep.MIC, Permissions(false, false, false, false).listeningStep)
     }
 
