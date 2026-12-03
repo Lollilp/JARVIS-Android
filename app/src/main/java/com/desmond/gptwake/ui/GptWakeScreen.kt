@@ -372,9 +372,18 @@ private fun WakeWordCard(
             for (option in WakeLanguage.values()) {
                 FilterChip(
                     selected = language == option,
-                    onClick = { languageId = option.id },
+                    onClick = {
+                        languageId = option.id
+                        if (option == WakeLanguage.RUSSIAN) {
+                            WakeWordStore.saveRussian(context)
+                            onApplied("Привет, Джарвис")
+                            typed = ""
+                            reading = ""
+                        }
+                    },
                     label = {
-                        Text(stringResource(if (option == WakeLanguage.JAPANESE)
+                        if (option == WakeLanguage.RUSSIAN) Text("Русский (beta)")
+                        else Text(stringResource(if (option == WakeLanguage.JAPANESE)
                             R.string.language_japanese else R.string.language_chinese_english))
                     },
                     modifier = Modifier.testTag("wakeLanguage-${option.id}"),
@@ -382,7 +391,9 @@ private fun WakeWordCard(
             }
         }
 
-        OutlinedTextField(
+        if (language == WakeLanguage.RUSSIAN) {
+            Hint("Команда: Привет, Джарвис. Два локальных распознавания должны совпасть. Для смены языка выберите другой вариант и примените фразу.")
+        } else OutlinedTextField(
             value = typed,
             onValueChange = { typed = it },
             label = { Text(stringResource(if (japanese) R.string.wake_word_hint_japanese
@@ -454,7 +465,7 @@ private fun WakeWordCard(
                     typed = ""
                     reading = ""
                 },
-                enabled = result != null && result.ok,
+                enabled = language != WakeLanguage.RUSSIAN && result != null && result.ok,
             ) { Text(stringResource(R.string.action_apply)) }
         }
     }
@@ -503,6 +514,12 @@ private fun SensitivityCard(
     language: WakeLanguage,
     modifier: Modifier = Modifier,
 ) {
+    if (language == WakeLanguage.RUSSIAN) {
+        SectionCard("Русский голосовой фильтр", modifier = modifier) {
+            Hint("Двойное точное совпадение. Порог чувствительности не применяется.")
+        }
+        return
+    }
     if (language == WakeLanguage.JAPANESE) {
         SectionCard(stringResource(R.string.japanese_matching_title), modifier = modifier) {
             Hint(stringResource(R.string.japanese_wake_help))
