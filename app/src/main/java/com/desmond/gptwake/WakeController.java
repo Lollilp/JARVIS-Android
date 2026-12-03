@@ -32,6 +32,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     private final Context ctx;
     private final KwsEngine kws;
+    private final WakeFeedback feedback;
     private final ScheduledExecutorService exec;
     private final AtomicBoolean started = new AtomicBoolean();
     private final AtomicBoolean stopped = new AtomicBoolean();
@@ -46,11 +47,16 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     private volatile long suppressedHits;
 
     public WakeController(Context c) {
-        this(c, new KwsEngine(), EXEC);
+        this(c, new KwsEngine(), EXEC, new WakeFeedback(c));
     }
 
     WakeController(Context c, KwsEngine kws, ScheduledExecutorService exec) {
+        this(c, kws, exec, null);
+    }
+
+    WakeController(Context c, KwsEngine kws, ScheduledExecutorService exec, WakeFeedback feedback) {
         this.ctx = c.getApplicationContext();
+        this.feedback = feedback;
         this.kws = kws;
         this.kws.setAppContext(this.ctx);
         this.exec = exec;
@@ -307,6 +313,23 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             pauseForCommunication();
             return;
         }
+        if (feedback != null) {
+            try {
+                feedback.cancelNotification();
+                feedback.play(() -> stopped.get() || hasCommunication());
+            } catch (Exception e) { L.e("WAKE_FEEDBACK_FAIL", e); }
+            if (stopped.get()) return;
+            if (hasCommunication()) {
+                pauseForCommunication();
+                return;
+            }
+            if (feedback.locked()) {
+                L.i("WAKE_LOCKED_WAIT_FOR_USER");
+                feedback.notifyLocked();
+                reacquire();
+                return;
+            }
+        }
         set(State.CHATGPT_LAUNCHING);
         launchStartedAt = SystemClock.elapsedRealtime();
         deeplinkTried = false;
@@ -437,6 +460,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 AudioProbe.bind(null, null);
                 AudioStateMonitor.clearListener(this);
                 kws.release();
+                if (feedback != null) feedback.cancelNotification();
             } finally {
                 set(State.STOPPED);
             }
@@ -457,6 +481,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     private void fail(String reason, Throwable error) {
         L.e(reason, error);
+        if (feedback != null) feedback.cancelNotification();
         AudioProbe.setFeeding(false);
         AudioProbe.stop();
         kws.releaseStream();
