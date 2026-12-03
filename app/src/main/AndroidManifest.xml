@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
-    <application android:allowBackup="false" android:label="JARVIS RU Test"
+    <application android:allowBackup="false" android:label="JARVIS Vosk Test"
         android:icon="@mipmap/ic_launcher" android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name="com.desmond.gptwake.RussianDiagnosticActivity" android:exported="true">
             <intent-filter>
