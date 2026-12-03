@@ -18,6 +18,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          ffmpeg -version | head -n 1
           python -m pip install vosk==0.3.45 piper-tts==1.3.0 numpy==2.5.3
           mkdir -p "$RUNNER_TEMP/ru-vosk" "$RUNNER_TEMP/piper-voices"
           curl --fail --location --retry 3 --max-time 180 https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip -o "$RUNNER_TEMP/ru-vosk/model.zip"
