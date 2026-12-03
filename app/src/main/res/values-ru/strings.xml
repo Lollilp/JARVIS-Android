@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 1.6 Beta</string>
+    <string name="app_name">JARVIS 1.7 Beta</string>
     <string name="tagline">Локальная активация · голосовой режим ChatGPT</string>
     <string name="status_title">Состояние</string>
     <string name="action_start">Начать</string>
@@ -77,4 +77,10 @@
     <string name="russian_filter_title">Русский голосовой фильтр</string>
     <string name="russian_filter_help">Два точных совпадения. Порог чувствительности не применяется.</string>
     <string name="russian_wake_help">Произнесите «Привет, Джарвис» отдельно. Оба локальных распознавания должны совпасть. Для смены языка выберите другой язык и примените фразу.</string>
+    <string name="wake_feedback_setting">Звук активации</string>
+    <string name="wake_feedback_help">Сигнал и приветствие при принятии команды. Тестовый режим без звука. При блокировке откройте ChatGPT через уведомление после разблокировки.</string>
+    <string name="wake_feedback_channel">JARVIS — голосовой вызов</string>
+    <string name="wake_feedback_open">Открыть ChatGPT</string>
+    <string name="wake_feedback_title">J.A.R.V.I.S. — команда принята</string>
+    <string name="wake_feedback_body">Разблокируйте телефон и откройте ChatGPT.</string>
 </resources>
