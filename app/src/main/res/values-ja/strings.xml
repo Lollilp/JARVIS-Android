@@ -120,4 +120,13 @@
     <string name="device_help">ロシア語の時刻・ライト・カメラ・設定・音量・待機コマンド。時刻は別のオフライン音声。点灯にはロック解除、カメラと設定には通知タップが必要。</string>
     <string name="greeting_local_report">挨拶しました。コマンド待機中。</string>
     <string name="explicit_gpt_help">ロシア語モード：Привет, Джарвис は挨拶のみ。Джарвис, запусти GPT または Джарвис, запусти чат で ChatGPT を起動。待機モードでは先に再開してください。</string>
+    <string name="neural_title">ニューラル音声 · Eugene</string>
+    <string name="neural_present">RuVoice インストール済み</string>
+    <string name="neural_missing">RuVoice が利用不可。録音を使用。</string>
+    <string name="neural_help">試聴前に待機を停止してください。ローカル合成のみ。元の挨拶を維持。</string>
+    <string name="neural_text">読み上げテキスト（最大240文字）</string>
+    <string name="neural_preview">試聴</string>
+    <string name="neural_busy">音声合成中…</string>
+    <string name="neural_failed">音声が利用不可、または待機中。</string>
+    <string name="neural_done">試聴完了。音声を確認してください。</string>
 </resources>

@@ -135,4 +135,13 @@
     <string name="device_help">Time: Джарвис, сколько время? / который час?; фонарь, камера, настройки, тише, громче, режим ожидания, активируйся. Time uses a distinct offline neural voice. Flashlight on requires unlocked screen. Camera/settings require notification tap.</string>
     <string name="greeting_local_report">Greeting acknowledged; listening for commands.</string>
     <string name="explicit_gpt_help">Russian: Привет, Джарвис only greets. Джарвис, запусти GPT (spoken джи пи ти) or Джарвис, запусти чат requests ChatGPT. Other local commands do not require a greeting. Standby: activate first.</string>
+    <string name="neural_title">Neural voice · Eugene</string>
+    <string name="neural_present">RuVoice installed (voice verified on synthesis)</string>
+    <string name="neural_missing">RuVoice unavailable; recorded fallback</string>
+    <string name="neural_help">Stop listening before preview. Local engine only; original greeting retained. Silent mode and Do Not Disturb are respected.</string>
+    <string name="neural_text">Text to speak (up to 240 characters)</string>
+    <string name="neural_preview">Preview voice</string>
+    <string name="neural_busy">Synthesizing…</string>
+    <string name="neural_failed">Voice unavailable or listening active.</string>
+    <string name="neural_done">Preview finished; check audio.</string>
 </resources>

@@ -135,4 +135,13 @@
     <string name="device_help">俄语时间、手电筒、相机、设置、音量和待机指令。时间使用独立离线语音。打开手电筒需解锁，相机和设置需点击通知。</string>
     <string name="greeting_local_report">已问候，正在等待指令。</string>
     <string name="explicit_gpt_help">俄语模式：Привет, Джарвис 仅问候。Джарвис, запусти GPT 或 Джарвис, запусти чат 启动 ChatGPT。其他指令无需先问候；待机时请先激活。</string>
+    <string name="neural_title">神经语音 · Eugene</string>
+    <string name="neural_present">已安装 RuVoice（合成时验证声音）</string>
+    <string name="neural_missing">RuVoice 不可用，使用备用录音</string>
+    <string name="neural_help">试听前停止监听。仅本地合成，保留原版问候语，遵守静音和勿扰模式。</string>
+    <string name="neural_text">朗读文本（最多240字）</string>
+    <string name="neural_preview">试听</string>
+    <string name="neural_busy">正在合成…</string>
+    <string name="neural_failed">声音不可用或正在监听。</string>
+    <string name="neural_done">试听结束，请检查声音。</string>
 </resources>

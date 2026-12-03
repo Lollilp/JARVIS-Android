@@ -375,7 +375,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 lastLocalReport=ctx.getString(report);
                 if(feedback!=null) {
                     if(!offer || !ok)feedback.reportLocal(lastLocalReport);
-                    if(ok)feedback.play(LocalVoicePack.DISMISS,()->stopped.get()||hasCommunication());
+                    boolean spoken=feedback.speakNeural(lastLocalReport,()->stopped.get()||hasCommunication());
+                    if(!spoken && ok)feedback.play(LocalVoicePack.DISMISS,()->stopped.get()||hasCommunication());
                 }
             }
             L.i("LOCAL_DEVICE_RESULT ok="+ok+" command="+keyword);
@@ -412,7 +413,17 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             if (hasCommunication()) { pauseForCommunication(); return; }
             if (feedback != null) {
                 if (RussianWakeGate.DIAGNOSTIC.equals(keyword)) feedback.reportLocal(lastLocalReport);
-                feedback.play(clip, () -> stopped.get() || hasCommunication());
+                if (RussianWakeGate.TARGET.equals(keyword)) {
+                    feedback.play(clip, () -> stopped.get() || hasCommunication());
+                } else {
+                    String answer=RussianWakeGate.READY.equals(keyword)
+                        ? RussianSpeechText.ready(java.util.concurrent.ThreadLocalRandom.current().nextInt(3))
+                        : RussianWakeGate.DISMISS.equals(keyword)
+                        ? RussianSpeechText.dismiss(java.util.concurrent.ThreadLocalRandom.current().nextInt(3))
+                        : lastLocalReport;
+                    if(!feedback.speakNeural(answer,()->stopped.get()||hasCommunication()))
+                        feedback.play(clip, () -> stopped.get() || hasCommunication());
+                }
             }
             if (stopped.get()) return;
             L.i("LOCAL_COMMAND_DONE command="+keyword);

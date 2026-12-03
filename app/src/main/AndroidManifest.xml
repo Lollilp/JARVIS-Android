@@ -16,6 +16,8 @@
 
     <queries>
         <package android:name="com.openai.chatgpt" />
+        <package android:name="ru.kost.ruvoice" />
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
 
     <application

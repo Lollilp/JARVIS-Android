@@ -29,6 +29,63 @@ public final class WakeFeedback {
     public static void setEnabled(Context c, boolean value) {
         c.getSharedPreferences("wake_feedback", Context.MODE_PRIVATE).edit().putBoolean("sound", value).apply();
     }
+    public static boolean neuralEnabled(Context c) {
+        return c.getSharedPreferences("wake_feedback",Context.MODE_PRIVATE).getBoolean("neural",true);
+    }
+    public static void setNeuralEnabled(Context c,boolean enabled) {
+        c.getSharedPreferences("wake_feedback",Context.MODE_PRIVATE).edit().putBoolean("neural",enabled).apply();
+    }
+    public static boolean neuralAvailable(Context c) { return NeuralSpeech.available(c); }
+    public static boolean previewNeural(Context c,String text) {
+        if(WakeService.isForegroundNow() || AudioProbe.isRunning())return false;
+        return new WakeFeedback(c).speakNeural(text,()->WakeService.isForegroundNow()||AudioProbe.isRunning());
+    }
+    // A disabled/silent/aborted request is handled silently, never via a louder fallback.
+    // false means rendering unavailable; callers may use the existing recorded fallback.
+    boolean speakNeural(String text,BooleanSupplier abort) {
+        if(!neuralEnabled(ctx))return false;
+        if(!enabled(ctx)||abort.getAsBoolean())return true;
+        AudioManager am=ctx.getSystemService(AudioManager.class);
+        NotificationManager nm=ctx.getSystemService(NotificationManager.class);
+        if(am==null||nm==null||am.getRingerMode()!=AudioManager.RINGER_MODE_NORMAL
+            ||nm.getCurrentInterruptionFilter()!=NotificationManager.INTERRUPTION_FILTER_ALL
+            ||am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)==0)return true;
+        java.io.File wav=null;
+        MediaPlayer player=null;
+        boolean focused=false,started=false;
+        AudioAttributes attrs=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
+        AtomicBoolean lost=new AtomicBoolean();
+        AudioFocusRequest focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(attrs).setOnAudioFocusChangeListener(change->{if(change<0)lost.set(true);}).build();
+        try {
+            if(!NeuralSpeech.available(ctx)) { L.i("NEURAL_UNAVAILABLE");return false; }
+            wav=java.io.File.createTempFile("jarvis-neural-",".wav",ctx.getCacheDir());
+            if(!NeuralSpeech.render(ctx,text,wav,abort))return abort.getAsBoolean();
+            if(abort.getAsBoolean() || am.getRingerMode()!=AudioManager.RINGER_MODE_NORMAL
+                ||nm.getCurrentInterruptionFilter()!=NotificationManager.INTERRUPTION_FILTER_ALL
+                ||am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)==0)return true;
+            focused=am.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+            if(!focused||lost.get()||abort.getAsBoolean())return true;
+            player=new MediaPlayer();
+            player.setAudioAttributes(attrs);
+            try(java.io.FileInputStream in=new java.io.FileInputStream(wav)){player.setDataSource(in.getFD());}
+            player.prepare();
+            if(abort.getAsBoolean()||lost.get())return true;
+            player.start();started=true;
+            L.i("NEURAL_PLAY_STARTED voice=eugene-ru");
+            long deadline=SystemClock.elapsedRealtime()+20000;
+            while(!abort.getAsBoolean()&&!lost.get()&&player.isPlaying()&&SystemClock.elapsedRealtime()<deadline)Thread.sleep(40);
+            L.i("NEURAL_PLAY_END");
+            return true;
+        } catch(InterruptedException e){Thread.currentThread().interrupt();return true;}
+        catch(Exception e){L.i("NEURAL_PLAY_ERROR "+e.getClass().getSimpleName());return started||abort.getAsBoolean();}
+        finally{
+            if(player!=null)player.release();
+            if(focused)am.abandonAudioFocusRequest(focus);
+            if(wav!=null && !wav.delete()) L.i("NEURAL_CACHE_CLEANUP_FAILED");
+        }
+    }
     boolean locked() {
         KeyguardManager kg = ctx.getSystemService(KeyguardManager.class);
         return kg == null || kg.isKeyguardLocked() || kg.isDeviceLocked();
@@ -121,6 +178,7 @@ public final class WakeFeedback {
     /** Two pre-rendered neural voice segments, selected using one local clock snapshot. */
     void playTime(int hour,int minute,BooleanSupplier abort) {
         if(!enabled(ctx) || abort.getAsBoolean())return;
+        if(speakNeural(RussianSpeechText.time(hour,minute),abort))return;
         AudioManager am=ctx.getSystemService(AudioManager.class);
         NotificationManager nm=ctx.getSystemService(NotificationManager.class);
         if(am==null || nm==null || am.getRingerMode()!=AudioManager.RINGER_MODE_NORMAL

@@ -195,6 +195,7 @@ private fun ScreenBody(
     var voicePackRevision by remember { mutableIntStateOf(0) }
     WakeFeedbackCard(voicePackRevision)
     LocalCommandsCard(ui) { voicePackRevision++ }
+    NeuralVoiceCard(ui)
     EventsCard(ui.events)
 
     Text(
@@ -239,7 +240,7 @@ private fun StatusCard(ui: WakeUiState, phrase: String, compact: Boolean, onTogg
         ) {
             Text("J.A.R.V.I.S.", style = MaterialTheme.typography.headlineMedium,
                 color = scheme.primary)
-            Text("2.0  •  BETA", style = MaterialTheme.typography.labelMedium,
+            Text("2.1  •  BETA", style = MaterialTheme.typography.labelMedium,
                 color = scheme.onSurfaceVariant)
             ListeningIndicator(mode = mode, amplitude = { level },
                 modifier = Modifier.size(if (compact) 160.dp else 220.dp))
@@ -724,6 +725,43 @@ private fun LocalCommandsCard(ui: WakeUiState, onImported: () -> Unit) {
         Hint(stringResource(R.string.device_help))
         Text(stringResource(R.string.local_count, ui.localCommands))
         if (ui.lastLocalReport.isNotEmpty()) Text(ui.lastLocalReport)
+    }
+}
+
+@Composable
+private fun NeuralVoiceCard(ui: WakeUiState) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var enabled by remember { mutableStateOf(WakeFeedback.neuralEnabled(context)) }
+    var sample by rememberSaveable { mutableStateOf("Нейросетевой модуль готов к работе, сэр.") }
+    var running by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<Boolean?>(null) }
+    val installed = WakeFeedback.neuralAvailable(context)
+    SectionCard(stringResource(R.string.neural_title), trailing = {
+        Switch(checked = enabled, onCheckedChange = {
+            enabled = it
+            WakeFeedback.setNeuralEnabled(context, it)
+        }, enabled = !running)
+    }) {
+        Text(stringResource(if (installed) R.string.neural_present else R.string.neural_missing))
+        Hint(stringResource(R.string.neural_help))
+        OutlinedTextField(value = sample, onValueChange = { sample = it.take(240) },
+            modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.neural_text)) },
+            enabled = !running, maxLines = 4)
+        OutlinedButton(enabled = installed && enabled && !ui.foreground && !ui.micRunning && !running && sample.isNotBlank(),
+            onClick = {
+                val text = sample
+                running = true
+                result = null
+                scope.launch {
+                    result = withContext(Dispatchers.IO) { WakeFeedback.previewNeural(context.applicationContext, text) }
+                    running = false
+                }
+            }) {
+            Text(stringResource(if (running) R.string.neural_busy else R.string.neural_preview))
+        }
+        if (result == false) Hint(stringResource(R.string.neural_failed))
+        if (result == true) Hint(stringResource(R.string.neural_done))
     }
 }
 
