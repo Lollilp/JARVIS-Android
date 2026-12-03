@@ -141,7 +141,7 @@ public final class AudioStateMonitor {
         return isCommunicationMode() && hasRealCommunicationCapture();
     }
 
-    /** True when our own VOICE_RECOGNITION capture is visible and not silenced. */
+    /** True when our own microphone capture is visible and not silenced. */
     public static boolean hasOwnLiveCapture() {
         List<AudioRecordingConfiguration> cfgs = configs();
         if (cfgs == null) return false;
@@ -181,7 +181,8 @@ public final class AudioStateMonitor {
     private static boolean isOwnCapture(AudioRecordingConfiguration config) {
         return AudioProbe.audioSessionId() > 0
                 && config.getClientAudioSessionId() == AudioProbe.audioSessionId()
-                && config.getClientAudioSource() == MediaRecorder.AudioSource.VOICE_RECOGNITION;
+                && (config.getClientAudioSource() == MediaRecorder.AudioSource.VOICE_RECOGNITION
+                    || config.getClientAudioSource() == MediaRecorder.AudioSource.MIC);
     }
 
     private static void logConfigs(String why, List<AudioRecordingConfiguration> cfgs) {
