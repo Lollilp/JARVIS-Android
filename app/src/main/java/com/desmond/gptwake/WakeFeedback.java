@@ -86,11 +86,68 @@ public final class WakeFeedback {
                     .setAutoCancel(true).setSilent(true).setTimeoutAfter(120000).build());
         } catch(Exception e) { L.e("LOCAL_REPORT_FAIL",e); }
     }
+    /** System activities only via a user-confirmed notification; never bypass keyguard. */
+    boolean offerActivity(boolean camera) {
+        try {
+            NotificationManager nm=ctx.getSystemService(NotificationManager.class);
+            if(nm==null || !nm.areNotificationsEnabled()) return false;
+            if(android.os.Build.VERSION.SDK_INT>=33 && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED) return false;
+            NotificationChannel ch=new NotificationChannel("local_report",ctx.getString(R.string.local_title),NotificationManager.IMPORTANCE_LOW);
+            ch.setShowBadge(false);
+            nm.createNotificationChannel(ch);
+            cancelLocalReport();
+            Intent target=new Intent(camera?android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA:android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            PendingIntent open=PendingIntent.getActivity(ctx,camera?7320:7321,target,PendingIntent.FLAG_CANCEL_CURRENT|PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_ONE_SHOT);
+            NotificationCompat.Action action=new NotificationCompat.Action.Builder(0,ctx.getString(R.string.device_open),open).setAuthenticationRequired(true).build();
+            nm.notify(7318,new NotificationCompat.Builder(ctx,"local_report")
+                .setSmallIcon(R.drawable.ic_mic).setContentTitle(ctx.getString(R.string.local_title))
+                .setContentText(ctx.getString(camera?R.string.device_camera_offer:R.string.device_settings_offer))
+                .setContentIntent(open).addAction(action).setAutoCancel(true).setSilent(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setLocalOnly(true).setTimeoutAfter(60000).build());
+            return true;
+        } catch(Exception e) { L.e("DEVICE_ACTIVITY_OFFER_FAIL",e); return false; }
+    }
     void cancelLocalReport() {
         try {
             NotificationManager nm=ctx.getSystemService(NotificationManager.class);
             if(nm!=null) nm.cancel(7318);
+            for(boolean camera:new boolean[]{true,false}) {
+                Intent target=new Intent(camera?android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA:android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                PendingIntent pi=PendingIntent.getActivity(ctx,camera?7320:7321,target,PendingIntent.FLAG_NO_CREATE|PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_ONE_SHOT);
+                if(pi!=null)pi.cancel();
+            }
         } catch(Exception e) { L.e("LOCAL_REPORT_CANCEL_FAIL",e); }
+    }
+    /** Two pre-rendered neural voice segments, selected using one local clock snapshot. */
+    void playTime(int hour,int minute,BooleanSupplier abort) {
+        if(!enabled(ctx) || abort.getAsBoolean())return;
+        AudioManager am=ctx.getSystemService(AudioManager.class);
+        NotificationManager nm=ctx.getSystemService(NotificationManager.class);
+        if(am==null || nm==null || am.getRingerMode()!=AudioManager.RINGER_MODE_NORMAL
+            || nm.getCurrentInterruptionFilter()!=NotificationManager.INTERRUPTION_FILTER_ALL
+            || am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)==0)return;
+        AudioAttributes attrs=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
+        AtomicBoolean lost=new AtomicBoolean();
+        AudioFocusRequest focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(attrs).setOnAudioFocusChangeListener(change->{if(change<0)lost.set(true);}).build();
+        boolean focused=false;
+        try {
+            focused=am.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+            if(!focused)return;
+            long deadline=SystemClock.elapsedRealtime()+10000;
+            for(int id:new int[]{ClockClips.HOURS[hour],ClockClips.MINUTES[minute]}) {
+                if(abort.getAsBoolean() || lost.get() || SystemClock.elapsedRealtime()>=deadline)break;
+                MediaPlayer p=MediaPlayer.create(ctx,id,attrs,0);
+                if(p==null)break;
+                try {
+                    p.start();
+                    while(!abort.getAsBoolean() && !lost.get() && p.isPlaying() && SystemClock.elapsedRealtime()<deadline)Thread.sleep(40);
+                } finally {p.release();}
+            }
+        } catch(InterruptedException e){Thread.currentThread().interrupt();}
+        catch(Exception e){L.e("CLOCK_PLAY_FAIL",e);}
+        finally {if(focused)am.abandonAudioFocusRequest(focus);}
     }
     /** Runs on the existing serialized state worker with the microphone already released.
      * A bounded playback interval avoids delaying launch indefinitely. */

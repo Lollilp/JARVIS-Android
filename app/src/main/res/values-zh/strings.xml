@@ -121,4 +121,16 @@
     <string name="local_report_diagnostic">监听快照 — 模型：%1$s；麦克风：%2$s；已接受：%3$d；运行：%4$d 秒。</string>
     <string name="local_report_dismiss">已取消待启动请求，恢复监听。</string>
     <string name="local_report_ready">本地助手已响应。</string>
+    <string name="device_time">本地时间：%1$02d:%2$02d</string>
+    <string name="device_failed">操作不可用或未确认</string>
+    <string name="device_torch_locked">解锁后才能打开手电筒</string>
+    <string name="device_torch_on">已请求打开手电筒</string>
+    <string name="device_torch_off">已请求关闭手电筒</string>
+    <string name="device_volume">已调整媒体音量或已达到边界</string>
+    <string name="device_camera_offer">解锁后点击通知打开相机</string>
+    <string name="device_settings_offer">解锁后点击通知打开设置</string>
+    <string name="device_open">打开</string>
+    <string name="device_standby">待机：仅唤醒和取消指令；麦克风仍在监听</string>
+    <string name="device_active">已恢复工作模式</string>
+    <string name="device_help">俄语时间、手电筒、相机、设置、音量和待机指令。时间使用独立离线语音。打开手电筒需解锁，相机和设置需点击通知。</string>
 </resources>

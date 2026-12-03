@@ -49,6 +49,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     private volatile long sessionCpuStartMs;
     private volatile long confirmedVoiceSessions;
     private volatile long localCommands;
+    private volatile boolean standby;
     private volatile String lastLocalReport = "";
 
     public WakeController(Context c) {
@@ -164,6 +165,11 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 L.i("KWS_HIT_IGNORED state=" + state);
                 return;
             }
+            if (standby && !RussianWakeGate.standbyAllows(keyword)) {
+                L.i("STANDBY_IGNORED");
+                resumeListening(false);
+                return;
+            }
             rawHits++;
             long now = SystemClock.elapsedRealtime();
             if (acceptedHits > 0 && now - lastAcceptedHitMs < Cfg.refractoryMs) {
@@ -205,7 +211,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 return;
             }
             if (RussianWakeGate.local(keyword) && WakeWordStore.read(ctx).language == WakeLanguage.RUSSIAN) {
-                runLocal(keyword);
+                if (RussianWakeGate.device(keyword)) runDevice(keyword);
+                else runLocal(keyword);
                 return;
             }
             set(State.MIC_HANDOFF);
@@ -310,6 +317,62 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     public long localCommands() { return localCommands; }
     public String lastLocalReport() { return lastLocalReport; }
 
+    private void runDevice(String keyword) {
+        localCommands++;
+        L.i("LOCAL_DEVICE_ACCEPTED command="+keyword);
+        set(State.MIC_HANDOFF);
+        handoff(() -> {
+            if(state!=State.MIC_HANDOFF || stopped.get())return;
+            if(hasCommunication()){pauseForCommunication();return;}
+            boolean ok=false;
+            boolean offer=false;
+            if(RussianWakeGate.time(keyword)) {
+                java.time.LocalTime now=java.time.LocalTime.now();
+                lastLocalReport=ctx.getString(R.string.device_time,now.getHour(),now.getMinute());
+                if(feedback!=null) {
+                    feedback.reportLocal(lastLocalReport);
+                    feedback.playTime(now.getHour(),now.getMinute(),()->stopped.get()||hasCommunication());
+                }
+                ok=true;
+            } else {
+                int report=R.string.device_failed;
+                switch(keyword) {
+                    case RussianWakeGate.TORCH_ON:
+                        if(DeviceActions.locked(ctx))report=R.string.device_torch_locked;
+                        else if((ok=DeviceActions.torch(ctx,true)))report=R.string.device_torch_on;
+                        break;
+                    case RussianWakeGate.TORCH_OFF:
+                        if((ok=DeviceActions.torch(ctx,false)))report=R.string.device_torch_off;
+                        break;
+                    case RussianWakeGate.LOUDER:
+                    case RussianWakeGate.QUIETER:
+                        if((ok=DeviceActions.volume(ctx,RussianWakeGate.LOUDER.equals(keyword))))report=R.string.device_volume;
+                        break;
+                    case RussianWakeGate.CAMERA:
+                    case RussianWakeGate.SETTINGS:
+                        offer=true;
+                        boolean camera=RussianWakeGate.CAMERA.equals(keyword);
+                        if((ok=feedback!=null && feedback.offerActivity(camera)))report=camera?R.string.device_camera_offer:R.string.device_settings_offer;
+                        break;
+                    case RussianWakeGate.STANDBY:
+                        standby=true;ok=true;report=R.string.device_standby;
+                        if(feedback!=null){feedback.cancelNotification();feedback.cancelLocalReport();}
+                        break;
+                    case RussianWakeGate.ACTIVATE:
+                        standby=false;ok=true;report=R.string.device_active;
+                        break;
+                    default:break;
+                }
+                lastLocalReport=ctx.getString(report);
+                if(feedback!=null) {
+                    if(!offer || !ok)feedback.reportLocal(lastLocalReport);
+                    if(ok)feedback.play(LocalVoicePack.DISMISS,()->stopped.get()||hasCommunication());
+                }
+            }
+            L.i("LOCAL_DEVICE_RESULT ok="+ok+" command="+keyword);
+            if(!stopped.get())reacquire();
+        });
+    }
     private void runLocal(String keyword) {
         // Check the real listening state before releasing capture for audio playback.
         boolean modelReady = kws.isLoaded();

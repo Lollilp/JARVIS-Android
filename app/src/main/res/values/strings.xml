@@ -121,4 +121,16 @@
     <string name="local_report_diagnostic">Listening snapshot — model: %1$s; microphone: %2$s; accepted: %3$d; uptime: %4$d s.</string>
     <string name="local_report_dismiss">Pending launch dismissed; listening resumes.</string>
     <string name="local_report_ready">Local assistant responded.</string>
+    <string name="device_time">Local time: %1$02d:%2$02d</string>
+    <string name="device_failed">Operation unavailable or not confirmed</string>
+    <string name="device_torch_locked">Unlock before turning on the flashlight</string>
+    <string name="device_torch_on">Flashlight on requested</string>
+    <string name="device_torch_off">Flashlight off requested</string>
+    <string name="device_volume">Media volume adjusted or already at limit</string>
+    <string name="device_camera_offer">Tap notification to open camera after unlocking</string>
+    <string name="device_settings_offer">Tap notification to open settings after unlocking</string>
+    <string name="device_open">Open</string>
+    <string name="device_standby">Standby: only activate or dismiss commands; microphone still listening</string>
+    <string name="device_active">Active mode restored</string>
+    <string name="device_help">Time: Джарвис, сколько время? / который час?; фонарь, камера, настройки, тише, громче, режим ожидания, активируйся. Time uses a distinct offline neural voice. Flashlight on requires unlocked screen. Camera/settings require notification tap.</string>
 </resources>

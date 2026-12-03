@@ -24,7 +24,12 @@ final class RussianWakeEngine {
         "привет друг", "привет джарвис включи музыку", "привет жарко",
         "привет алекс", "привет сервис", "что нового", "доброе утро", "привет", "[unk]"
     };
-    private static final String GRAMMAR = new JSONArray(Arrays.asList(PHRASES)).toString();
+    private static final String GRAMMAR = grammar();
+    private static String grammar() {
+        java.util.List<String> phrases = new java.util.ArrayList<>(Arrays.asList(PHRASES));
+        phrases.addAll(Arrays.asList(RussianWakeGate.DEVICE));
+        return new JSONArray(phrases).toString();
+    }
     private final Model model;
     private final Vad vad;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "russian-asr"));

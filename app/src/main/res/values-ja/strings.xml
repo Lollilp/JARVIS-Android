@@ -106,4 +106,16 @@
     <string name="local_report_diagnostic">待機状態 — モデル: %1$s; マイク: %2$s; 受理: %3$d; 稼働: %4$d 秒。</string>
     <string name="local_report_dismiss">保留中の起動を取り消し、待機に戻ります。</string>
     <string name="local_report_ready">ローカル応答済み。</string>
+    <string name="device_time">現地時刻: %1$02d:%2$02d</string>
+    <string name="device_failed">操作できないか未確認</string>
+    <string name="device_torch_locked">ライトを点灯するにはロック解除</string>
+    <string name="device_torch_on">ライト点灯を要求しました</string>
+    <string name="device_torch_off">ライト消灯を要求しました</string>
+    <string name="device_volume">メディア音量を調整、または上限・下限</string>
+    <string name="device_camera_offer">ロック解除後、通知をタップしてカメラを開く</string>
+    <string name="device_settings_offer">ロック解除後、通知をタップして設定を開く</string>
+    <string name="device_open">開く</string>
+    <string name="device_standby">待機：再開と取消のみ。マイクは待機中</string>
+    <string name="device_active">通常モードに復帰</string>
+    <string name="device_help">ロシア語の時刻・ライト・カメラ・設定・音量・待機コマンド。時刻は別のオフライン音声。点灯にはロック解除、カメラと設定には通知タップが必要。</string>
 </resources>

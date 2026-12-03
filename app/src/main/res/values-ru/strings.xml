@@ -106,4 +106,16 @@
     <string name="local_report_diagnostic">Снимок прослушивания — модель: %1$s; микрофон: %2$s; принято: %3$d; работа: %4$d с.</string>
     <string name="local_report_dismiss">Ожидающий запуск отменён; возвращаюсь к прослушиванию.</string>
     <string name="local_report_ready">Локальный помощник ответил.</string>
+    <string name="device_time">Местное время: %1$02d:%2$02d</string>
+    <string name="device_failed">Действие недоступно или не подтверждено</string>
+    <string name="device_torch_locked">Для включения фонаря разблокируйте телефон</string>
+    <string name="device_torch_on">Команда включения фонаря выполнена</string>
+    <string name="device_torch_off">Команда выключения фонаря выполнена</string>
+    <string name="device_volume">Громкость мультимедиа изменена или уже на пределе</string>
+    <string name="device_camera_offer">Нажмите уведомление, чтобы открыть камеру после разблокировки</string>
+    <string name="device_settings_offer">Нажмите уведомление, чтобы открыть настройки после разблокировки</string>
+    <string name="device_open">Открыть</string>
+    <string name="device_standby">Режим ожидания: только «активируйся» и «отбой»; микрофон продолжает работать</string>
+    <string name="device_active">Рабочий режим восстановлен</string>
+    <string name="device_help">Джарвис, сколько время? / который час? · включи фонарь · выключи фонарь · открой камеру · открой настройки · тише · громче · режим ожидания · активируйся. Время озвучивает отдельный нейросетевой голос. Включение фонаря только после разблокировки. Камера и настройки — через уведомление.</string>
 </resources>

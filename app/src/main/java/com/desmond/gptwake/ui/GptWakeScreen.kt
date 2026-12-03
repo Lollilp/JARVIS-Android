@@ -239,7 +239,7 @@ private fun StatusCard(ui: WakeUiState, phrase: String, compact: Boolean, onTogg
         ) {
             Text("J.A.R.V.I.S.", style = MaterialTheme.typography.headlineMedium,
                 color = scheme.primary)
-            Text("1.9  •  BETA", style = MaterialTheme.typography.labelMedium,
+            Text("2.0  •  BETA", style = MaterialTheme.typography.labelMedium,
                 color = scheme.onSurfaceVariant)
             ListeningIndicator(mode = mode, amplitude = { level },
                 modifier = Modifier.size(if (compact) 160.dp else 220.dp))
@@ -720,6 +720,7 @@ private fun LocalCommandsCard(ui: WakeUiState, onImported: () -> Unit) {
         }
         if (rejected) Text(stringResource(R.string.local_import_fail), color = MaterialTheme.colorScheme.error)
         Hint(stringResource(R.string.local_help))
+        Hint(stringResource(R.string.device_help))
         Text(stringResource(R.string.local_count, ui.localCommands))
         if (ui.lastLocalReport.isNotEmpty()) Text(ui.lastLocalReport)
     }
