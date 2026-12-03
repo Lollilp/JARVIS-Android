@@ -1,0 +1,105 @@
+name: JARVIS Russian Vosk vocabulary and recognition
+on:
+  push:
+    branches: [russian-vosk-prototype]
+    paths: ['.github/workflows/russian-vosk-prototype.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install offline test tools and model
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install vosk==0.3.45 piper-tts==1.3.0 numpy==2.5.3
+          mkdir -p "$RUNNER_TEMP/ru-vosk" "$RUNNER_TEMP/piper-voices"
+          curl --fail --location --retry 3 --max-time 180 https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip -o "$RUNNER_TEMP/ru-vosk/model.zip"
+          sha256sum "$RUNNER_TEMP/ru-vosk/model.zip" | tee model-sha256.txt
+          unzip -q "$RUNNER_TEMP/ru-vosk/model.zip" -d "$RUNNER_TEMP/ru-vosk"
+          (cd "$RUNNER_TEMP/piper-voices" && python -m piper.download_voices ru_RU-dmitri-medium ru_RU-irina-medium)
+      - name: Check vocabulary and compare recognition modes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -u - <<'PY' | tee vosk-report.txt
+          import os, json, wave, subprocess, tempfile
+          from pathlib import Path
+          import numpy as np
+          from vosk import Model, KaldiRecognizer, SetLogLevel
+          from piper import PiperVoice, SynthesisConfig
+
+          SetLogLevel(-1)
+          root = Path(os.environ["RUNNER_TEMP"])
+          model = Model(str(root / "ru-vosk/vosk-model-small-ru-0.22"))
+          target = "привет джарвис"
+          aliases = ["привет джарвис", "привет жарвис", "привет чарвис"]
+          for word in ["привет", "джарвис", "жарвис", "чарвис", "[unk]"]:
+              print("VOCABULARY", word, model.vosk_model_find_word(word))
+          # Do not silently drop an out-of-vocabulary wake word.
+          if any(model.vosk_model_find_word(w) < 0 for w in ["привет", "джарвис", "[unk]"]):
+              raise SystemExit("Target or rejection token missing from vocabulary; no valid grammar test")
+          cases = [(target, True), ("привет как дела", False),
+                   ("джарвис", False), ("добрый вечер джарвис", False),
+                   ("привет друг", False), ("привет джарвис включи музыку", False),
+                   ("привет жарко", False), ("привет алекс", False),
+                   ("привет сервис", False), ("что нового", False),
+                   ("доброе утро", False), ("привет", False)]
+          grammar = [p for p, _ in cases if all(model.vosk_model_find_word(w)>=0 for w in p.split())]
+          grammar.append("[unk]")
+          print("GRAMMAR", json.dumps(grammar, ensure_ascii=False))
+          # Keep both modes separate, and use strict whole-utterance matching.
+          def decode(audio, mode):
+              rec = KaldiRecognizer(model, 16000, json.dumps(grammar, ensure_ascii=False)) if mode=="grammar" else KaldiRecognizer(model,16000)
+              rec.SetWords(True)
+              parts = []
+              for offset in range(0,len(audio),8000):
+                  if rec.AcceptWaveform(audio[offset:offset+8000]):
+                      parts.append(json.loads(rec.Result()))
+              parts.append(json.loads(rec.FinalResult()))
+              return " ".join(p.get("text","").strip() for p in parts if p.get("text","").strip())
+          counts = {m:[0,0,0,0] for m in ("unrestricted","grammar")}
+          def test(audio, label, expected):
+              for mode, row in counts.items():
+                  transcript = decode(audio, mode)
+                  hit = transcript == target
+                  row[0 if expected else 2] += 1
+                  row[1 if expected else 3] += int(hit)
+                  print(f"{mode} {label} expected={expected} hit={hit} result={transcript!r}")
+          with tempfile.TemporaryDirectory() as d:
+              for name in ("ru_RU-dmitri-medium","ru_RU-irina-medium"):
+                  voice = PiperVoice.load(str(root/"piper-voices"/(name+".onnx")))
+                  for speed in (0.85,1.0,1.15):
+                      for phrase, expected in cases:
+                          raw, wav = str(Path(d)/"raw.wav"), str(Path(d)/"16k.wav")
+                          with wave.open(raw,"wb") as out:
+                              voice.synthesize_wav(phrase,out,syn_config=SynthesisConfig(length_scale=speed))
+                          subprocess.run(["ffmpeg","-loglevel","error","-y","-i",raw,"-ar","16000","-ac","1","-c:a","pcm_s16le",wav],check=True)
+                          with wave.open(wav,"rb") as f:
+                              audio = f.readframes(f.getnframes())
+                          test(bytes(16000)+audio+bytes(32000),f"{name} {speed} {phrase}",expected)
+              test(bytes(16000*2*4),"silence",False)
+              rng=np.random.default_rng(42)
+              test(rng.integers(-500,501,64000,dtype=np.int16).astype("<i2").tobytes(),"noise",False)
+          for mode,(pos,tp,neg,fp) in counts.items():
+              print(f"SUMMARY {mode}: positive={tp}/{pos} false_activations={fp}/{neg}")
+          print("Synthetic benchmark only; real voice, out-of-grammar speech and device power still need evaluation.")
+          pos,tp,neg,fp=counts["grammar"]
+          if tp!=pos or fp:
+              raise SystemExit("Grammar prototype did not pass the synthetic gate")
+          PY
+      - name: Upload diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: russian-vosk-report
+          path: |
+            model-sha256.txt
+            vosk-report.txt
+          if-no-files-found: warn
