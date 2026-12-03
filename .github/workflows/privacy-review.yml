@@ -1,0 +1,56 @@
+name: JARVIS privacy review (unsigned)
+
+on:
+  push:
+    branches: [privacy-review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" || sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Run tests and compile unsigned release
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+      - name: Inspect packaged permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find app/build/outputs/apk/release -name '*release-unsigned.apk' -print -quit)"
+          test -n "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump permissions "$apk" | tee permissions.txt
+          ! grep -E 'android.permission.(BIND_NOTIFICATION_LISTENER_SERVICE|INTERNET)' permissions.txt
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump xmltree --file AndroidManifest.xml "$apk" > packaged-manifest.txt
+          ! grep -F 'VoiceNotificationListener' packaged-manifest.txt
+          sha256sum "$apk" > sha256.txt
+      - name: Upload review reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: privacy-review-reports
+          if-no-files-found: warn
+          path: |
+            permissions.txt
+            packaged-manifest.txt
+            sha256.txt
+            app/build/reports/lint-results-release.*
+            app/build/reports/tests/testDebugUnitTest/
