@@ -31,6 +31,9 @@ public final class RussianDiagnosticActivity extends Activity {
     private volatile int generation;
     private TextView status, history;
     private Button record;
+    private static final double[] THRESHOLDS = {0.80, 0.90, 0.95};
+    private final int[] gateHits = new int[7], gateFalse = new int[7];
+    private final StringBuilder trialLog = new StringBuilder();
     private boolean positive = true;
     private int positives, exact, variants, negatives, falseHits;
     private static final String TARGET = "привет джарвис";
@@ -48,11 +51,11 @@ public final class RussianDiagnosticActivity extends Activity {
         int p = (int)(20 * getResources().getDisplayMetrics().density);
         body.setPadding(p,p,p,p);
         TextView title = new TextView(this);
-        title.setText("J.A.R.V.I.S. — Vosk Test");
+        title.setText("J.A.R.V.I.S. — Vosk Filter Lab");
         title.setTextSize(23);
         body.addView(title);
         TextView instructions = new TextView(this);
-        instructions.setText("Только локальный тест. После нажатия произнесите фразу в течение 4 секунд. Записи не сохраняются, ChatGPT не запускается. Сначала 20 раз «Привет, Джарвис», затем 20 других фраз. Оба режима распознают одну и ту же запись.");
+        instructions.setText("Только локальный тест. После нажатия произнесите фразу в течение 4 секунд. Записи не сохраняются, ChatGPT не запускается. Одна запись проверяет сразу 7 фильтров. Сначала 10 целевых, затем 10 других фраз. История оценок хранится в памяти экрана, без сохранения аудио.");
         body.addView(instructions);
         Button mode = new Button(this);
         mode.setText("Режим: целевая фраза");
@@ -96,21 +99,45 @@ public final class RussianDiagnosticActivity extends Activity {
                         copyAssets("ru-vosk", modelDir);
                         if (!ready.createNewFile() && !ready.isFile()) throw new IOException("Model marker");
                     }
-                    String free, limited;
+                    Decoded free, limited;
                     try (Model model = new Model(modelDir.getAbsolutePath())) {
                         free = recognize(model, samples, false);
                         limited = recognize(model, samples, true);
                     }
-                    boolean strict = TARGET.equals(free.trim());
-                    boolean alternative = TARGET.equals(limited.trim());
+                    boolean strict = TARGET.equals(free.text.toString().trim());
+                    boolean alternative = TARGET.equals(limited.text.toString().trim());
+                    double confidence = free.wordCount == 2 && free.valid ? free.minConfidence : -1;
+                    boolean[] gates = new boolean[7];
+                    gates[0] = strict && alternative;
+                    for (int k = 0; k < THRESHOLDS.length; k++) {
+                        gates[k+1] = strict && confidence >= THRESHOLDS[k];
+                        gates[k+4] = gates[0] && confidence >= THRESHOLDS[k];
+                    }
                     runOnUiThread(() -> {
                         if (generation != id || isFinishing()) return;
                         if (expected) { positives++; if (strict) exact++; if (alternative) variants++; }
                         else { negatives++; if (alternative) falseHits++; if (strict) freeFalseHits++; }
-                        status.setText("Свободный: " + free + "\nСловарь: " + limited);
+                        for (int k = 0; k < gates.length; k++) {
+                            if (gates[k]) { if (expected) gateHits[k]++; else gateFalse[k]++; }
+                        }
+                        String score = confidence < 0 ? "нет" : String.format(Locale.ROOT, "%.3f", confidence);
+                        status.setText("Свободный: " + free.text + "\nСловарь: " + limited.text
+                            + "\nМин. уверенность: " + score);
+                        trialLog.append(expected ? "Ц " : "К ").append(expected ? positives : negatives)
+                            .append(": ").append(strict ? "1" : "0").append("/").append(alternative ? "1" : "0")
+                            .append(" c=").append(score).append('\n');
                         history.setText("Целевые: " + positives + "; свободный: " + exact
                             + "; словарь: " + variants + "\nДругие: " + negatives
-                            + "; ложные (свободный): " + freeFalseHits + "; ложные (словарь): " + falseHits);
+                            + "; ложные (свободный): " + freeFalseHits + "; ложные (словарь): " + falseHits
+                            + "\n\nФильтр: целевые / ложные"
+                            + "\nОба режима: " + gateHits[0] + "/" + gateFalse[0]
+                            + "\nСвободный + 0.80: " + gateHits[1] + "/" + gateFalse[1]
+                            + "\nСвободный + 0.90: " + gateHits[2] + "/" + gateFalse[2]
+                            + "\nСвободный + 0.95: " + gateHits[3] + "/" + gateFalse[3]
+                            + "\nОба + 0.80: " + gateHits[4] + "/" + gateFalse[4]
+                            + "\nОба + 0.90: " + gateHits[5] + "/" + gateFalse[5]
+                            + "\nОба + 0.95: " + gateHits[6] + "/" + gateFalse[6]
+                            + "\n\nИстория (свободный/словарь):\n" + trialLog);
                     });
                 } finally { Arrays.fill(samples, (short)0); }
             } catch (Exception | LinkageError e) {
@@ -135,9 +162,16 @@ public final class RussianDiagnosticActivity extends Activity {
         }
     }
 
-    private static String recognize(Model model, short[] samples, boolean grammar) throws Exception {
-        StringBuilder result = new StringBuilder();
+    private static final class Decoded {
+        final StringBuilder text = new StringBuilder();
+        double minConfidence = 1.0;
+        int wordCount;
+        boolean valid = true;
+    }
+    private static Decoded recognize(Model model, short[] samples, boolean grammar) throws Exception {
+        Decoded result = new Decoded();
         try (Recognizer rec = grammar ? new Recognizer(model, RATE, GRAMMAR) : new Recognizer(model, RATE)) {
+            rec.setWords(true);
             short[] frame = new short[4000];
             try {
                 for (int i = 0; i < samples.length; i += frame.length) {
@@ -148,11 +182,23 @@ public final class RussianDiagnosticActivity extends Activity {
                 appendResult(result, rec.getFinalResult());
             } finally { Arrays.fill(frame, (short)0); }
         }
-        return result.toString().trim();
+        return result;
     }
-    private static void appendResult(StringBuilder out, String json) throws Exception {
-        String text = new JSONObject(json).optString("text", "").trim();
-        if (!text.isEmpty()) { if (out.length() > 0) out.append(' '); out.append(text); }
+    private static void appendResult(Decoded out, String json) throws Exception {
+        JSONObject parsed = new JSONObject(json);
+        String text = parsed.optString("text", "").trim();
+        if (text.isEmpty()) return;
+        if (out.text.length() > 0) out.text.append(' ');
+        out.text.append(text);
+        JSONArray words = parsed.optJSONArray("result");
+        if (words == null || words.length() == 0) { out.valid = false; return; }
+        for (int i = 0; i < words.length(); i++) {
+            JSONObject word = words.getJSONObject(i);
+            double score = word.optDouble("conf", Double.NaN);
+            out.wordCount++;
+            if (!Double.isFinite(score) || score < 0 || score > 1) out.valid = false;
+            else out.minConfidence = Math.min(out.minConfidence, score);
+        }
     }
 
     private short[] capture(int id) {
@@ -197,7 +243,7 @@ public final class RussianDiagnosticActivity extends Activity {
     @Override protected void onStop() {
         generation++;
         record.setEnabled(true);
-        status.setText("Тест остановлен при уходе с экрана.");
+        if (status.getText().toString().startsWith("Говорите") || status.getText().toString().startsWith("Подготовка") || status.getText().toString().startsWith("Распознавание")) status.setText("Тест остановлен при уходе с экрана.");
         super.onStop();
     }
     @Override protected void onDestroy() {
