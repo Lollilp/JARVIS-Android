@@ -66,9 +66,9 @@ public class WakeService extends Service {
         if (intent != null && ACTION_REFRESH.equals(intent.getAction())) {
             if (FOREGROUND.get()) refreshNotification();
             else stopSelf();
-            return FOREGROUND.get() ? START_STICKY : START_NOT_STICKY;
+            return FOREGROUND.get() ? START_NOT_STICKY : START_NOT_STICKY;
         }
-        if (intent == null && !Prefs.listeningEnabled(this)) {
+        if (intent == null) {
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -112,7 +112,7 @@ public class WakeService extends Service {
                 ack.send(ok ? 0 : 2, null);
             }, 1200);
         }
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     private void ensureChannel() {
