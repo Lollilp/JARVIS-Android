@@ -52,17 +52,17 @@ public final class WakeFeedback {
             NotificationManager nm = ctx.getSystemService(NotificationManager.class);
             if (nm == null || !nm.areNotificationsEnabled()) return;
             NotificationChannel channel = new NotificationChannel(CHANNEL,
-                    "JARVIS — голосовой вызов", NotificationManager.IMPORTANCE_LOW);
+                    ctx.getString(R.string.wake_feedback_channel), NotificationManager.IMPORTANCE_LOW);
             channel.setShowBadge(false);
             nm.createNotificationChannel(channel);
             PendingIntent open = PendingIntent.getActivity(ctx, ID, voiceIntent(),
                     PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
             NotificationCompat.Action action = new NotificationCompat.Action.Builder(
-                    0, "Открыть ChatGPT", open).setAuthenticationRequired(true).build();
+                    0, ctx.getString(R.string.wake_feedback_open), open).setAuthenticationRequired(true).build();
             nm.notify(ID, new NotificationCompat.Builder(ctx, CHANNEL)
                     .setSmallIcon(R.drawable.ic_mic)
-                    .setContentTitle("J.A.R.V.I.S. — команда принята")
-                    .setContentText("Разблокируйте телефон и откройте ChatGPT.")
+                    .setContentTitle(ctx.getString(R.string.wake_feedback_title))
+                    .setContentText(ctx.getString(R.string.wake_feedback_body))
                     .setContentIntent(open).addAction(action).setAutoCancel(true)
                     .setTimeoutAfter(60000).setLocalOnly(true)
                     .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
