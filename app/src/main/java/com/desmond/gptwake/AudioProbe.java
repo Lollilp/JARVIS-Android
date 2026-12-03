@@ -133,6 +133,9 @@ public final class AudioProbe {
         long statThreadCpuNs = android.os.Debug.threadCpuTimeNanos();
         long statFrames = 0;
         boolean firstFrameSent = false;
+        long diagStart = android.os.SystemClock.elapsedRealtime();
+        double diagPeak = 0;
+        int diagFrames = 0, diagNonzero = 0;
 
         try {
             int min = AudioRecord.getMinBufferSize(
@@ -144,7 +147,7 @@ public final class AudioProbe {
             }
 
             ar = new AudioRecord.Builder()
-                    .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                    .setAudioSource(MediaRecorder.AudioSource.MIC)
                     .setAudioFormat(new AudioFormat.Builder()
                             .setSampleRate(SAMPLE_RATE)
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -156,7 +159,7 @@ public final class AudioProbe {
             activeRecord = ar;
             audioSessionId = ar.getAudioSessionId();
 
-            L.i("AUDIO_BUILT who=" + who + " state=" + ar.getState());
+            L.i("AUDIO_BUILT source=MIC who=" + who + " state=" + ar.getState());
             if (ar.getState() != AudioRecord.STATE_INITIALIZED) {
                 lastResult = "INIT_FAIL";
                 L.i("AUDIO_INIT_FAIL state=" + ar.getState() + " who=" + who);
@@ -201,6 +204,28 @@ public final class AudioProbe {
                 }
                 rms = Math.sqrt(sq / FRAME_SAMPLES);
                 lastRms = rms;
+
+                // Test mode only: log aggregate signal levels, never PCM or speech.
+                if (Cfg.evalMode) {
+                    diagFrames++;
+                    if (rms > 0) diagNonzero++;
+                    diagPeak = Math.max(diagPeak, rms);
+                    long elapsed = android.os.SystemClock.elapsedRealtime();
+                    if (elapsed - diagStart >= 5000) {
+                        android.media.AudioRecordingConfiguration config = ar.getActiveRecordingConfiguration();
+                        String muted = config == null ? "unknown" : String.valueOf(config.isClientSilenced());
+                        L.i(String.format(Locale.ROOT, "MIC_DIAG peak=%.1f nz=%d/%d silenced=%s", diagPeak, diagNonzero, diagFrames, muted));
+                        diagStart = elapsed;
+                        diagPeak = 0;
+                        diagFrames = 0;
+                        diagNonzero = 0;
+                    }
+                } else {
+                    diagStart = android.os.SystemClock.elapsedRealtime();
+                    diagPeak = 0;
+                    diagFrames = 0;
+                    diagNonzero = 0;
+                }
 
                 if (!firstFrameSent) {
                     firstFrameSent = true;
