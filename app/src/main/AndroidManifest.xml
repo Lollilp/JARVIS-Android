@@ -7,7 +7,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <uses-feature
         android:name="android.hardware.microphone"
@@ -20,7 +19,7 @@
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
+        android:label="JARVIS 1.5 Beta"
         android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.GPTWake">
@@ -36,39 +35,14 @@
             </intent-filter>
         </activity>
 
-        <!--
-            Transparent, show-when-locked trampoline. Giving the process a visible moment is what
-            satisfies the microphone foreground-service while-in-use check under a secure keyguard.
-            It never turns the screen on and finishes as soon as the service acknowledges.
-        -->
-        <activity
-            android:name=".ShimActivity"
-            android:exported="false"
-            android:directBootAware="true"
-            android:hardwareAccelerated="false"
-            android:showWhenLocked="true"
-            android:turnScreenOn="false"
-            android:excludeFromRecents="true"
-            android:noHistory="true"
-            android:theme="@style/Theme.GPTWake.Transparent" />
 
         <service
             android:name=".WakeService"
             android:exported="false"
-            android:directBootAware="true"
             android:foregroundServiceType="microphone" />
 
         <!-- Notification listener intentionally omitted: no access to other apps' notifications. -->
 
-        <receiver
-            android:name=".BootReceiver"
-            android:exported="true"
-            android:directBootAware="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
-            </intent-filter>
-        </receiver>
 
     </application>
 </manifest>
