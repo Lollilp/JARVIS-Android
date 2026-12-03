@@ -47,6 +47,7 @@ data class Permissions(
     val listeningStep: SetupStep
         get() = when {
             !mic -> SetupStep.MIC
+            !notifications -> SetupStep.NOTIFICATIONS
             !overlay -> SetupStep.OVERLAY
             else -> SetupStep.DONE
         }
