@@ -11,12 +11,15 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import com.k2fsa.sherpa.onnx.OfflineModelConfig;
-import com.k2fsa.sherpa.onnx.OfflineRecognizer;
-import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig;
-import com.k2fsa.sherpa.onnx.OfflineStream;
-import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig;
 import java.util.Arrays;
+import java.io.File;
+import java.io.InputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import org.vosk.Model;
+import org.vosk.Recognizer;
+import org.json.JSONObject;
+import org.json.JSONArray;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -30,6 +33,13 @@ public final class RussianDiagnosticActivity extends Activity {
     private Button record;
     private boolean positive = true;
     private int positives, exact, variants, negatives, falseHits;
+    private static final String TARGET = "привет джарвис";
+    private static final String[] PHRASES = {
+        TARGET, "привет как дела", "джарвис", "добрый вечер джарвис",
+        "привет друг", "привет джарвис включи музыку", "привет жарко",
+        "привет алекс", "привет сервис", "что нового", "доброе утро", "привет", "[unk]"
+    };
+    private static final String GRAMMAR = new JSONArray(Arrays.asList(PHRASES)).toString();
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -38,11 +48,11 @@ public final class RussianDiagnosticActivity extends Activity {
         int p = (int)(20 * getResources().getDisplayMetrics().density);
         body.setPadding(p,p,p,p);
         TextView title = new TextView(this);
-        title.setText("J.A.R.V.I.S. — проверка русского голоса");
+        title.setText("J.A.R.V.I.S. — Vosk Test");
         title.setTextSize(23);
         body.addView(title);
         TextView instructions = new TextView(this);
-        instructions.setText("Только локальный тест. После нажатия произнесите фразу в течение 4 секунд. Записи не сохраняются, ChatGPT не запускается. Сначала 10 раз «Привет, Джарвис», затем 10 других фраз.");
+        instructions.setText("Только локальный тест. После нажатия произнесите фразу в течение 4 секунд. Записи не сохраняются, ChatGPT не запускается. Сначала 20 раз «Привет, Джарвис», затем 20 других фраз. Оба режима распознают одну и ту же запись.");
         body.addView(instructions);
         Button mode = new Button(this);
         mode.setText("Режим: целевая фраза");
@@ -76,45 +86,34 @@ public final class RussianDiagnosticActivity extends Activity {
         status.setText("Подготовка микрофона…");
         worker.execute(() -> {
             try {
-                float[] samples = capture(id);
+                short[] samples = capture(id);
                 if (generation != id || samples.length == 0) return;
                 show(id, "Распознавание…");
-                OfflineWhisperModelConfig whisper = new OfflineWhisperModelConfig();
-                whisper.setEncoder("ru/tiny-encoder.int8.onnx");
-                whisper.setDecoder("ru/tiny-decoder.int8.onnx");
-                whisper.setLanguage("ru");
-                whisper.setTask("transcribe");
-                OfflineModelConfig model = new OfflineModelConfig();
-                model.setWhisper(whisper);
-                model.setTokens("ru/tiny-tokens.txt");
-                model.setNumThreads(2);
-                model.setProvider("cpu");
-                OfflineRecognizerConfig config = new OfflineRecognizerConfig();
-                config.setModelConfig(model);
-                OfflineRecognizer recognizer = new OfflineRecognizer(getAssets(), config);
                 try {
-                    OfflineStream stream = recognizer.createStream();
-                    try {
-                        stream.acceptWaveform(samples, RATE);
-                        recognizer.decode(stream);
-                        String transcript = recognizer.getResult(stream).getText();
-                        String normalized = normalize(transcript);
-                        boolean strict = normalized.equals("привет джарвис");
-                        boolean alternative = strict || normalized.equals("привет жарвис")
-                                || normalized.equals("привет чарвис");
-                        runOnUiThread(() -> {
-                            if (generation != id || isFinishing()) return;
-                            if (expected) { positives++; if (strict) exact++; if (alternative) variants++; }
-                            else { negatives++; if (alternative) falseHits++; }
-                            status.setText("Результат: " + transcript + "\nТочное совпадение: " + strict
-                                + "\nСовпадение с узкими вариантами: " + alternative);
-                            history.setText("Целевые: " + positives + "; точные: " + exact
-                                + "; с вариантами: " + variants + "\nДругие: " + negatives
-                                + "; ложные срабатывания с вариантами: " + falseHits);
-                        });
-                    } finally { stream.release(); }
-                } finally { recognizer.release(); Arrays.fill(samples, 0f); }
-            } catch (Exception e) {
+                    File modelDir = new File(getFilesDir(), "vosk-ru-022");
+                    File ready = new File(modelDir, ".ready");
+                    if (!ready.isFile()) {
+                        copyAssets("ru-vosk", modelDir);
+                        if (!ready.createNewFile() && !ready.isFile()) throw new IOException("Model marker");
+                    }
+                    String free, limited;
+                    try (Model model = new Model(modelDir.getAbsolutePath())) {
+                        free = recognize(model, samples, false);
+                        limited = recognize(model, samples, true);
+                    }
+                    boolean strict = TARGET.equals(free.trim());
+                    boolean alternative = TARGET.equals(limited.trim());
+                    runOnUiThread(() -> {
+                        if (generation != id || isFinishing()) return;
+                        if (expected) { positives++; if (strict) exact++; if (alternative) variants++; }
+                        else { negatives++; if (alternative) falseHits++; if (strict) freeFalseHits++; }
+                        status.setText("Свободный: " + free + "\nСловарь: " + limited);
+                        history.setText("Целевые: " + positives + "; свободный: " + exact
+                            + "; словарь: " + variants + "\nДругие: " + negatives
+                            + "; ложные (свободный): " + freeFalseHits + "; ложные (словарь): " + falseHits);
+                    });
+                } finally { Arrays.fill(samples, (short)0); }
+            } catch (Exception | LinkageError e) {
                 show(id, "Ошибка теста: " + e.getClass().getSimpleName() + ": " + e.getMessage());
             } finally {
                 runOnUiThread(() -> { if (generation == id && !isFinishing()) record.setEnabled(true); });
@@ -122,7 +121,41 @@ public final class RussianDiagnosticActivity extends Activity {
         });
     }
 
-    private float[] capture(int id) {
+    private int freeFalseHits;
+    private void copyAssets(String path, File dest) throws IOException {
+        String[] children = getAssets().list(path);
+        if (children != null && children.length > 0) {
+            if (!dest.isDirectory() && !dest.mkdirs()) throw new IOException("Cannot create model directory");
+            for (String child : children) copyAssets(path + "/" + child, new File(dest, child));
+        } else {
+            try (InputStream in = getAssets().open(path); FileOutputStream out = new FileOutputStream(dest)) {
+                byte[] buffer = new byte[65536]; int n;
+                while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+            }
+        }
+    }
+
+    private static String recognize(Model model, short[] samples, boolean grammar) throws Exception {
+        StringBuilder result = new StringBuilder();
+        try (Recognizer rec = grammar ? new Recognizer(model, RATE, GRAMMAR) : new Recognizer(model, RATE)) {
+            short[] frame = new short[4000];
+            try {
+                for (int i = 0; i < samples.length; i += frame.length) {
+                    int n = Math.min(frame.length, samples.length-i);
+                    System.arraycopy(samples, i, frame, 0, n);
+                    if (rec.acceptWaveForm(frame, n)) appendResult(result, rec.getResult());
+                }
+                appendResult(result, rec.getFinalResult());
+            } finally { Arrays.fill(frame, (short)0); }
+        }
+        return result.toString().trim();
+    }
+    private static void appendResult(StringBuilder out, String json) throws Exception {
+        String text = new JSONObject(json).optString("text", "").trim();
+        if (!text.isEmpty()) { if (out.length() > 0) out.append(' '); out.append(text); }
+    }
+
+    private short[] capture(int id) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             throw new SecurityException("Микрофон не разрешён");
         int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
@@ -130,20 +163,20 @@ public final class RussianDiagnosticActivity extends Activity {
         AudioRecord mic = new AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 4096));
         short[] pcm = new short[1024];
-        float[] samples = new float[RATE * SECONDS];
+        short[] samples = new short[RATE * SECONDS];
         int pos = 0;
         try {
             if (mic.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("Микрофон не инициализирован");
-            if (generation != id) return new float[0];
+            if (generation != id) return new short[0];
             mic.startRecording();
             if (mic.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException("Нет записи");
             show(id, "Говорите: 4 секунды");
             while (pos < samples.length && generation == id) {
                 int n = mic.read(pcm, 0, Math.min(pcm.length, samples.length-pos));
                 if (n <= 0) throw new IllegalStateException("Ошибка чтения: " + n);
-                for (int i=0; i<n; i++) samples[pos++] = pcm[i] / 32768f;
+                for (int i=0; i<n; i++) samples[pos++] = pcm[i];
             }
-            if (generation != id) { Arrays.fill(samples, 0f); return new float[0]; }
+            if (generation != id) { Arrays.fill(samples, (short)0); return new short[0]; }
             return samples;
         } finally {
             Arrays.fill(pcm, (short)0);
