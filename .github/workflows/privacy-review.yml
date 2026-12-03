@@ -42,19 +42,6 @@ jobs:
           "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump xmltree --file AndroidManifest.xml "$apk" > packaged-manifest.txt
           if grep -E 'VoiceNotificationListener|BIND_NOTIFICATION_LISTENER_SERVICE' packaged-manifest.txt; then exit 1; fi
           sha256sum "$apk" > sha256.txt
-      - name: Verify native keyword model against upstream speech fixtures
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/kws-venv"
-          "$RUNNER_TEMP/kws-venv/bin/pip" install -r tools/requirements-native.txt
-          mkdir -p "$RUNNER_TEMP/kws-fixtures"
-          archive="sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2"
-          gh release download kws-models --repo k2-fsa/sherpa-onnx --pattern "$archive" --dir "$RUNNER_TEMP/kws-fixtures"
-          tar -xjf "$RUNNER_TEMP/kws-fixtures/$archive" -C "$RUNNER_TEMP/kws-fixtures"
-          "$RUNNER_TEMP/kws-venv/bin/python" tools/test_native_kws.py "$RUNNER_TEMP/kws-fixtures/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20/test_wavs" | tee native-kws-report.txt
       - name: Sign one-time test APK
         shell: bash
         run: |
@@ -89,9 +76,40 @@ jobs:
           name: privacy-review-reports
           if-no-files-found: warn
           path: |
-            native-kws-report.txt
             permissions.txt
             packaged-manifest.txt
             sha256.txt
             app/build/reports/lint-results-release.*
             app/build/reports/tests/testDebugUnitTest/
+
+  native-kws:
+    name: Independent native KWS test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify native keyword model against upstream speech fixtures
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/kws-venv"
+          "$RUNNER_TEMP/kws-venv/bin/pip" install -r tools/requirements-native.txt
+          mkdir -p "$RUNNER_TEMP/kws-fixtures"
+          archive="sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2"
+          gh release download kws-models --repo k2-fsa/sherpa-onnx --pattern "$archive" --dir "$RUNNER_TEMP/kws-fixtures"
+          tar -xjf "$RUNNER_TEMP/kws-fixtures/$archive" -C "$RUNNER_TEMP/kws-fixtures"
+          "$RUNNER_TEMP/kws-venv/bin/python" tools/test_native_kws.py "$RUNNER_TEMP/kws-fixtures/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20/test_wavs" | tee native-kws-report.txt
+      - name: Upload native test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-kws-report
+          path: native-kws-report.txt
+          if-no-files-found: warn
