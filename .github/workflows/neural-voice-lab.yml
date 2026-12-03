@@ -1,0 +1,55 @@
+name: JARVIS 2.1 Neural Voice Lab
+on:
+  push:
+    branches: [jarvis-2.1-neural-voice-lab]
+    paths:
+      - '.github/workflows/neural-voice-lab.yml'
+      - 'tools/neural-voice-audition.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audition:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [piper, silero]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Fetch Piper models and model cards
+        if: matrix.engine == 'piper'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install piper-tts==1.8.0
+          mkdir -p "$RUNNER_TEMP/voices" voice-samples
+          (cd "$RUNNER_TEMP/voices" && python -m piper.download_voices ru_RU-dmitri-medium ru_RU-denis-medium ru_RU-ruslan-medium)
+          for voice in dmitri denis ruslan; do
+            curl --fail --location --retry 3 --max-time 60 "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/$voice/medium/MODEL_CARD" -o "voice-samples/piper-$voice-MODEL_CARD.txt"
+          done
+      - name: Fetch Silero model for noncommercial evaluation
+        if: matrix.engine == 'silero'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4
+          mkdir -p "$RUNNER_TEMP/voices" voice-samples
+          curl --fail --location --retry 3 --max-time 240 https://models.silero.ai/models/tts/ru/v5_5_ru.pt -o "$RUNNER_TEMP/voices/v5_5_ru.pt"
+          printf '%s\n' 'Silero Team; v5_5_ru; CC BY-NC-SA 4.0; noncommercial evaluation only.' 'https://github.com/snakers4/silero-models' 'https://creativecommons.org/licenses/by-nc-sa/4.0/' > voice-samples/SILERO-LICENSE.txt
+      - name: Generate identical speech samples and record hashes and timing
+        run: python tools/neural-voice-audition.py ${{ matrix.engine }}
+      - name: Upload listening samples and technical report
+        uses: actions/upload-artifact@v7
+        with:
+          name: JARVIS-2.1-Voice-Lab-${{ matrix.engine }}
+          path: voice-samples/
+          if-no-files-found: error
+          retention-days: 7
