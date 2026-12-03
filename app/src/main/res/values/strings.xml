@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 1.6 Beta</string>
+    <string name="app_name">JARVIS 1.7 Beta</string>
     <string name="tagline">Offline wake word · opens ChatGPT voice</string>
 
     <string name="status_title">Status</string>
@@ -92,4 +92,10 @@
     <string name="russian_filter_title">Russian voice filter</string>
     <string name="russian_filter_help">Exact agreement between two recognizers. Sensitivity threshold does not apply.</string>
     <string name="russian_wake_help">Say Привет, Джарвис on its own. Both local recognizers must agree. To switch language, choose another language and apply a phrase.</string>
+    <string name="wake_feedback_setting">Wake confirmation</string>
+    <string name="wake_feedback_help">Play a local tone and Russian greeting on accepted commands. Test mode stays silent. When locked, open ChatGPT using the notification after unlocking.</string>
+    <string name="wake_feedback_channel">JARVIS wake confirmation</string>
+    <string name="wake_feedback_open">Open ChatGPT</string>
+    <string name="wake_feedback_title">J.A.R.V.I.S. — command accepted</string>
+    <string name="wake_feedback_body">Unlock your phone and open ChatGPT.</string>
 </resources>
