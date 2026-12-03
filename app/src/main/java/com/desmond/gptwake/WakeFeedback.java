@@ -16,7 +16,7 @@ import androidx.core.app.NotificationCompat;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
-/** Fixed, bundled greeting only; never sends microphone audio to a TTS service. */
+/** Local greeting only: approved private WAV or bundled fallback. No network TTS. */
 public final class WakeFeedback {
     private static final int ID = 7317;
     private static final String CHANNEL = "wake_confirmation";
@@ -95,7 +95,23 @@ public final class WakeFeedback {
         try {
             focused = am.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
             if (!focused || abort.getAsBoolean()) return;
-            player = MediaPlayer.create(ctx, R.raw.jarvis_greeting, attrs, 0);
+            if (GreetingStore.installed(ctx)) {
+                try (java.io.FileInputStream in = new java.io.FileInputStream(GreetingStore.file(ctx))) {
+                    player = new MediaPlayer();
+                    player.setAudioAttributes(attrs);
+                    player.setDataSource(in.getFD());
+                    player.prepare();
+                    L.i("WAKE_SOUND_SOURCE original");
+                } catch (Exception error) {
+                    if (player != null) player.release();
+                    player = null;
+                    L.e("WAKE_ORIGINAL_LOAD_FAIL", error);
+                }
+            }
+            if (player == null) {
+                player = MediaPlayer.create(ctx, R.raw.jarvis_greeting, attrs, 0);
+                L.i("WAKE_SOUND_SOURCE fallback");
+            }
             if (player == null) { L.i("WAKE_SOUND_UNAVAILABLE"); return; }
             player.start();
             L.i("WAKE_SOUND_STARTED");

@@ -98,4 +98,15 @@
     <string name="wake_feedback_open">Open ChatGPT</string>
     <string name="wake_feedback_title">J.A.R.V.I.S. — command accepted</string>
     <string name="wake_feedback_body">Unlock your phone and open ChatGPT.</string>
+    <string name="greeting_imported">Original greeting installed</string>
+    <string name="greeting_missing">Original greeting not installed; built-in voice is used</string>
+    <string name="greeting_import">Import approved WAV</string>
+    <string name="greeting_rejected">File does not match the approved greeting</string>
+    <string name="monitor_title">System monitor</string>
+    <string name="monitor_uptime">Session uptime: %1$s</string>
+    <string name="monitor_accepted">Accepted (including tests): %1$d · suppressed: %2$d</string>
+    <string name="monitor_voice">Confirmed direct voice sessions: %1$d</string>
+    <string name="monitor_decode">Last matching Russian decode in log: %1$s</string>
+    <string name="monitor_cpu">Process CPU time: %1$.1f s</string>
+    <string name="monitor_note">CPU time is a load indicator, not measured battery energy. Notification launches are not counted as confirmed direct sessions.</string>
 </resources>

@@ -98,4 +98,15 @@
     <string name="wake_feedback_open">打开 ChatGPT</string>
     <string name="wake_feedback_title">J.A.R.V.I.S. — 已识别指令</string>
     <string name="wake_feedback_body">请解锁手机并打开 ChatGPT。</string>
+    <string name="greeting_imported">已安装原版问候音频</string>
+    <string name="greeting_missing">尚未安装原版问候音频；使用内置语音</string>
+    <string name="greeting_import">导入已确认的 WAV</string>
+    <string name="greeting_rejected">文件与已确认的录音不符</string>
+    <string name="monitor_title">系统监控</string>
+    <string name="monitor_uptime">运行时间：%1$s</string>
+    <string name="monitor_accepted">接受（含测试）：%1$d · 抑制：%2$d</string>
+    <string name="monitor_voice">已确认的直接语音会话：%1$d</string>
+    <string name="monitor_decode">日志中最近一次俄语匹配解码：%1$s</string>
+    <string name="monitor_cpu">进程 CPU 时间：%1$.1f 秒</string>
+    <string name="monitor_note">CPU 时间仅为负载指标，不是实测耗电量。通过通知启动的会话不计入直接会话。</string>
 </resources>

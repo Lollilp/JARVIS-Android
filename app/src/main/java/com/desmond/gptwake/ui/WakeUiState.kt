@@ -33,6 +33,12 @@ data class WakeUiState(
     val counters: String,
     val events: List<String>,
     val evalMode: Boolean = false,
+    val sessionMs: Long = 0,
+    val cpuMs: Long = 0,
+    val accepted: Long = 0,
+    val suppressed: Long = 0,
+    val voiceConfirmed: Long = 0,
+    val lastDecodeMs: Long? = null,
 )
 
 /** Which setup step is still outstanding. Ordered; the banner offers the first unsatisfied one. */
@@ -101,6 +107,12 @@ fun rememberWakeUiState(): State<WakeUiState> {
                     counters = controller?.counters().orEmpty(),
                     events = recentEvents(),
                     evalMode = Cfg.evalMode,
+                    sessionMs = controller?.sessionElapsedMs() ?: 0,
+                    cpuMs = controller?.sessionCpuMs() ?: 0,
+                    accepted = controller?.acceptedHits() ?: 0,
+                    suppressed = controller?.suppressedHits() ?: 0,
+                    voiceConfirmed = controller?.confirmedVoiceSessions() ?: 0,
+                    lastDecodeMs = lastMatchedDecode(),
                 )
                 delay(700)
             }
@@ -181,3 +193,6 @@ fun WakeController.State?.isLive(): Boolean =
 
 /** Eval mode is a plain volatile Java field; reading it needs no snapshot plumbing. */
 fun evalMode(): Boolean = Cfg.evalMode
+
+private val matchedDecode = Regex("RU_ASR_STATS decodeMs=([0-9]+) matched=true")
+private fun lastMatchedDecode(): Long? = matchedDecode.findAll(L.dump()).lastOrNull()?.groupValues?.get(1)?.toLongOrNull()

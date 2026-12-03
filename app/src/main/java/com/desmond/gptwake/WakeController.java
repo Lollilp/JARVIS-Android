@@ -45,6 +45,9 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     private volatile long rawHits;
     private volatile long acceptedHits;
     private volatile long suppressedHits;
+    private volatile long sessionStartedMs = -1;
+    private volatile long sessionCpuStartMs;
+    private volatile long confirmedVoiceSessions;
 
     public WakeController(Context c) {
         this(c, new KwsEngine(), EXEC, new WakeFeedback(c));
@@ -82,6 +85,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     public void start() {
         if (!started.compareAndSet(false, true)) return;
         post(() -> {
+            sessionCpuStartMs = android.os.Process.getElapsedCpuTime();
+            sessionStartedMs = SystemClock.elapsedRealtime();
             set(State.STARTING);
             AudioStateMonitor.install(ctx);
             KwsEngine.customKeywordLine = WakeWordStore.keywordLine(ctx);
@@ -262,6 +267,18 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         }
     }
 
+    public long sessionElapsedMs() {
+        long start = sessionStartedMs;
+        return start < 0 ? 0 : Math.max(0, SystemClock.elapsedRealtime() - start);
+    }
+
+    /** Process-wide CPU time, not device battery drain or estimated energy. */
+    public long sessionCpuMs() {
+        return sessionStartedMs < 0 ? 0 : Math.max(0, android.os.Process.getElapsedCpuTime() - sessionCpuStartMs);
+    }
+
+    public long confirmedVoiceSessions() { return confirmedVoiceSessions; }
+
     public long rawHits() {
         return rawHits;
     }
@@ -364,6 +381,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     }
 
     private void confirmVoice() {
+        confirmedVoiceSessions++;
         L.i("VOICE_CONFIRMED latencyMs=" + (SystemClock.elapsedRealtime() - launchStartedAt));
         set(State.VOICE_ACTIVE);
         voiceEndCandidateSince = 0;

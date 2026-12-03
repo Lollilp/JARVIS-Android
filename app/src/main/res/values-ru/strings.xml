@@ -83,4 +83,15 @@
     <string name="wake_feedback_open">Открыть ChatGPT</string>
     <string name="wake_feedback_title">J.A.R.V.I.S. — команда принята</string>
     <string name="wake_feedback_body">Разблокируйте телефон и откройте ChatGPT.</string>
+    <string name="greeting_imported">Оригинальное приветствие установлено</string>
+    <string name="greeting_missing">Оригинальное приветствие не установлено; используется встроенный голос</string>
+    <string name="greeting_import">Импортировать утверждённый WAV</string>
+    <string name="greeting_rejected">Файл не совпадает с утверждённой записью</string>
+    <string name="monitor_title">Системный монитор</string>
+    <string name="monitor_uptime">Время работы: %1$s</string>
+    <string name="monitor_accepted">Принято (включая тесты): %1$d · подавлено: %2$d</string>
+    <string name="monitor_voice">Подтверждённые прямые голосовые сеансы: %1$d</string>
+    <string name="monitor_decode">Последнее совпадение Vosk в журнале: %1$s</string>
+    <string name="monitor_cpu">Время CPU процесса: %1$.1f с</string>
+    <string name="monitor_note">Время CPU — показатель нагрузки, а не измеренный расход энергии. Запуски через уведомление не входят в подтверждённые прямые сеансы.</string>
 </resources>

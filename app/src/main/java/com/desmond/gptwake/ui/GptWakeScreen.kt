@@ -1,5 +1,12 @@
 package com.desmond.gptwake.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.desmond.gptwake.GreetingStore
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -183,6 +190,7 @@ private fun ScreenBody(
     }
 
     // Full width: these lines are long and monospaced.
+    MonitorCard(ui)
     WakeFeedbackCard()
     EventsCard(ui.events)
 
@@ -228,7 +236,7 @@ private fun StatusCard(ui: WakeUiState, phrase: String, compact: Boolean, onTogg
         ) {
             Text("J.A.R.V.I.S.", style = MaterialTheme.typography.headlineMedium,
                 color = scheme.primary)
-            Text("1.7  •  BETA", style = MaterialTheme.typography.labelMedium,
+            Text("1.8  •  BETA", style = MaterialTheme.typography.labelMedium,
                 color = scheme.onSurfaceVariant)
             ListeningIndicator(mode = mode, amplitude = { level },
                 modifier = Modifier.size(if (compact) 160.dp else 220.dp))
@@ -652,6 +660,21 @@ private fun PermissionRow(
 @Composable
 private fun WakeFeedbackCard() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var imported by remember { mutableStateOf(GreetingStore.installed(context)) }
+    var busy by remember { mutableStateOf(false) }
+    var rejected by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            busy = true
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { GreetingStore.importApproved(context.applicationContext, uri) }
+                imported = GreetingStore.installed(context)
+                rejected = !ok
+                busy = false
+            }
+        }
+    }
     var enabled by remember { mutableStateOf(WakeFeedback.enabled(context)) }
     SectionCard(stringResource(R.string.wake_feedback_setting), trailing = {
         Switch(checked = enabled, onCheckedChange = {
@@ -660,6 +683,25 @@ private fun WakeFeedbackCard() {
         })
     }) {
         Hint(stringResource(R.string.wake_feedback_help))
+        Text(stringResource(if (imported) R.string.greeting_imported else R.string.greeting_missing))
+        OutlinedButton(onClick = { picker.launch(arrayOf("audio/*", "application/octet-stream", "application/wav")) }, enabled = !busy) {
+            Text(stringResource(R.string.greeting_import))
+        }
+        if (rejected) Text(stringResource(R.string.greeting_rejected), color = MaterialTheme.colorScheme.error)
+    }
+}
+
+@Composable
+private fun MonitorCard(ui: WakeUiState) {
+    val seconds = ui.sessionMs / 1000
+    val duration = "%02d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
+    SectionCard(stringResource(R.string.monitor_title)) {
+        Text(stringResource(R.string.monitor_uptime, duration))
+        Text(stringResource(R.string.monitor_accepted, ui.accepted, ui.suppressed))
+        Text(stringResource(R.string.monitor_voice, ui.voiceConfirmed))
+        Text(stringResource(R.string.monitor_decode, ui.lastDecodeMs?.let { "$it ms" } ?: "—"))
+        Text(stringResource(R.string.monitor_cpu, ui.cpuMs / 1000.0))
+        Hint(stringResource(R.string.monitor_note))
     }
 }
 

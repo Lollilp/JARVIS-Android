@@ -83,4 +83,15 @@
     <string name="wake_feedback_open">ChatGPT を開く</string>
     <string name="wake_feedback_title">J.A.R.V.I.S. — コマンドを認識しました</string>
     <string name="wake_feedback_body">端末のロックを解除して ChatGPT を開いてください。</string>
+    <string name="greeting_imported">オリジナルの挨拶を設定済み</string>
+    <string name="greeting_missing">未設定のため内蔵音声を使用</string>
+    <string name="greeting_import">承認済み WAV を読み込む</string>
+    <string name="greeting_rejected">承認済み音声と一致しません</string>
+    <string name="monitor_title">システムモニター</string>
+    <string name="monitor_uptime">稼働時間: %1$s</string>
+    <string name="monitor_accepted">受理（テスト含む）: %1$d · 抑制: %2$d</string>
+    <string name="monitor_voice">確認済み直接音声セッション: %1$d</string>
+    <string name="monitor_decode">ログ内の直近のロシア語一致処理: %1$s</string>
+    <string name="monitor_cpu">プロセス CPU 時間: %1$.1f 秒</string>
+    <string name="monitor_note">CPU 時間は負荷の指標であり、消費電力の測定値ではありません。通知経由の起動は含みません。</string>
 </resources>
