@@ -72,4 +72,9 @@
     <string name="warn_too_short">Около %1$d слогов. Короткая команда повышает риск ложных вызовов. Рекомендуется 4–6 слогов.</string>
     <string name="action_stop_listening">Остановить прослушивание</string>
     <string name="notification_channel_desc">Показывает, работает ли голосовая активация</string>
+    <string name="language_russian">Русский (beta)</string>
+    <string name="russian_filter_label">Vosk · двойной фильтр</string>
+    <string name="russian_filter_title">Русский голосовой фильтр</string>
+    <string name="russian_filter_help">Два точных совпадения. Порог чувствительности не применяется.</string>
+    <string name="russian_wake_help">Произнесите «Привет, Джарвис» отдельно. Оба локальных распознавания должны совпасть. Для смены языка выберите другой язык и примените фразу.</string>
 </resources>
