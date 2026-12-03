@@ -54,6 +54,7 @@ android {
         noCompress += listOf("onnx", "ort", "txt", "phone")
     }
 
+    sourceSets.getByName("main").assets.setSrcDirs(listOf("src/main/assets-ru-test"))
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("tools/fixtures/japanese"))
 
     buildFeatures {
@@ -105,10 +106,6 @@ android {
     }
 }
 
-androidComponents.onVariants { variant ->
-    variant.sources.assets?.addGeneratedSourceDirectory(prepareJapaneseModels,
-        PrepareJapaneseModels::outputDirectory)
-}
 
 kotlin {
     compilerOptions {
