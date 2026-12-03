@@ -39,11 +39,11 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.desmond.gptwake.russiantest"
+        applicationId = "com.desmond.gptwake.vosktest"
         minSdk = 32
         targetSdk = 36
         versionCode = 3
-        versionName = "1.5-ru-diagnostic"
+        versionName = "1.5-vosk-diagnostic"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += "arm64-v8a"
@@ -91,7 +91,7 @@ android {
             isMinifyEnabled = false
         }
         release {
-            isMinifyEnabled = true
+            isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Deliberately left unsigned. CI signs with apksigner using the release keystore held
             // in repository secrets, so no signing material ever lives in this repo.
@@ -114,6 +114,8 @@ kotlin {
 }
 
 dependencies {
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
     // Kotlin API and native .so both come from the same sherpa-onnx v1.13.4 AAR.
     // The Kotlin Gradle plugin supplies kotlin-stdlib; pinning it here would risk a
     // version skew against the compiler.
