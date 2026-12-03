@@ -351,7 +351,7 @@ private fun WakeWordCard(
             color = MaterialTheme.colorScheme.primary,
         )
         Text(
-            if (current.language == WakeLanguage.RUSSIAN) "Vosk · 2/2"
+            if (current.language == WakeLanguage.RUSSIAN) stringResource(R.string.russian_filter_label)
             else if (current.language == WakeLanguage.JAPANESE) current.japaneseReading
             else current.keywordLine.substringBefore(" @"),
             style = MaterialTheme.typography.bodySmall,
@@ -374,7 +374,7 @@ private fun WakeWordCard(
                         }
                     },
                     label = {
-                        if (option == WakeLanguage.RUSSIAN) Text("Русский (beta)")
+                        if (option == WakeLanguage.RUSSIAN) Text(stringResource(R.string.language_russian))
                         else Text(stringResource(if (option == WakeLanguage.JAPANESE)
                             R.string.language_japanese else R.string.language_chinese_english))
                     },
@@ -384,7 +384,7 @@ private fun WakeWordCard(
         }
 
         if (language == WakeLanguage.RUSSIAN) {
-            Hint("Команда: Привет, Джарвис. Два локальных распознавания должны совпасть. Для смены языка выберите другой вариант и примените фразу.")
+            Hint(stringResource(R.string.russian_wake_help))
         } else OutlinedTextField(
             value = typed,
             onValueChange = { typed = it },
@@ -507,8 +507,8 @@ private fun SensitivityCard(
     modifier: Modifier = Modifier,
 ) {
     if (language == WakeLanguage.RUSSIAN) {
-        SectionCard("Русский голосовой фильтр", modifier = modifier) {
-            Hint("Двойное точное совпадение. Порог чувствительности не применяется.")
+        SectionCard(stringResource(R.string.russian_filter_title), modifier = modifier) {
+            Hint(stringResource(R.string.russian_filter_help))
         }
         return
     }
