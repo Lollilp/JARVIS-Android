@@ -72,4 +72,9 @@
     <string name="warn_too_short">約%1$d音節しかありません。短い語句は誤検出しやすいため、4〜6音節がおすすめです。</string>
     <string name="action_stop_listening">待ち受けを停止</string>
     <string name="notification_channel_desc">ウェイクワードの待ち受け状態を表示します</string>
+    <string name="language_russian">ロシア語（ベータ）</string>
+    <string name="russian_filter_label">Vosk · 二重フィルター</string>
+    <string name="russian_filter_title">ロシア語音声フィルター</string>
+    <string name="russian_filter_help">二つの認識結果が完全に一致する必要があります。</string>
+    <string name="russian_wake_help">Привет, Джарвис と発話してください。別の言語に変更するには言語とフレーズを選択してください。</string>
 </resources>
