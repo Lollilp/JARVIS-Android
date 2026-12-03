@@ -1,0 +1,67 @@
+name: JARVIS 1.8 voice audition
+on:
+  push:
+    branches: [jarvis-1.8-system-monitor]
+    paths: ['.github/workflows/voice-audition.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audition:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Generate four fixed local greeting samples
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install piper-tts==1.8.0
+          mkdir -p "$RUNNER_TEMP/voices" samples
+          (cd "$RUNNER_TEMP/voices" && python -m piper.download_voices ru_RU-denis-medium ru_RU-dmitri-medium)
+          python - <<'PY'
+          import array, hashlib, math, os, tempfile, wave
+          from pathlib import Path
+          from piper import PiperVoice, SynthesisConfig
+          root = Path(os.environ["RUNNER_TEMP"]) / "voices"
+          report = []
+          for name in ("denis", "dmitri"):
+              model = root / f"ru_RU-{name}-medium.onnx"
+              for f in (model, Path(str(model) + ".json")):
+                  report.append(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}")
+              voice = PiperVoice.load(str(model))
+              for scale in (1.20, 1.40):
+                  with tempfile.TemporaryDirectory() as d:
+                      p = Path(d) / "speech.wav"
+                      with wave.open(str(p), "wb") as w:
+                          voice.synthesize_wav("К вашим услугам, сэр.", w, syn_config=SynthesisConfig(length_scale=scale, noise_scale=0.45, noise_w_scale=0.33, volume=0.9))
+                      with wave.open(str(p), "rb") as w:
+                          assert w.getnchannels() == 1 and w.getsampwidth() == 2
+                          rate = w.getframerate()
+                          speech = w.readframes(w.getnframes())
+                      tone = array.array("h")
+                      for i in range(int(rate * .17)):
+                          t = i / rate
+                          envelope = max(0, min(1, t/.012, (.17-t)/.025))
+                          tone.append(int(4400*envelope*math.sin(2*math.pi*880*t)))
+                      frames = tone.tobytes() + bytes(2*int(rate*.16)) + speech
+                      duration = len(frames)/(2*rate)
+                      assert 1 < duration < 8, "Unexpected greeting duration"
+                      out = Path("samples") / f"{name}-{int(scale*100)}.wav"
+                      with wave.open(str(out), "wb") as w:
+                          w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+                          w.writeframes(frames)
+                      report.append(f"{out.name}: {duration:.2f} s")
+          Path("samples/report.txt").write_text("\n".join(report)+"\n", encoding="utf-8")
+          PY
+      - name: Upload audition WAV files
+        uses: actions/upload-artifact@v7
+        with:
+          name: JARVIS-1.8-Voice-Audition
+          path: samples/
+          if-no-files-found: error
+          retention-days: 7
