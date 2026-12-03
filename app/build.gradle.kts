@@ -39,11 +39,11 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.desmond.gptwake"
+        applicationId = "com.desmond.gptwake.russiantest"
         minSdk = 32
         targetSdk = 36
         versionCode = 3
-        versionName = "1.1.0"
+        versionName = "1.5-ru-diagnostic"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += "arm64-v8a"
