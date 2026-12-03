@@ -192,11 +192,8 @@ class MainActivity : ComponentActivity() {
             runStep(step)
             return
         }
-        // The transparent shim provides the visible moment a background microphone FGS needs.
-        startActivity(
-            Intent(this, ShimActivity::class.java)
-                .putExtra(ShimActivity.EXTRA_ACTION, "fgs")
-        )
+        // Start only from the visible activity after the user's explicit action.
+        startForegroundService(Intent(this, WakeService::class.java))
     }
 
     private fun restartListening() {
