@@ -344,6 +344,12 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             confirmVoice();
             return;
         }
+        if (feedback != null && feedback.locked()) {
+            L.i("WAKE_LOCKED_BEFORE_FALLBACK");
+            feedback.notifyLocked();
+            reacquire();
+            return;
+        }
         if (!deeplinkTried) {
             deeplinkTried = true;
             L.i("VOICE_CONFIRM_TIMEOUT after=" + (SystemClock.elapsedRealtime() - launchStartedAt)
@@ -460,8 +466,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 AudioProbe.bind(null, null);
                 AudioStateMonitor.clearListener(this);
                 kws.release();
-                if (feedback != null) feedback.cancelNotification();
             } finally {
+                if (feedback != null) feedback.cancelNotification();
                 set(State.STOPPED);
             }
         });
