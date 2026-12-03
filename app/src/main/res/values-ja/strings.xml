@@ -77,4 +77,10 @@
     <string name="russian_filter_title">ロシア語音声フィルター</string>
     <string name="russian_filter_help">二つの認識結果が完全に一致する必要があります。</string>
     <string name="russian_wake_help">Привет, Джарвис と発話してください。別の言語に変更するには言語とフレーズを選択してください。</string>
+    <string name="wake_feedback_setting">起動確認音</string>
+    <string name="wake_feedback_help">認識したら端末内の確認音とロシア語の挨拶を再生します。テストモードでは再生しません。ロック中は解除後に通知から ChatGPT を開いてください。</string>
+    <string name="wake_feedback_channel">JARVIS 起動確認</string>
+    <string name="wake_feedback_open">ChatGPT を開く</string>
+    <string name="wake_feedback_title">J.A.R.V.I.S. — コマンドを認識しました</string>
+    <string name="wake_feedback_body">端末のロックを解除して ChatGPT を開いてください。</string>
 </resources>
