@@ -1,0 +1,112 @@
+package com.desmond.gptwake;
+
+import android.app.KeyguardManager;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.net.Uri;
+import android.os.SystemClock;
+import androidx.core.app.NotificationCompat;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
+
+/** Fixed, bundled greeting only; never sends microphone audio to a TTS service. */
+public final class WakeFeedback {
+    private static final int ID = 7317;
+    private static final String CHANNEL = "wake_confirmation";
+    private final Context ctx;
+    WakeFeedback(Context ctx) { this.ctx = ctx.getApplicationContext(); }
+
+    public static boolean enabled(Context c) {
+        return c.getSharedPreferences("wake_feedback", Context.MODE_PRIVATE).getBoolean("sound", true);
+    }
+    public static void setEnabled(Context c, boolean value) {
+        c.getSharedPreferences("wake_feedback", Context.MODE_PRIVATE).edit().putBoolean("sound", value).apply();
+    }
+    boolean locked() {
+        KeyguardManager kg = ctx.getSystemService(KeyguardManager.class);
+        return kg == null || kg.isKeyguardLocked() || kg.isDeviceLocked();
+    }
+    private Intent voiceIntent() {
+        return new Intent(Intent.ACTION_VIEW, Uri.parse("https://chat.com/?mode=voice"))
+                .setPackage("com.openai.chatgpt").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+    void cancelNotification() {
+        try {
+            NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+            if (nm != null) nm.cancel(ID);
+            PendingIntent old = PendingIntent.getActivity(ctx, ID, voiceIntent(),
+                    PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
+            if (old != null) old.cancel();
+        } catch (Exception e) { L.e("WAKE_NOTIFICATION_CANCEL_FAIL", e); }
+    }
+    void notifyLocked() {
+        try {
+            cancelNotification();
+            NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+            if (nm == null || !nm.areNotificationsEnabled()) return;
+            NotificationChannel channel = new NotificationChannel(CHANNEL,
+                    "JARVIS — голосовой вызов", NotificationManager.IMPORTANCE_LOW);
+            channel.setShowBadge(false);
+            nm.createNotificationChannel(channel);
+            PendingIntent open = PendingIntent.getActivity(ctx, ID, voiceIntent(),
+                    PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
+            NotificationCompat.Action action = new NotificationCompat.Action.Builder(
+                    0, "Открыть ChatGPT", open).setAuthenticationRequired(true).build();
+            nm.notify(ID, new NotificationCompat.Builder(ctx, CHANNEL)
+                    .setSmallIcon(R.drawable.ic_mic)
+                    .setContentTitle("J.A.R.V.I.S. — команда принята")
+                    .setContentText("Разблокируйте телефон и откройте ChatGPT.")
+                    .setContentIntent(open).addAction(action).setAutoCancel(true)
+                    .setTimeoutAfter(60000).setLocalOnly(true)
+                    .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                    .setOnlyAlertOnce(true).setSilent(true).build());
+            L.i("WAKE_LOCKED_NOTIFICATION_POSTED");
+        } catch (Exception e) { L.e("WAKE_NOTIFICATION_FAIL", e); }
+    }
+    /** Runs on the existing serialized state worker with the microphone already released.
+     * A bounded playback interval avoids delaying launch indefinitely. */
+    void play(BooleanSupplier abort) {
+        if (!enabled(ctx) || abort.getAsBoolean()) return;
+        AudioManager am = ctx.getSystemService(AudioManager.class);
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+        if (am == null || nm == null || am.getRingerMode() != AudioManager.RINGER_MODE_NORMAL
+                || nm.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL
+                || am.getStreamVolume(AudioManager.STREAM_NOTIFICATION) == 0) {
+            L.i("WAKE_SOUND_SKIPPED_SILENT"); return;
+        }
+        AudioAttributes attrs = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
+        AtomicBoolean lost = new AtomicBoolean();
+        AudioFocusRequest focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(attrs).setOnAudioFocusChangeListener(change -> {
+                    if (change < 0) lost.set(true);
+                }).build();
+        MediaPlayer player = null;
+        boolean focused = false;
+        try {
+            focused = am.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+            if (!focused || abort.getAsBoolean()) return;
+            player = MediaPlayer.create(ctx, R.raw.jarvis_greeting, attrs, 0);
+            if (player == null) { L.i("WAKE_SOUND_UNAVAILABLE"); return; }
+            player.start();
+            L.i("WAKE_SOUND_STARTED");
+            long deadline = SystemClock.elapsedRealtime() + 3500;
+            while (!abort.getAsBoolean() && !lost.get() && player.isPlaying()
+                    && SystemClock.elapsedRealtime() < deadline) Thread.sleep(40);
+            L.i("WAKE_SOUND_FINISHED");
+        } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        catch (Exception e) { L.e("WAKE_SOUND_FAIL", e); }
+        finally {
+            if (player != null) player.release();
+            if (focused) am.abandonAudioFocusRequest(focus);
+        }
+    }
+}
