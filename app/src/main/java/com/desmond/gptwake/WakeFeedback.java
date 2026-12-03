@@ -51,6 +51,7 @@ public final class WakeFeedback {
             cancelNotification();
             NotificationManager nm = ctx.getSystemService(NotificationManager.class);
             if (nm == null || !nm.areNotificationsEnabled()) return;
+            if (android.os.Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
             NotificationChannel channel = new NotificationChannel(CHANNEL,
                     ctx.getString(R.string.wake_feedback_channel), NotificationManager.IMPORTANCE_LOW);
             channel.setShowBadge(false);
