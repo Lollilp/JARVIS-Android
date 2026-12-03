@@ -63,6 +63,7 @@ import com.desmond.gptwake.Cfg
 import com.desmond.gptwake.KwsEngine
 import com.desmond.gptwake.JapaneseText
 import com.desmond.gptwake.R
+import com.desmond.gptwake.WakeFeedback
 import com.desmond.gptwake.WakeController
 import com.desmond.gptwake.WakeLanguage
 import com.desmond.gptwake.WakeWordStore
@@ -182,6 +183,7 @@ private fun ScreenBody(
     }
 
     // Full width: these lines are long and monospaced.
+    WakeFeedbackCard()
     EventsCard(ui.events)
 
     Text(
@@ -226,7 +228,7 @@ private fun StatusCard(ui: WakeUiState, phrase: String, compact: Boolean, onTogg
         ) {
             Text("J.A.R.V.I.S.", style = MaterialTheme.typography.headlineMedium,
                 color = scheme.primary)
-            Text("1.6  •  BETA", style = MaterialTheme.typography.labelMedium,
+            Text("1.7  •  BETA", style = MaterialTheme.typography.labelMedium,
                 color = scheme.onSurfaceVariant)
             ListeningIndicator(mode = mode, amplitude = { level },
                 modifier = Modifier.size(if (compact) 160.dp else 220.dp))
@@ -644,6 +646,20 @@ private fun PermissionRow(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun WakeFeedbackCard() {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(WakeFeedback.enabled(context)) }
+    SectionCard(stringResource(R.string.wake_feedback_setting), trailing = {
+        Switch(checked = enabled, onCheckedChange = {
+            enabled = it
+            WakeFeedback.setEnabled(context, it)
+        })
+    }) {
+        Hint(stringResource(R.string.wake_feedback_help))
     }
 }
 
