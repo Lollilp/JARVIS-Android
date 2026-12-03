@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">GPTWake</string>
+    <string name="app_name">JARVIS 1.5 Beta</string>
     <string name="tagline">Offline wake word · opens ChatGPT voice</string>
 
     <string name="status_title">Status</string>
@@ -27,7 +27,7 @@
     <string name="permissions_title">Permissions</string>
     <string name="setup_title">Setup</string>
     <string name="setup_incomplete_title">A few more steps to go</string>
-    <string name="setup_incomplete_body">GPTWake needs the permissions below to work on the lock screen and with the screen off.</string>
+    <string name="setup_incomplete_body">Allow microphone and notifications for manually started listening. Android may require unlocking before ChatGPT opens.</string>
     <string name="action_continue">Continue setup</string>
 
     <string name="perm_mic">Microphone</string>
@@ -35,7 +35,7 @@
     <string name="perm_notif">Notifications</string>
     <string name="perm_notif_why">Shows the ongoing listening status</string>
     <string name="perm_overlay">Display over other apps</string>
-    <string name="perm_overlay_why">Required for lock-screen wake and start on boot</string>
+    <string name="perm_overlay_why">Allows the user-enabled assistant launch from the listening service</string>
     <string name="perm_assistant">ChatGPT is the system default assistant</string>
     <string name="perm_assistant_why">Otherwise ChatGPT can\'t get the microphone on the lock screen</string>
     <string name="action_grant">Grant</string>
@@ -46,7 +46,7 @@
 
     <string name="events_title">Recent events</string>
     <string name="channel_listening">Wake word listening</string>
-    <string name="notification_listening">GPTWake is listening for the wake word</string>
+    <string name="notification_listening">JARVIS is listening for the wake word</string>
     <string name="privacy_note">Wake word detection runs entirely on this device; no audio is uploaded</string>
 
     <!-- Status labels -->
