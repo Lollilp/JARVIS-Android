@@ -118,6 +118,20 @@ class GptWakeScreenTest {
             .performScrollTo().assertIsDisplayed()
     }
 
+    @Test
+    @Config(qualifiers = "ru-rRU-w360dp-h740dp-mdpi")
+    fun russianLayoutHasLocalizedReactorAndFilter() {
+        val context = RuntimeEnvironment.getApplication()
+        WakeWordStore.saveRussian(context)
+        showScreen()
+        compose.onNodeWithText("J.A.R.V.I.S.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Начать").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Vosk · двойной фильтр").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("wakeLanguage-ru").performScrollTo().assertIsSelected()
+        compose.onNodeWithText("Журнал событий").performScrollTo().assertIsDisplayed()
+        snapshot("russian-interface")
+    }
+
     private fun assertFooterReachable() {
         compose.onNodeWithText("Wake word detection runs entirely on this device; no audio is uploaded")
             .performScrollTo().assertIsDisplayed()
