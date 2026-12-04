@@ -18,6 +18,7 @@
 
     <queries>
         <intent><action android:name="android.intent.action.SET_TIMER" /></intent>
+        <intent><action android:name="android.intent.action.SET_ALARM" /></intent>
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
         <package android:name="com.openai.chatgpt" />
         <package android:name="ru.kost.ruvoice" />

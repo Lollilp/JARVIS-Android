@@ -16,6 +16,15 @@ public class MediaTimeControlTest {
         assertEquals(KeyEvent.KEYCODE_MEDIA_PREVIOUS,MediaTimeControl.mediaKey(CommandRegistry.Action.MEDIA_PREVIOUS));
         assertThrows(IllegalArgumentException.class,()->MediaTimeControl.mediaKey(CommandRegistry.Action.TIME));
     }
+    @Test public void alarmExtras(){
+        var i=MediaTimeControl.alarmIntent(450);
+        assertEquals(AlarmClock.ACTION_SET_ALARM,i.getAction());
+        assertEquals(7,i.getIntExtra(AlarmClock.EXTRA_HOUR,-1));
+        assertEquals(30,i.getIntExtra(AlarmClock.EXTRA_MINUTES,-1));
+        assertFalse(i.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI,true));
+        assertThrows(IllegalArgumentException.class,()->MediaTimeControl.alarmIntent(1440));
+        assertEquals(MediaTimeControl.Result.UNAVAILABLE,MediaTimeControl.media(null,CommandRegistry.Action.MEDIA_PLAY));
+    }
     @Test public void timerExtras(){
         var i=MediaTimeControl.timerIntent(300);
         assertEquals(AlarmClock.ACTION_SET_TIMER,i.getAction());

@@ -175,7 +175,11 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             if(TimerCatalog.isToken(hit)&&(timer==null||!TimerCatalog.validSeconds(timer))){
                 L.i("TIMER_TOKEN_REJECTED");resumeListening(false);return;
             }
-            final String keyword=timer!=null?"@action:timer":rule==null?hit:rule.action.canonical;
+            final Integer alarm=AlarmCatalog.isToken(hit)?kws.alarmValue(hit):null;
+            if(AlarmCatalog.isToken(hit)&&(alarm==null||!AlarmCatalog.valid(alarm))){
+                L.i("ALARM_TOKEN_REJECTED");resumeListening(false);return;
+            }
+            final String keyword=alarm!=null?"@action:alarm":timer!=null?"@action:timer":rule==null?hit:rule.action.canonical;
             if (standby && !RussianWakeGate.standbyAllows(keyword)) {
                 L.i("STANDBY_IGNORED");
                 resumeListening(false);
@@ -224,7 +228,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             boolean russian = WakeWordStore.read(ctx).language == WakeLanguage.RUSSIAN;
             if (russian) {
                 if(timer!=null){runMediaTime(null,timer);return;}
-                if(rule!=null&&rule.action.media()){runMediaTime(rule,null);return;}
+                if(alarm!=null){runAlarm(alarm);return;}
+                if(rule!=null&&rule.action.media()){L.i("MEDIA_SUSPENDED");resumeListening(false);return;}
                 if(rule!=null&&rule.action.systemControl()){
                     runSystemControl(rule);
                     return;
@@ -242,7 +247,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                     return;
                 }
             }
-            if(timer!=null||rule!=null){resumeListening(false);return;}
+            if(alarm!=null||timer!=null||rule!=null){resumeListening(false);return;}
             set(State.MIC_HANDOFF);
             handoff(() -> launchChatGpt(russian));
         });
@@ -344,6 +349,29 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     public long localCommands() { return localCommands; }
     public String lastLocalReport() { return lastLocalReport; }
+
+    private void runAlarm(int minuteOfDay){
+        localCommands++;
+        set(State.MIC_HANDOFF);
+        handoff(()->{
+            if(state!=State.MIC_HANDOFF||stopped.get())return;
+            if(hasCommunication()){pauseForCommunication();return;}
+            MediaTimeControl.Result result=MediaTimeControl.alarm(ctx,minuteOfDay);
+            int report=R.string.device_failed;
+            switch(result){
+                case LOCKED:report=R.string.media_time_locked;break;
+                case PERMISSION:report=R.string.system_direct_permission;break;
+                case UNAVAILABLE:report=R.string.alarm_unavailable;break;
+                case DUPLICATE:report=R.string.alarm_duplicate;break;
+                default:break;
+            }
+            lastLocalReport=result==MediaTimeControl.Result.REQUESTED
+                ?ctx.getString(R.string.alarm_requested,minuteOfDay/60,minuteOfDay%60):ctx.getString(report);
+            if(feedback!=null&&!stopped.get())feedback.speakNeural(lastLocalReport,()->stopped.get()||hasCommunication());
+            L.i("ALARM_RESULT "+result.name());
+            if(!stopped.get())reacquire();
+        });
+    }
 
     private void runMediaTime(CommandRegistry.Rule rule,Integer seconds){
         localCommands++;

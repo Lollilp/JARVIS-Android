@@ -10,6 +10,7 @@ import com.desmond.gptwake.SystemControl
 import com.desmond.gptwake.DirectAppLaunch
 import com.desmond.gptwake.MediaTimeControl
 import com.desmond.gptwake.TimerCatalog
+import com.desmond.gptwake.AlarmCatalog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -75,6 +76,7 @@ internal fun CommandEditor(ui: WakeUiState) {
     var canWrite by remember { mutableStateOf(SystemControl.brightnessAllowed(context)) }
     var direct by remember { mutableStateOf(DirectAppLaunch.enabled(context)) }
     var timerEnabled by remember { mutableStateOf(MediaTimeControl.timerEnabled(context)) }
+    var alarmEnabled by remember { mutableStateOf(MediaTimeControl.alarmEnabled(context)) }
     var overlay by remember { mutableStateOf(DirectAppLaunch.hasPermission(context)) }
     val owner=androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(owner){
@@ -157,7 +159,7 @@ internal fun CommandEditor(ui: WakeUiState) {
             if(direct&&!overlay)Text(stringResource(R.string.system_direct_permission),color=MaterialTheme.colorScheme.error)
             HorizontalDivider()
             Text(stringResource(R.string.media_time_title),style=MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.media_help),style=MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.media_suspended),style=MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 Switch(checked=timerEnabled,enabled=editable,onCheckedChange={value->
                     if(MediaTimeControl.setTimerEnabled(context,value))timerEnabled=value
@@ -166,7 +168,17 @@ internal fun CommandEditor(ui: WakeUiState) {
                 Text(stringResource(R.string.timer_toggle))
             }
             Text(stringResource(R.string.timer_help),style=MaterialTheme.typography.bodySmall)
-            if(timerEnabled&&!overlay)Text(stringResource(R.string.system_direct_permission),color=MaterialTheme.colorScheme.error)
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Switch(checked=alarmEnabled,enabled=editable,onCheckedChange={value->
+                    if(MediaTimeControl.setAlarmEnabled(context,value))alarmEnabled=value
+                    else transferStatus=R.string.system_action_error
+                })
+                Text(stringResource(R.string.alarm_toggle))
+            }
+            Text(stringResource(R.string.alarm_help),style=MaterialTheme.typography.bodySmall)
+            if((timerEnabled||alarmEnabled)&&!overlay)Text(stringResource(R.string.system_direct_permission),color=MaterialTheme.colorScheme.error)
+            val alarmConflicts=AlarmCatalog.conflictCount(rules)
+            if(alarmConflicts>0)Text(stringResource(R.string.alarm_conflicts,alarmConflicts),color=MaterialTheme.colorScheme.error)
             val conflicts=TimerCatalog.conflictCount(rules)
             if(conflicts>0)Text(stringResource(R.string.timer_conflicts,conflicts),color=MaterialTheme.colorScheme.error)
             if(!editable&&fatal==null&&!busy)Text(stringResource(R.string.editor_err_active))
@@ -177,16 +189,17 @@ internal fun CommandEditor(ui: WakeUiState) {
                 HorizontalDivider()
                 Text(rule.phrase,style=MaterialTheme.typography.titleSmall)
                 Text(stringResource(actionLabel(rule.action)))
+                if(rule.action.media())Text(stringResource(R.string.media_suspended),color=MaterialTheme.colorScheme.error)
                 if(rule.action==Action.OPEN_APP)Text(if(rule.target.isEmpty())stringResource(R.string.system_select_app) else rule.target)
                 if(rule.reply.isNotEmpty())Text(rule.reply,style=MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     TextButton(enabled=editable,onClick={error=null;editing=rule}){Text(stringResource(R.string.editor_edit))}
                     TextButton(enabled=editable,onClick={error=null;deleting=rule}){Text(stringResource(R.string.editor_delete))}
-                    Switch(checked=rule.enabled,enabled=editable&&(rule.action!=Action.OPEN_APP||rule.target.isNotEmpty()),onCheckedChange={ value ->
+                    Switch(checked=rule.enabled&&!rule.action.media(),enabled=editable&&!rule.action.media()&&(rule.action!=Action.OPEN_APP||rule.target.isNotEmpty()),onCheckedChange={ value ->
                         persist { CommandRegistry.upsert(rules,Rule(rule.id,rule.phrase,rule.action,value,rule.reply,rule.target)) }
                     })
                 }
-                Text(stringResource(if(rule.enabled)R.string.editor_enabled else R.string.editor_disabled),style=MaterialTheme.typography.bodySmall)
+                Text(stringResource(if(rule.enabled&&!rule.action.media())R.string.editor_enabled else R.string.editor_disabled),style=MaterialTheme.typography.bodySmall)
             }
             OutlinedButton(enabled=editable&&rules.size<CommandRegistry.MAX_RULES,onClick={
                 error=null

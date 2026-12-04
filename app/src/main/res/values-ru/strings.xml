@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3 Beta 1</string>
+    <string name="app_name">JARVIS 2.3 Time Control</string>
     <string name="tagline">Локальная активация · голосовой режим ChatGPT</string>
     <string name="status_title">Состояние</string>
     <string name="action_start">Начать</string>
@@ -130,7 +130,7 @@
     <string name="neural_failed">Голос недоступен или прослушивание активно.</string>
     <string name="neural_done">Пробное чтение завершено; проверьте звук.</string>
     <string name="editor_title">Мои команды</string>
-    <string name="editor_alpha">BETA 1: после изменений запустите прослушивание заново. Фразы зависят от словаря Vosk; проверьте голосом. В журнале — CUSTOM_RULES.</string>
+    <string name="editor_alpha">BETA 2 · TIME CONTROL</string>
     <string name="editor_count">Команды: %1$d / %2$d</string>
     <string name="editor_empty">Пока нет собственных команд.</string>
     <string name="editor_add">Добавить</string>
@@ -191,7 +191,7 @@
     <string name="system_direct_requested">Открываю приложение, сэр.</string>
     <string name="system_direct_locked">Разблокируйте смартфон для открытия приложения.</string>
     <string name="system_direct_permission">Сначала разрешите отображение поверх других приложений в разделе настройки.</string>
-    <string name="media_time_title">Мультимедиа и таймеры</string>
+    <string name="media_time_title">Таймеры и будильники</string>
     <string name="media_play">Продолжить воспроизведение</string>
     <string name="media_pause">Пауза</string>
     <string name="media_next">Следующий трек</string>
@@ -206,4 +206,11 @@
     <string name="timer_unavailable">Нет однозначно доступного приложения таймера.</string>
     <string name="media_unavailable">Медиасервис недоступен.</string>
     <string name="timer_duplicate">Повторный запрос таймера отклонён.</string>
+    <string name="media_suspended">Мультимедиа временно отключено. Сохранённые медиакоманды остаются в базе, но не выполняются.</string>
+    <string name="alarm_toggle">Включить голосовые будильники</string>
+    <string name="alarm_help">Скажите: Джарвис, будильник на семь часов тридцать минут. Формат 24 часа. Часы могут сразу установить будильник; проверьте время и дату. Отбой не отменяет будильник.</string>
+    <string name="alarm_conflicts">Конфликтов будильника с сохранёнными фразами: %1$d.</string>
+    <string name="alarm_requested">Передаю запрос на будильник: %1$02d:%2$02d. Проверьте Часы, сэр.</string>
+    <string name="alarm_unavailable">Нет однозначно доступного приложения будильника.</string>
+    <string name="alarm_duplicate">Повторный запрос будильника отклонён.</string>
 </resources>
