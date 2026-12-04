@@ -39,11 +39,11 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.desmond.gptwake.jarvis24tdlibbeta2"
+        applicationId = "com.desmond.gptwake.jarvis24tdlibbeta3"
         minSdk = 32
         targetSdk = 36
-        versionCode = 34
-        versionName = "2.4-tdlib-beta2"
+        versionCode = 35
+        versionName = "2.4-tdlib-beta3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += "arm64-v8a"

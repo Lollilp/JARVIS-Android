@@ -10,7 +10,7 @@ import java.io.File;
 import java.util.concurrent.*;
 import java.util.UUID;
 
-/** Authorization-only client. No chat, message, contact or media request is issued. */
+/** Explicit authorization and foreground-only personal message session. */
 final class TdAuthorization {
     enum State { IDLE, STARTING, PARAMETERS, PHONE, CODE, PASSWORD, EMAIL, EMAIL_CODE, READY, CLOSING, UNSUPPORTED, ERROR }
     static final TdAuthorization INSTANCE=new TdAuthorization();
@@ -19,6 +19,16 @@ final class TdAuthorization {
     private volatile State state=State.IDLE;
     private volatile boolean running, busy, foreground;
     private volatile int errorCode;
+    private final TdMessages messages=new TdMessages();
+    TdMessages.Snapshot messages(){return messages.snapshot();}
+    private boolean messageAllowed(){return state==State.READY&&foreground&&unlocked(ctx)&&CommandStore.editable();}
+    private void messageTask(Throwing task){if(!messageAllowed())return;queue.add(()->{if(!messageAllowed())return;try{task.run();}catch(Exception|LinkageError ex){messages.reset(client);errorCode=-3;}});}
+    private interface Throwing {void run()throws Exception;}
+    void selectChat(String name){messageTask(()->messages.select(client,name));}
+    void refreshMessages(){messageTask(messages::refresh);}
+    void messageDisplayed(long id){messageTask(()->messages.displayed(id));}
+    void clearChat(){messageTask(()->messages.reset(client));}
+    void sendConfirmed(long chat,long id,long revision,String text){messageTask(()->{if(!messages.confirm(chat,id,revision,text))errorCode=-4;});}
     private volatile long backgroundAt;
     private Context ctx;
     private int client;
@@ -33,7 +43,7 @@ final class TdAuthorization {
         KeyguardManager k=c.getSystemService(KeyguardManager.class);
         return k!=null&&k.isDeviceSecure()&&!DeviceActions.locked(c);
     }
-    void visible(boolean on){foreground=on;if(!on)backgroundAt=SystemClock.elapsedRealtime();}
+    void visible(boolean on){foreground=on;if(!on){backgroundAt=SystemClock.elapsedRealtime();if(state==State.READY){queue.clear();queue.add(()->{messages.reset(client);closeNative(false);});}}}
     synchronized boolean start(Context c,int id,String hash,boolean resume){
         if(running||!foreground||!unlocked(c)||!CommandStore.editable()||(!resume&&!TdVault.valid(id,hash)))return false;
         ctx=c.getApplicationContext();running=true;busy=true;state=State.STARTING;errorCode=0;logout=false;logoutAccepted=false;closed=false;client=0;pending="";queue.clear();
@@ -49,11 +59,13 @@ final class TdAuthorization {
             busy=false;
             while(!closed){
                 if((!unlocked(ctx)||!CommandStore.editable()||(!foreground&&SystemClock.elapsedRealtime()-backgroundAt>120000L))&&state!=State.CLOSING)closeNative(false);
+                if(!messageAllowed()&&messages.snapshot().chat!=0)messages.reset(client);
                 Runnable r;while((r=queue.poll())!=null)r.run();
+                messages.expire();
                 String raw=JsonClient.receive(0.25);
                 if(raw!=null){
                     JSONObject event=new JSONObject(raw);
-                    if(event.optInt("@client_id",client)==client)handle(event);
+                    if(event.optInt("@client_id",client)==client){handle(event);if(messageAllowed())messages.event(event);}
                 }
                 if(!pending.isEmpty()&&SystemClock.elapsedRealtime()-sentAt>90000L){
                     if(state==State.CLOSING)throw new IllegalStateException();
@@ -82,6 +94,7 @@ final class TdAuthorization {
                 }catch(Exception|LinkageError ignored){}
             }
         }finally{
+            messages.reset(0);
             if(credentials!=null)credentials.clear();credentials=null;queue.clear();busy=false;
             if(client==0||closed)running=false;
         }
@@ -103,7 +116,7 @@ final class TdAuthorization {
             .put("use_file_database",false).put("use_chat_info_database",false).put("use_message_database",false)
             .put("use_secret_chats",false).put("api_id",credentials.id).put("api_hash",credentials.hash)
             .put("system_language_code","ru").put("device_model","JARVIS Android")
-            .put("system_version",android.os.Build.VERSION.RELEASE).put("application_version","2.4 TDLib Beta 2"));
+            .put("system_version",android.os.Build.VERSION.RELEASE).put("application_version","2.4 TDLib Beta 3"));
     }
     private void handle(JSONObject event)throws Exception{
         String type=event.optString("@type");
@@ -168,7 +181,7 @@ final class TdAuthorization {
     }
     private void closeNative(boolean signOut){
         if(state==State.CLOSING)return;
-        state=State.CLOSING;logout=signOut;
+        messages.reset(client);state=State.CLOSING;logout=signOut;
         try{request(obj(signOut?"logOut":"close"));}
         catch(Exception|LinkageError ex){errorCode=-1;}
     }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 TDLib Beta 2</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 3</string>
     <string name="tagline">Offline wake word · opens ChatGPT voice</string>
 
     <string name="status_title">Status</string>
@@ -145,7 +145,7 @@
     <string name="neural_failed">Voice unavailable or listening active.</string>
     <string name="neural_done">Preview finished; check audio.</string>
     <string name="editor_title">My commands</string>
-    <string name="editor_alpha">BETA 2 · TDLIB</string>
+    <string name="editor_alpha">BETA 3 · TDLIB</string>
     <string name="editor_count">Rules: %1$d / %2$d</string>
     <string name="editor_empty">No custom rules yet.</string>
     <string name="editor_add">Add</string>
@@ -273,9 +273,20 @@
     <string name="td_email">Email address requested by Telegram</string>
     <string name="td_code">Verification code from Telegram</string>
     <string name="td_continue">Continue</string>
-    <string name="td_ready">Account authorized. This build does not read or send messages.</string>
+    <string name="td_ready">Account authorized. Select a personal chat.</string>
     <string name="td_logout">Log out of Telegram</string>
     <string name="td_logout_warning">End this Telegram session and erase local credentials after successful logout?</string>
     <string name="td_unsupported">This authorization state is not supported yet. Disconnect and use the official Telegram client if necessary.</string>
     <string name="td_disconnect">Disconnect (keep encrypted session)</string>
+    <string name="td_message_privacy">Select one personal chat by its public username. Only ordinary text is displayed; no AI processing of incoming messages. Voice recognition is local and only for your reply. Leaving this screen disconnects the session. A submitted reply is not proof of delivery.</string>
+    <string name="td_username">\@username</string>
+    <string name="td_select_chat">Select personal chat</string>
+    <string name="td_clear_chat">Clear selection</string>
+    <string name="td_refresh_chat">Refresh messages</string>
+    <string name="td_chat_state">Chat status: %1$s</string>
+    <string name="td_mic_permission">Grant JARVIS microphone permission before opening the account screen.</string>
+    <string name="td_voice_loading">Preparing local model…</string>
+    <string name="td_voice_recording">Recording up to 7 seconds (tap to cancel)</string>
+    <string name="td_send_review">Review recipient and reply</string>
+    <string name="td_send_now">Confirm send</string>
 </resources>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 TDLib Beta 2</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 3</string>
     <string name="tagline">Локальная активация · голосовой режим ChatGPT</string>
     <string name="status_title">Состояние</string>
     <string name="action_start">Начать</string>
@@ -130,7 +130,7 @@
     <string name="neural_failed">Голос недоступен или прослушивание активно.</string>
     <string name="neural_done">Пробное чтение завершено; проверьте звук.</string>
     <string name="editor_title">Мои команды</string>
-    <string name="editor_alpha">BETA 2 · TDLIB</string>
+    <string name="editor_alpha">BETA 3 · TDLIB</string>
     <string name="editor_count">Команды: %1$d / %2$d</string>
     <string name="editor_empty">Пока нет собственных команд.</string>
     <string name="editor_add">Добавить</string>
@@ -258,9 +258,20 @@
     <string name="td_email">Электронная почта, запрошенная Telegram</string>
     <string name="td_code">Код подтверждения Telegram</string>
     <string name="td_continue">Продолжить</string>
-    <string name="td_ready">Аккаунт авторизован. Эта сборка пока не читает и не отправляет сообщения.</string>
+    <string name="td_ready">Аккаунт авторизован. Выберите личный чат.</string>
     <string name="td_logout">Выйти из Telegram</string>
     <string name="td_logout_warning">Завершить эту сессию Telegram и удалить локальные данные после успешного выхода?</string>
     <string name="td_unsupported">Этот этап авторизации пока не поддерживается. Отключитесь и при необходимости используйте официальный Telegram.</string>
     <string name="td_disconnect">Отключиться (сохранить зашифрованную сессию)</string>
+    <string name="td_message_privacy">Выберите один личный чат по публичному имени. Входящие сообщения отображаются обычным текстом, без обработки ИИ. Локальная диктовка распознаёт только ваш ответ. Выход с экрана отключает сессию. Передача запроса не означает доставку.</string>
+    <string name="td_username">\@username</string>
+    <string name="td_select_chat">Выбрать личный чат</string>
+    <string name="td_clear_chat">Снять выбор</string>
+    <string name="td_refresh_chat">Обновить сообщения</string>
+    <string name="td_chat_state">Статус чата: %1$s</string>
+    <string name="td_mic_permission">Разрешите JARVIS доступ к микрофону до открытия экрана аккаунта.</string>
+    <string name="td_voice_loading">Подготовка локальной модели…</string>
+    <string name="td_voice_recording">Запись до 7 секунд (нажмите для отмены)</string>
+    <string name="td_send_review">Проверить получателя и ответ</string>
+    <string name="td_send_now">Подтвердить отправку</string>
 </resources>

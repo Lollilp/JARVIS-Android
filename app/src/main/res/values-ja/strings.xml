@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 TDLib Beta 2</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 3</string>
     <string name="tagline">オフラインのウェイクワードで ChatGPT 音声を起動</string>
     <string name="status_title">状態</string>
     <string name="action_start">開始</string>
@@ -130,7 +130,7 @@
     <string name="neural_failed">音声が利用不可、または待機中。</string>
     <string name="neural_done">試聴完了。音声を確認してください。</string>
     <string name="editor_title">マイコマンド</string>
-    <string name="editor_alpha">BETA 2 · TDLIB</string>
+    <string name="editor_alpha">BETA 3 · TDLIB</string>
     <string name="editor_count">ルール: %1$d / %2$d</string>
     <string name="editor_empty">カスタムルールはありません。</string>
     <string name="editor_add">追加</string>
@@ -258,9 +258,20 @@
     <string name="td_email">Telegram が要求したメールアドレス</string>
     <string name="td_code">Telegram 確認コード</string>
     <string name="td_continue">続行</string>
-    <string name="td_ready">認証済み。この版はメッセージの読み取り・送信に対応していません。</string>
+    <string name="td_ready">認証済み。個人チャットを選択してください。</string>
     <string name="td_logout">Telegram からログアウト</string>
     <string name="td_logout_warning">このセッションを終了し、成功後にローカルデータを削除しますか？</string>
     <string name="td_unsupported">この認証段階は未対応です。切断し、必要に応じて公式 Telegram を使用してください。</string>
     <string name="td_disconnect">切断（暗号化セッションを保存）</string>
+    <string name="td_message_privacy">公開ユーザー名で個人チャットを選択します。受信文は表示のみで AI 処理しません。音声入力は端末内で返信のみに使用します。画面を離れると切断します。送信要求は配信確認ではありません。</string>
+    <string name="td_username">\@username</string>
+    <string name="td_select_chat">個人チャットを選択</string>
+    <string name="td_clear_chat">選択解除</string>
+    <string name="td_refresh_chat">更新</string>
+    <string name="td_chat_state">チャット状態: %1$s</string>
+    <string name="td_mic_permission">アカウント画面を開く前にマイク権限を許可してください。</string>
+    <string name="td_voice_loading">ローカルモデル準備中…</string>
+    <string name="td_voice_recording">最大7秒録音（タップで取消）</string>
+    <string name="td_send_review">宛先と返信を確認</string>
+    <string name="td_send_now">送信を確認</string>
 </resources>

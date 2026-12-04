@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 TDLib Beta 2</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 3</string>
     <string name="tagline">离线唤醒词 · 呼出 ChatGPT 语音</string>
 
     <string name="status_title">状态</string>
@@ -145,7 +145,7 @@
     <string name="neural_failed">声音不可用或正在监听。</string>
     <string name="neural_done">试听结束，请检查声音。</string>
     <string name="editor_title">我的命令</string>
-    <string name="editor_alpha">BETA 2 · TDLIB</string>
+    <string name="editor_alpha">BETA 3 · TDLIB</string>
     <string name="editor_count">规则：%1$d / %2$d</string>
     <string name="editor_empty">暂无自定义规则。</string>
     <string name="editor_add">添加</string>
@@ -273,9 +273,20 @@
     <string name="td_email">Telegram 要求的电子邮箱</string>
     <string name="td_code">Telegram 验证码</string>
     <string name="td_continue">继续</string>
-    <string name="td_ready">已授权。此版本尚不读取或发送消息。</string>
+    <string name="td_ready">已授权。请选择私聊。</string>
     <string name="td_logout">退出 Telegram</string>
     <string name="td_logout_warning">终止此会话并在成功后删除本地数据？</string>
     <string name="td_unsupported">暂不支持此授权步骤。请断开连接，必要时使用官方 Telegram。</string>
     <string name="td_disconnect">断开连接（保留加密会话）</string>
+    <string name="td_message_privacy">通过公开用户名选择一个私聊。收到的文本仅显示，不进行 AI 处理。离线语音识别仅用于您的回复。离开屏幕时断开连接。提交不代表送达。</string>
+    <string name="td_username">\@username</string>
+    <string name="td_select_chat">选择私聊</string>
+    <string name="td_clear_chat">清除选择</string>
+    <string name="td_refresh_chat">刷新消息</string>
+    <string name="td_chat_state">聊天状态：%1$s</string>
+    <string name="td_mic_permission">请在打开账户页面之前授权麦克风权限。</string>
+    <string name="td_voice_loading">正在准备本地模型…</string>
+    <string name="td_voice_recording">录音最多7秒（点击取消）</string>
+    <string name="td_send_review">核对收件人与回复</string>
+    <string name="td_send_now">确认发送</string>
 </resources>
