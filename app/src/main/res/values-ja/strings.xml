@@ -241,7 +241,7 @@
     <string name="telegram_dictation_ready">認識結果を確認して編集してください。</string>
     <string name="telegram_dictation_failed">認識できませんでした。再試行するか入力してください。</string>
     <string name="td_account_title">Telegram アカウント（TDLib）</string>
-    <string name="td_account_help">認証のみ。通知へのアクセスなしで Telegram にネット接続します。接続前に音声待機を停止してください。API 情報とデータベース鍵は端末内で暗号化されます。コードやパスワードを共有しないでください。</string>
+    <string name="td_account_help">通知へのアクセスなしで Telegram に接続します。接続前に音声待機を停止してください。API 情報とデータベース鍵は端末内で暗号化されます。コードやパスワードを共有しないでください。</string>
     <string name="td_lock">安全な画面ロックを設定して端末のロックを解除してください。</string>
     <string name="td_wait">処理中: %1$s</string>
     <string name="td_status">状態: %1$s</string>

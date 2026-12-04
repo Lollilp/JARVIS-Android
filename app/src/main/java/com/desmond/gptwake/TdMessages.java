@@ -15,7 +15,7 @@ final class TdMessages {
     }
     private volatile Snapshot snapshot=new Snapshot(0,0,0,"","",Phase.EMPTY);
     private long serial,chat,user,candidate,opened,read,submitted,deadline;
-    private String title="",candidateTitle="",pending="",kind="";
+    private String title="",candidateTitle="",selectedUsername="",pending="",kind="";
     private int client;
     Snapshot snapshot(){return snapshot;}
     static boolean username(String s){return s!=null&&s.matches("@?[A-Za-z][A-Za-z0-9_]{3,31}");}
@@ -28,9 +28,15 @@ final class TdMessages {
         JSONObject t=u.optJSONObject("type");
         return "user".equals(u.optString("@type"))&&t!=null&&"userTypeRegular".equals(t.optString("@type"));
     }
+    static boolean activeUsername(JSONObject u,String name){
+        JSONObject names=u.optJSONObject("usernames");JSONArray active=names==null?null:names.optJSONArray("active_usernames");
+        if(active!=null)for(int i=0;i<active.length();i++)if(name.equalsIgnoreCase(active.optString(i)))return true;
+        return false;
+    }
     static String incoming(JSONObject m,long selected){
         if(m==null||selected==0||m.optLong("chat_id")!=selected||m.optLong("id")==0||
-            m.optBoolean("is_outgoing",true)||m.optBoolean("has_protected_content",true)||m.optBoolean("is_secret",false)||
+            m.optBoolean("is_outgoing",true)||!m.optBoolean("can_be_saved",false)||m.optBoolean("is_secret",false)||
+            (m.has("restriction_info")&&!m.isNull("restriction_info"))||(m.has("ephemeral_content")&&!m.isNull("ephemeral_content"))||m.optInt("ephemeral_message_id",0)!=0||
             m.optDouble("self_destruct_in",0)>0||m.optDouble("auto_delete_in",0)>0||
             (m.has("self_destruct_type")&&!m.isNull("self_destruct_type")))return null;
         JSONObject c=m.optJSONObject("content");
@@ -48,14 +54,15 @@ final class TdMessages {
     }
     synchronized void reset(int c){
         if(opened!=0&&client!=0){try{fire(q("closeChat").put("chat_id",opened));}catch(Exception|LinkageError ignored){}}
-        client=c;chat=0;user=0;candidate=0;opened=0;read=0;submitted=0;title="";candidateTitle="";pending="";kind="";deadline=0;
+        client=c;chat=0;user=0;candidate=0;opened=0;read=0;submitted=0;title="";candidateTitle="";selectedUsername="";pending="";kind="";deadline=0;
         publish(Phase.EMPTY,0,"");
     }
     synchronized void select(int c,String name)throws Exception{
         reset(c);
         if(!username(name))return;
+        selectedUsername=name.startsWith("@")?name.substring(1):name;
         publish(Phase.SEARCHING,0,"");
-        req("search",q("searchPublicChat").put("username",name.startsWith("@")?name.substring(1):name));
+        req("search",q("searchPublicChat").put("username",selectedUsername));
     }
     synchronized void refresh()throws Exception{
         if(chat==0||!pending.isEmpty()||submitted!=0)return;
@@ -72,7 +79,8 @@ final class TdMessages {
             !(s.phase==Phase.READY||s.phase==Phase.SENT||s.phase==Phase.FAILED))return false;
         JSONObject content=q("inputMessageText").put("text",q("formattedText").put("text",text.trim()).put("entities",new JSONArray()))
             .put("link_preview_options",q("linkPreviewOptions").put("is_disabled",true)).put("clear_draft",false);
-        JSONObject request=q("sendMessage").put("chat_id",chat).put("input_message_content",content);
+        JSONObject request=q("sendMessage").put("chat_id",chat).put("input_message_content",content)
+            .put("options",q("messageSendOptions").put("paid_message_star_count",0).put("allow_paid_broadcast",false));
         if(id!=0)request.put("reply_to",q("inputMessageReplyToMessage").put("message_id",id));
         phase(Phase.SENDING);req("send",request);return true;
     }
@@ -89,13 +97,13 @@ final class TdMessages {
             if("error".equals(type)){phase(Phase.FAILED);return;}
             switch(k){
                 case "search":
-                    if(!privateChat(event)||event.optBoolean("has_protected_content",true)){phase(Phase.UNAVAILABLE);return;}
+                    if(!privateChat(event)||event.optBoolean("has_protected_content",true)||event.optInt("message_auto_delete_time",-1)!=0){phase(Phase.UNAVAILABLE);return;}
                     candidate=event.optLong("id");user=event.optJSONObject("type").optLong("user_id");
                     candidateTitle=event.optString("title","");if(candidateTitle.isEmpty()){phase(Phase.UNAVAILABLE);return;}
                     req("user",q("getUser").put("user_id",user));return;
                 case "user":
-                    if(!regularUser(event)||event.optLong("id")!=user){phase(Phase.UNAVAILABLE);return;}
-                    chat=candidate;title=candidateTitle;opened=chat;
+                    if(!regularUser(event)||event.optLong("id")!=user||event.optLong("paid_message_star_count",-1)!=0||!event.optBoolean("have_access",false)||(event.has("restriction_info")&&!event.isNull("restriction_info"))||!activeUsername(event,selectedUsername)){phase(Phase.UNAVAILABLE);return;}
+                    chat=candidate;title=candidateTitle+" (@"+selectedUsername+")";opened=chat;
                     fire(q("openChat").put("chat_id",chat));refresh();return;
                 case "history":
                     if(!"messages".equals(type)){phase(Phase.UNAVAILABLE);return;}
@@ -106,14 +114,23 @@ final class TdMessages {
                 case "send":
                     if(!"message".equals(type)||event.optLong("chat_id")!=chat){submitted=-1;phase(Phase.SUBMITTED);return;}
                     submitted=event.optLong("id");
-                    if(event.isNull("sending_state")){submitted=0;phase(Phase.SENT);}
+                    JSONObject sending=event.optJSONObject("sending_state");
+                    if(sending==null){submitted=0;phase(Phase.SENT);}
+                    else if("messageSendingStateFailed".equals(sending.optString("@type"))){submitted=0;phase(Phase.FAILED);}
                     else{if(submitted==0)submitted=-1;phase(Phase.SUBMITTED);}
                     return;
                 default:return;
             }
         }
         if(chat==0)return;
-        if("updateNewMessage".equals(type)){
+        if("updateUser".equals(type)){
+            JSONObject u=event.optJSONObject("user");
+            if(u!=null&&u.optLong("id")==user&&(!regularUser(u)||u.optLong("paid_message_star_count",-1)!=0||!activeUsername(u,selectedUsername)||(u.has("restriction_info")&&!u.isNull("restriction_info"))))reset(client);
+        }else if("updateChatTitle".equals(type)&&event.optLong("chat_id")==chat){
+            reset(client);
+        }else if("updateChatMessageAutoDeleteTime".equals(type)&&event.optLong("chat_id")==chat&&event.optInt("message_auto_delete_time",-1)!=0){
+            reset(client);
+        }else if("updateNewMessage".equals(type)){
             JSONObject m=event.optJSONObject("message");
             String text=incoming(m,chat);
             if(text!=null&&m.optLong("id")>snapshot.id){

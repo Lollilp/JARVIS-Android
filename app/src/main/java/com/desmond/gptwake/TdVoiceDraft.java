@@ -25,6 +25,7 @@ final class TdVoiceDraft {
         return !canceled.get()&&!a.isFinishing()&&a.hasWindowFocus()&&TdAuthorization.unlocked(a)&&CommandStore.editable()
             &&TdAuthorization.INSTANCE.state()==TdAuthorization.State.READY&&a.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;
     }
+    @android.annotation.SuppressLint("MissingPermission") // checked in allowed(), immediately before opening and starting the recorder
     boolean start(Activity a,Consumer<String> result,Runnable recording){
         if(!allowed(a)||!ACTIVE.compareAndSet(false,true))return false;
         new Thread(()->{

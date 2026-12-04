@@ -256,7 +256,7 @@
     <string name="telegram_dictation_ready">Text recognized. Review and edit the draft.</string>
     <string name="telegram_dictation_failed">No local dictation result. Try again or type.</string>
     <string name="td_account_title">Telegram account (TDLib)</string>
-    <string name="td_account_help">Authorization only. Connects to Telegram over the network; no notification access or voice commands are used here. Stop listening before connecting. API credentials and database key are encrypted locally. Use your own API credentials; never share codes or passwords.</string>
+    <string name="td_account_help">Connect to Telegram over the network without notification access. Stop wake listening before connecting. API credentials and the database key are encrypted locally. Never share codes or passwords.</string>
     <string name="td_lock">Set a secure screen lock and unlock the device first.</string>
     <string name="td_wait">Working: %1$s</string>
     <string name="td_status">State: %1$s</string>

@@ -19,13 +19,13 @@ public final class TdAccountActivity extends Activity {
     private TextView incoming,chatStatus;
     private TdMessages.Snapshot displayed;
     private TdVoiceDraft voice;
-    private long visibleChat;
+    private long visibleChat,readRequested;
     private boolean confirming;
     private AlertDialog confirmation;
     private TdAuthorization.State shown;
     private boolean shownVault;
     private final Runnable tick=new Runnable(){public void run(){
-        if(root==null||!TdAuthorization.unlocked(TdAccountActivity.this)){clear();finish();return;}
+        if(root==null||!TdAuthorization.unlocked(TdAccountActivity.this)){clear();clearMessages();finish();return;}
         TdAuthorization.State state=auth.state();
         boolean vault=TdVault.exists(TdAccountActivity.this);
         if(state!=shown||vault!=shownVault)render();
@@ -56,7 +56,7 @@ public final class TdAccountActivity extends Activity {
     private void clearMessages(){
         if(voice!=null){voice.cancel();voice=null;}
         if(confirmation!=null){confirmation.dismiss();confirmation=null;}confirming=false;
-        if(draft!=null)draft.setText("");if(username!=null)username.setText("");if(incoming!=null)incoming.setText("");if(chatStatus!=null)chatStatus.setText("");displayed=null;
+        if(draft!=null)draft.setText("");if(username!=null)username.setText("");if(incoming!=null)incoming.setText("");if(chatStatus!=null)chatStatus.setText("");displayed=null;readRequested=0;
     }
     private void messagePanel(){
         label(R.string.td_message_privacy);
@@ -84,17 +84,17 @@ public final class TdAccountActivity extends Activity {
                     auth.sendConfirmed(m.chat,m.id,m.revision,text);draft.setText("");
                 }).create();
             confirmation.setOnDismissListener(d->{confirmation=null;confirming=false;});
-            if(confirmation.getWindow()!=null)confirmation.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);confirmation.show();
+            confirmation.show();if(confirmation.getWindow()!=null)confirmation.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         });
     }
     private void updateMessages(){
         if(chatStatus==null)return;TdMessages.Snapshot m=auth.messages();
-        if(visibleChat!=m.chat){visibleChat=m.chat;if(draft!=null)draft.setText("");if(voice!=null){voice.cancel();voice=null;}if(confirmation!=null)confirmation.dismiss();}
+        if(visibleChat!=m.chat){visibleChat=m.chat;readRequested=0;if(draft!=null)draft.setText("");if(voice!=null){voice.cancel();voice=null;}if(confirmation!=null)confirmation.dismiss();}
         if(displayed==null||displayed.revision!=m.revision){
             if(confirmation!=null)confirmation.dismiss();displayed=m;
             chatStatus.setText(m.title+" · "+getString(R.string.td_chat_state,m.phase.name()));incoming.setText(m.text);
-            if(m.id!=0&&hasWindowFocus())auth.messageDisplayed(m.id);
         }
+        if(m.id!=0&&readRequested!=m.id&&hasWindowFocus()){auth.messageDisplayed(m.id);readRequested=m.id;}
         boolean ready=m.chat!=0&&(m.phase==TdMessages.Phase.READY||m.phase==TdMessages.Phase.SENT||m.phase==TdMessages.Phase.FAILED);
         dictate.setEnabled(ready||voice!=null);send.setEnabled(ready&&voice==null&&!confirming);
     }

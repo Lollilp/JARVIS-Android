@@ -256,7 +256,7 @@
     <string name="telegram_dictation_ready">已识别，请检查和编辑草稿。</string>
     <string name="telegram_dictation_failed">未识别到文本。请重试或手动输入。</string>
     <string name="td_account_title">Telegram 账户（TDLib）</string>
-    <string name="td_account_help">仅授权。通过网络连接 Telegram，不访问通知。连接前请停止语音监听。API 信息和数据库密钥在设备上加密。不要分享验证码或密码。</string>
+    <string name="td_account_help">通过网络连接 Telegram，无需通知访问权限。连接前请停止语音监听。API 信息和数据库密钥在设备上加密。请勿分享验证码或密码。</string>
     <string name="td_lock">请先设置安全屏幕锁并解锁设备。</string>
     <string name="td_wait">处理中：%1$s</string>
     <string name="td_status">状态：%1$s</string>

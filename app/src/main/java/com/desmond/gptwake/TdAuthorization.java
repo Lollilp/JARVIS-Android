@@ -59,7 +59,7 @@ final class TdAuthorization {
             busy=false;
             while(!closed){
                 if((!unlocked(ctx)||!CommandStore.editable()||(!foreground&&SystemClock.elapsedRealtime()-backgroundAt>120000L))&&state!=State.CLOSING)closeNative(false);
-                if(!messageAllowed()&&messages.snapshot().chat!=0)messages.reset(client);
+                if(!messageAllowed()&&messages.snapshot().phase!=TdMessages.Phase.EMPTY)messages.reset(client);
                 Runnable r;while((r=queue.poll())!=null)r.run();
                 messages.expire();
                 String raw=JsonClient.receive(0.25);
