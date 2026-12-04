@@ -181,4 +181,24 @@
     <string name="editor_export_done">导出完成。</string>
     <string name="editor_transfer_fail">传输失败，无效导入不会替换现有规则。</string>
     <string name="editor_transfer_busy">正在处理文件…</string>
+    <string name="system_app_title">打开应用</string>
+    <string name="system_app_offer">应用已准备打开，请确认。</string>
+    <string name="system_app_unavailable">应用不可用或请求已过期。</string>
+    <string name="system_app_confirm">打开 %1$s？</string>
+    <string name="system_select_app">选择应用</string>
+    <string name="system_import_apps">导入的应用规则在重新选择前将停用。</string>
+    <string name="system_action_error">无效或不可用的操作。</string>
+    <string name="system_brightness_up">调亮</string>
+    <string name="system_brightness_down">调暗</string>
+    <string name="system_brightness_low">亮度20%</string>
+    <string name="system_brightness_medium">亮度50%</string>
+    <string name="system_brightness_high">亮度80%</string>
+    <string name="system_brightness_ok">亮度设置已应用。</string>
+    <string name="system_brightness_locked">请解锁手机以调整亮度。</string>
+    <string name="system_brightness_permission">请先允许修改系统设置。</string>
+    <string name="system_brightness_auto">自动亮度已开启，请自行选择手动模式。</string>
+    <string name="system_permission_yes">已授予亮度权限</string>
+    <string name="system_permission_no">未授予亮度权限</string>
+    <string name="system_permission_button">管理亮度权限</string>
+    <string name="system_permission_help">仅修改手动亮度。打开应用需要通知及可见确认。</string>
 </resources>

@@ -166,4 +166,24 @@
     <string name="editor_export_done">保存完了。</string>
     <string name="editor_transfer_fail">転送に失敗しました。無効な読込では既存ルールを置換しません。</string>
     <string name="editor_transfer_busy">処理中…</string>
+    <string name="system_app_title">アプリを開く</string>
+    <string name="system_app_offer">アプリを開く準備ができました。確認してください。</string>
+    <string name="system_app_unavailable">アプリが利用できないか、期限切れです。</string>
+    <string name="system_app_confirm">%1$s を開きますか？</string>
+    <string name="system_select_app">アプリを選択</string>
+    <string name="system_import_apps">読み込んだアプリのルールは再選択まで無効です。</string>
+    <string name="system_action_error">無効または利用できない操作。</string>
+    <string name="system_brightness_up">明るく</string>
+    <string name="system_brightness_down">暗く</string>
+    <string name="system_brightness_low">明るさ20%</string>
+    <string name="system_brightness_medium">明るさ50%</string>
+    <string name="system_brightness_high">明るさ80%</string>
+    <string name="system_brightness_ok">明るさの設定を適用しました。</string>
+    <string name="system_brightness_locked">明るさを変更するにはロックを解除してください。</string>
+    <string name="system_brightness_permission">システム設定の変更を許可してください。</string>
+    <string name="system_brightness_auto">自動調光中です。手動モードを選択してください。</string>
+    <string name="system_permission_yes">明るさの変更が許可されています</string>
+    <string name="system_permission_no">明るさの変更が許可されていません</string>
+    <string name="system_permission_button">明るさの権限を管理</string>
+    <string name="system_permission_help">手動の明るさのみ変更します。アプリ起動には通知と確認が必要です。</string>
 </resources>

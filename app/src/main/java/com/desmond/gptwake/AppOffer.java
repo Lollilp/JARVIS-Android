@@ -41,7 +41,7 @@ final class AppOffer {
         }catch(Exception e){cancel(c);L.i("SYSTEM_APP_OFFER_FAILED");return false;}
     }
     static synchronized String inspect(Context c,String supplied){
-        if(!WakeService.isForegroundNow()||token==null||!token.equals(supplied)||SystemClock.elapsedRealtime()>=deadline||DeviceActions.locked(c))return null;
+        if(AudioStateMonitor.isCommunicationMode()||AudioStateMonitor.hasRealCommunicationCapture()||!WakeService.isForegroundNow()||token==null||!token.equals(supplied)||SystemClock.elapsedRealtime()>=deadline||DeviceActions.locked(c))return null;
         return SystemControl.resolve(c,target)==null?null:target;
     }
     static synchronized boolean launch(Activity a,String supplied){

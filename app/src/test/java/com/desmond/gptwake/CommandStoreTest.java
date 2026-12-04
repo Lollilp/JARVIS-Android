@@ -22,7 +22,7 @@ public class CommandStoreTest {
         assertEquals(app.target,round.target);assertTrue(round.enabled);
     }
     @Test public void invalidData(){
-        for(String data:List.of("bad","{\"schemaVersion\":2,\"commands\":[]}","{\"schemaVersion\":1,\"commands\":[{}]}",
+        for(String data:List.of("bad","{\"schemaVersion\":3,\"commands\":[]}","{\"schemaVersion\":1,\"commands\":[{}]}",
                 "{\"schemaVersion\":1,\"commands\":[{\"id\":\"a\",\"phrase\":\"джарвис дай свет\",\"actionId\":\"SHELL\",\"enabled\":true,\"successReply\":\"\"}]}"))
             assertThrows(CommandRegistry.Invalid.class,()->CommandStore.decode(data));
     }

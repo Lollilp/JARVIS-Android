@@ -140,7 +140,7 @@ internal fun CommandEditor(ui: WakeUiState) {
                 HorizontalDivider()
                 Text(rule.phrase,style=MaterialTheme.typography.titleSmall)
                 Text(stringResource(actionLabel(rule.action)))
-                if(rule.action==Action.OPEN_APP)Text(rule.target.ifEmpty{stringResource(R.string.system_select_app)})
+                if(rule.action==Action.OPEN_APP)Text(if(rule.target.isEmpty())stringResource(R.string.system_select_app) else rule.target)
                 if(rule.reply.isNotEmpty())Text(rule.reply,style=MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     TextButton(enabled=editable,onClick={error=null;editing=rule}){Text(stringResource(R.string.editor_edit))}
