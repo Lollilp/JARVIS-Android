@@ -29,6 +29,7 @@ final class RussianWakeEngine {
         java.util.List<String> phrases = new java.util.ArrayList<>(Arrays.asList(PHRASES));
         phrases.addAll(Arrays.asList(RussianWakeGate.DEVICE));
         phrases.addAll(Arrays.asList(RussianWakeGate.GPT_PHRASES));
+        phrases.addAll(Arrays.asList(TdHandsFree.PHRASES));
         return new JSONArray(phrases).toString();
     }
     private final CommandSnapshot commands;
@@ -171,7 +172,8 @@ final class RussianWakeEngine {
     String accept(float[] samples, int rate) {
         if (!active || closed) return null;
         if (rate != RATE) throw new IllegalArgumentException("Expected 16 kHz audio");
-        final String dictation=TelegramOffer.captureId();
+        final String tdCapture=TdHandsFree.captureId(context);
+        final String dictation=tdCapture!=null?tdCapture:TelegramOffer.captureId();
         // Start with a fresh VAD window; never reinterpret an older command or buffered segment.
         if(!java.util.Objects.equals(lastDictation,dictation)){
             lastDictation=dictation;generation++;length=0;Arrays.fill(window,0f);vad.reset();
@@ -205,6 +207,12 @@ final class RussianWakeEngine {
                 pendingGeneration = generation;
                 pending = worker.submit(() -> {
                     try {
+                        if(tdCapture!=null){
+                            boolean ok=false;
+                            try{if(tdCapture.equals(TdHandsFree.captureId(context)))ok=TdHandsFree.complete(context,tdCapture,decode(pcm,null));}
+                            catch(Exception|LinkageError ignored){TdHandsFree.cancel(context);}
+                            WakeController ctl=WakeService.controller();if(ctl!=null)ctl.tdDraftReady(ok);return null;
+                        }
                         if(dictation!=null){
                             try{
                                 if(dictation.equals(TelegramOffer.captureId()))
@@ -217,7 +225,9 @@ final class RussianWakeEngine {
                         long start = System.nanoTime();
                         String free = decode(pcm,null);
                         String hit=null;
-                        if(RussianWakeGate.allowed(free)){
+                        if(TdHandsFree.armed()&&TdHandsFree.command(free)){
+                            hit=TdHandsFree.match(free,decode(pcm,GRAMMAR));
+                        }else if(RussianWakeGate.allowed(free)){
                             hit=RussianWakeGate.command(free,decode(pcm,GRAMMAR));
                         }else if(customHealthy&&commands.candidate(free)){
                             try{

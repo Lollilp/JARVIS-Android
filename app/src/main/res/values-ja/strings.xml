@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 TDLib Beta 3</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 4</string>
     <string name="tagline">オフラインのウェイクワードで ChatGPT 音声を起動</string>
     <string name="status_title">状態</string>
     <string name="action_start">開始</string>
@@ -130,7 +130,7 @@
     <string name="neural_failed">音声が利用不可、または待機中。</string>
     <string name="neural_done">試聴完了。音声を確認してください。</string>
     <string name="editor_title">マイコマンド</string>
-    <string name="editor_alpha">BETA 3 · TDLIB</string>
+    <string name="editor_alpha">BETA 4 · HANDS FREE</string>
     <string name="editor_count">ルール: %1$d / %2$d</string>
     <string name="editor_empty">カスタムルールはありません。</string>
     <string name="editor_add">追加</string>
@@ -274,4 +274,16 @@
     <string name="td_voice_recording">最大7秒録音（タップで取消）</string>
     <string name="td_send_review">宛先と返信を確認</string>
     <string name="td_send_now">送信を確認</string>
+    <string name="hf_title">Telegram ハンズフリー</string>
+    <string name="hf_enable">バックグラウンド音声モードを有効にする</string>
+    <string name="hf_enable_help">選択したチャットのみ接続します。60 秒以内に音声待機を開始してください。通知は本文を含まず、送信には画面上の確認が必要です。ロックまたは停止で切断します。</string>
+    <string name="hf_has_message">選択したチャットにメッセージがあります。</string>
+    <string name="hf_no_message">メッセージがありません。</string>
+    <string name="hf_dictate">音声待機再開後に返信を話してください。</string>
+    <string name="hf_no_draft">有効な下書きがありません。</string>
+    <string name="hf_review_notice">非公開通知で宛先と本文を確認してください。</string>
+    <string name="hf_cancelled">下書きを取り消しました。</string>
+    <string name="hf_disconnected">Telegram を切断しました。</string>
+    <string name="hf_arrival">Telegram に新着メッセージがあります。</string>
+    <string name="hf_draft_ready">下書きができました。確認してください。</string>
 </resources>

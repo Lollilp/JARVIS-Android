@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 TDLib Beta 3</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 4</string>
     <string name="tagline">离线唤醒词 · 呼出 ChatGPT 语音</string>
 
     <string name="status_title">状态</string>
@@ -145,7 +145,7 @@
     <string name="neural_failed">声音不可用或正在监听。</string>
     <string name="neural_done">试听结束，请检查声音。</string>
     <string name="editor_title">我的命令</string>
-    <string name="editor_alpha">BETA 3 · TDLIB</string>
+    <string name="editor_alpha">BETA 4 · HANDS FREE</string>
     <string name="editor_count">规则：%1$d / %2$d</string>
     <string name="editor_empty">暂无自定义规则。</string>
     <string name="editor_add">添加</string>
@@ -289,4 +289,16 @@
     <string name="td_voice_recording">录音最多7秒（点击取消）</string>
     <string name="td_send_review">核对收件人与回复</string>
     <string name="td_send_now">确认发送</string>
+    <string name="hf_title">Telegram 免提</string>
+    <string name="hf_enable">启用后台语音模式</string>
+    <string name="hf_enable_help">仅保持所选聊天连接。请在60秒内启动监听。提醒不包含正文或姓名，发送需在屏幕上确认。锁屏或停止监听将断开。</string>
+    <string name="hf_has_message">所选聊天有消息。</string>
+    <string name="hf_no_message">没有可用消息。</string>
+    <string name="hf_dictate">监听恢复后请说出回复。</string>
+    <string name="hf_no_draft">没有有效草稿。</string>
+    <string name="hf_review_notice">请在私密通知中核对收件人和文本。</string>
+    <string name="hf_cancelled">已取消草稿。</string>
+    <string name="hf_disconnected">Telegram 已断开。</string>
+    <string name="hf_arrival">Telegram 有新消息。</string>
+    <string name="hf_draft_ready">草稿已准备好，请核对。</string>
 </resources>

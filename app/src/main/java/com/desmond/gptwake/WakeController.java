@@ -207,6 +207,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             }
             lastAcceptedHitMs = now;
             CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);
+            if(!TdHandsFree.command(keyword))TdHandsFree.cancel(ctx);
             acceptedHits++;
             Measure.event("KWS_HIT", Measure.jstr("keyword", keyword)
                     + "," + Measure.jstr("class", TrialLog.active() ? "TP_USER" : "UNATTRIBUTED")
@@ -231,6 +232,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             }
             boolean russian = WakeWordStore.read(ctx).language == WakeLanguage.RUSSIAN;
             if (russian) {
+                if(TdHandsFree.command(keyword)&&TdHandsFree.armed()){runTdHandsFree(keyword);return;}
                 if(timer!=null){runMediaTime(null,timer);return;}
                 if(alarm!=null){runAlarm(alarm);return;}
                 if(rule!=null&&rule.action.media()){L.i("MEDIA_SUSPENDED");resumeListening(false);return;}
@@ -419,6 +421,60 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             if(feedback!=null&&!stopped.get())feedback.speakNeural(lastLocalReport,()->stopped.get()||hasCommunication());
             L.i("CALL_RESULT offered="+ok);
             if(!stopped.get())reacquire();
+        });
+    }
+
+    private void tdSpeak(int res){
+        if(feedback!=null&&!stopped.get())feedback.speakNeural(ctx.getString(res),()->stopped.get()||hasCommunication()||!TdHandsFree.unlocked(ctx));
+    }
+    private void runTdHandsFree(String keyword){
+        localCommands++;set(State.MIC_HANDOFF);
+        handoff(()->{
+            if(state!=State.MIC_HANDOFF||stopped.get())return;
+            if(hasCommunication()){pauseForCommunication();return;}
+            if(!TdHandsFree.allowed(ctx)){TdHandsFree.cancel(ctx);reacquire();return;}
+            switch(keyword){
+                case TdHandsFree.CHECK:
+                    tdSpeak(TdAuthorization.INSTANCE.messages().id!=0?R.string.hf_has_message:R.string.hf_no_message);break;
+                case TdHandsFree.REPLY:
+                    tdSpeak(R.string.hf_dictate);if(!stopped.get()&&TdHandsFree.allowed(ctx))TdHandsFree.begin(ctx);break;
+                case TdHandsFree.REVIEW:
+                    String text=TdHandsFree.ownDraft(ctx);
+                    if(text==null)tdSpeak(R.string.hf_no_draft);
+                    else if(feedback!=null)feedback.speakNeural(text,()->stopped.get()||hasCommunication()||!TdHandsFree.allowed(ctx)||TdHandsFree.ownDraft(ctx)==null);
+                    break;
+                case TdHandsFree.CONFIRM:
+                    tdSpeak(TdHandsFree.offer(ctx)?R.string.hf_review_notice:R.string.hf_no_draft);break;
+                case TdHandsFree.CANCEL:
+                    TdHandsFree.cancel(ctx);tdSpeak(R.string.hf_cancelled);break;
+                case TdHandsFree.DISCONNECT:
+                    TdHandsFree.end(ctx);TdAuthorization.INSTANCE.disconnect(false);tdSpeak(R.string.hf_disconnected);break;
+                default:break;
+            }
+            if(!stopped.get())reacquire();
+        });
+    }
+    private long lastTdAlert;
+    void tdArrival(){
+        post(()->{
+            long now=SystemClock.elapsedRealtime();
+            if(state!=State.KWS_LISTENING||!TdHandsFree.allowed(ctx)||TdHandsFree.busy()||now-lastTdAlert<10000)return;
+            lastTdAlert=now;set(State.MIC_HANDOFF);
+            handoff(()->{
+                if(state!=State.MIC_HANDOFF||stopped.get())return;
+                if(TdHandsFree.allowed(ctx))tdSpeak(R.string.hf_arrival);
+                if(!stopped.get())reacquire();
+            });
+        });
+    }
+    void tdDraftReady(boolean ok){
+        post(()->{
+            if(state!=State.KWS_LISTENING||!TdHandsFree.allowed(ctx))return;
+            set(State.MIC_HANDOFF);handoff(()->{
+                if(state!=State.MIC_HANDOFF||stopped.get())return;
+                if(TdHandsFree.allowed(ctx))tdSpeak(ok?R.string.hf_draft_ready:R.string.hf_no_draft);
+                if(!stopped.get())reacquire();
+            });
         });
     }
 
@@ -768,6 +824,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     public void stop() {
         if (!stopped.compareAndSet(false, true)) return;
+        if(TdHandsFree.armed()){TdHandsFree.end(ctx);TdAuthorization.INSTANCE.disconnect(false);}
         CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);
         AppOffer.cancel(ctx);
         exec.execute(() -> {
@@ -790,6 +847,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     }
 
     private void pauseForCommunication() {
+        TdHandsFree.cancel(ctx);
         CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);
         set(State.EXTERNAL_COMMUNICATION);
         AudioProbe.setFeeding(false);
@@ -799,6 +857,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     private void fail(String reason, Throwable error) {
         L.e(reason, error);
+        if(TdHandsFree.armed()){TdHandsFree.end(ctx);TdAuthorization.INSTANCE.disconnect(false);}
         CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);
         AppOffer.cancel(ctx);
         if (feedback != null) feedback.cancelNotification();

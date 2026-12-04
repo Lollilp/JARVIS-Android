@@ -64,6 +64,11 @@ public final class TdAccountActivity extends Activity {
         button(R.string.td_select_chat,()->{String name=username.getText().toString().trim();if(!hasWindowFocus()||!TdMessages.username(name)){toast();return;}clearMessages();auth.selectChat(name);});
         button(R.string.td_clear_chat,()->{clearMessages();auth.clearChat();});
         button(R.string.td_refresh_chat,()->auth.refreshMessages());
+        button(R.string.hf_enable,()->{
+            if(!hasWindowFocus()||voice!=null||!TdHandsFree.ready(auth.messages())){toast();return;}
+            new AlertDialog.Builder(this).setMessage(R.string.hf_enable_help).setNegativeButton(R.string.editor_cancel,null)
+                .setPositiveButton(R.string.hf_enable,(d,w)->{if(TdHandsFree.arm(this,auth.messages()))finish();else toast();}).show();
+        });
         chatStatus=label(R.string.td_wait);incoming=new TextView(this);incoming.setTextIsSelectable(false);root.addView(incoming);
         draft=field(R.string.telegram_draft,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         draft.setSingleLine(false);draft.setMinLines(3);draft.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1024)});

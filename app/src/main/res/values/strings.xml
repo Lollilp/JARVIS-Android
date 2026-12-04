@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 TDLib Beta 3</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 4</string>
     <string name="tagline">Offline wake word · opens ChatGPT voice</string>
 
     <string name="status_title">Status</string>
@@ -145,7 +145,7 @@
     <string name="neural_failed">Voice unavailable or listening active.</string>
     <string name="neural_done">Preview finished; check audio.</string>
     <string name="editor_title">My commands</string>
-    <string name="editor_alpha">BETA 3 · TDLIB</string>
+    <string name="editor_alpha">BETA 4 · HANDS FREE</string>
     <string name="editor_count">Rules: %1$d / %2$d</string>
     <string name="editor_empty">No custom rules yet.</string>
     <string name="editor_add">Add</string>
@@ -289,4 +289,16 @@
     <string name="td_voice_recording">Recording up to 7 seconds (tap to cancel)</string>
     <string name="td_send_review">Review recipient and reply</string>
     <string name="td_send_now">Confirm send</string>
+    <string name="hf_title">Telegram Hands-Free</string>
+    <string name="hf_enable">Enable background voice mode</string>
+    <string name="hf_enable_help">Keep this selected chat connected while JARVIS listening is active. Start listening within 60 seconds. Generic spoken alerts only; voice confirmation creates a private review notification and a touch is required to send. Locking the screen or stopping listening ends this mode.</string>
+    <string name="hf_has_message">A message is available in the selected Telegram chat.</string>
+    <string name="hf_no_message">No message is available.</string>
+    <string name="hf_dictate">Speak your reply after listening resumes.</string>
+    <string name="hf_no_draft">No valid draft is available.</string>
+    <string name="hf_review_notice">Review the recipient and text in the private notification.</string>
+    <string name="hf_cancelled">Draft cancelled.</string>
+    <string name="hf_disconnected">Telegram disconnected.</string>
+    <string name="hf_arrival">New Telegram message, sir.</string>
+    <string name="hf_draft_ready">Draft ready. Ask to read the draft or confirm the send.</string>
 </resources>

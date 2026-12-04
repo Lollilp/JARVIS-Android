@@ -31,6 +31,9 @@ public class WakeService extends Service {
 
     private static final AtomicBoolean FOREGROUND = new AtomicBoolean(false);
     private HandlerThread ht;
+    private final android.content.BroadcastReceiver tdScreenOff=new android.content.BroadcastReceiver(){
+        @Override public void onReceive(android.content.Context c,Intent i){if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())&&TdHandsFree.armed()){TdHandsFree.end(c);TdAuthorization.INSTANCE.disconnect(false);}}
+    };
     private Handler bg;
     private static volatile WakeController controller;
 
@@ -49,6 +52,7 @@ public class WakeService extends Service {
         ht.start();
         bg = new Handler(ht.getLooper());
         AudioStateMonitor.install(this);
+        registerReceiver(tdScreenOff,new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF),android.content.Context.RECEIVER_NOT_EXPORTED);
     }
 
     @Override
@@ -201,6 +205,8 @@ public class WakeService extends Service {
     @Override
     public void onDestroy() {
         L.i("MIC_FGS_DESTROY");
+        unregisterReceiver(tdScreenOff);
+        if(TdHandsFree.armed()){TdHandsFree.end(this);TdAuthorization.INSTANCE.disconnect(false);}
         FOREGROUND.set(false);
         WakeController c = controller;
         controller = null;

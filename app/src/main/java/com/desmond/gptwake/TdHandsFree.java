@@ -1,0 +1,125 @@
+package com.desmond.gptwake;
+
+import android.app.*;
+import android.content.*;
+import android.os.*;
+import androidx.core.app.NotificationCompat;
+import java.util.UUID;
+
+/** Session-only opt-in. Voice recognition is not speaker authentication. No voice-only sends. */
+final class TdHandsFree {
+    static final String CHECK="джарвис проверь сообщения", REPLY="джарвис ответь в телеграм",
+        REVIEW="джарвис прочитай черновик", CONFIRM="джарвис подтверждаю отправку",
+        CANCEL="джарвис отмени сообщение", DISCONNECT="джарвис отключи телеграм";
+    static final String[] PHRASES={CHECK,REPLY,REVIEW,CONFIRM,CANCEL,DISCONNECT};
+    private static final int NOTIFICATION=7344;
+    private static final Handler MAIN=new Handler(Looper.getMainLooper());
+    private static volatile boolean armed;
+    private static boolean attached;
+    private static long handoffUntil,epoch,expires;
+    private static long selectedChat;
+    private static String capture,token,draft="";
+    private static TdMessages.Snapshot bound;
+    private static PendingIntent pending;
+    private TdHandsFree(){}
+    static boolean command(String s){if(s==null)return false;for(String p:PHRASES)if(p.equals(s))return true;return false;}
+    static String match(String free,String restricted){return command(free)&&free.equals(restricted)?free:null;}
+    static boolean armed(){return armed;}
+    static boolean unlocked(Context c){
+        PowerManager pm=c.getSystemService(PowerManager.class);
+        return pm!=null&&pm.isInteractive()&&TdAuthorization.unlocked(c);
+    }
+    static boolean ready(TdMessages.Snapshot s){
+        return s!=null&&s.chat!=0&&(s.phase==TdMessages.Phase.READY||s.phase==TdMessages.Phase.SENT||s.phase==TdMessages.Phase.FAILED);
+    }
+    static synchronized boolean arm(Context c,TdMessages.Snapshot s){
+        if(!unlocked(c)||!CommandStore.editable()||TdVoiceDraft.running()||!ready(s)||TdAuthorization.INSTANCE.state()!=TdAuthorization.State.READY)return false;
+        end(c);selectedChat=s.chat;armed=true;attached=false;handoffUntil=SystemClock.elapsedRealtime()+60000;return true;
+    }
+    static synchronized boolean keep(Context c){
+        if(!armed)return false;
+        if(!unlocked(c)){end(c);return false;}
+        if(WakeService.isForegroundNow()){attached=true;return true;}
+        if(!attached&&SystemClock.elapsedRealtime()<handoffUntil)return true;
+        end(c);return false;
+    }
+    static boolean allowed(Context c){
+        WakeController ctl=WakeService.controller();
+        return armed&&unlocked(c)&&WakeService.isForegroundNow()&&ctl!=null&&ctl.callsAllowed()
+            &&TdAuthorization.INSTANCE.state()==TdAuthorization.State.READY;
+    }
+    static synchronized boolean same(TdMessages.Snapshot a,TdMessages.Snapshot b){
+        return a!=null&&b!=null&&a.chat!=0&&a.chat==b.chat&&a.id==b.id&&a.revision==b.revision;
+    }
+    static synchronized void maintain(Context c){
+        if(!armed)return;
+        TdMessages.Snapshot s=TdAuthorization.INSTANCE.messages();
+        if(s.chat!=selectedChat){end(c);return;}
+        if(bound!=null&&(!allowed(c)||SystemClock.elapsedRealtime()>=expires||!same(bound,s)))cancel(c);
+    }
+    static synchronized void end(Context c){armed=false;attached=false;selectedChat=0;handoffUntil=0;cancel(c);}
+    static synchronized void cancel(Context c){
+        epoch++;capture=null;draft="";bound=null;token=null;expires=0;
+        if(pending!=null){pending.cancel();pending=null;}
+        try{NotificationManager nm=c.getSystemService(NotificationManager.class);if(nm!=null)nm.cancel(NOTIFICATION);}catch(RuntimeException ignored){}
+    }
+    static synchronized String captureId(Context c){
+        if(capture!=null&&(!allowed(c)||SystemClock.elapsedRealtime()>=expires))cancel(c);
+        return capture;
+    }
+    static synchronized boolean busy(){return bound!=null;}
+    static synchronized boolean begin(Context c){
+        cancel(c);TdMessages.Snapshot s=TdAuthorization.INSTANCE.messages();
+        if(!allowed(c)||!ready(s)||s.chat!=selectedChat)return false;
+        bound=s;capture=UUID.randomUUID().toString();expires=SystemClock.elapsedRealtime()+20000;
+        return true;
+    }
+    static synchronized boolean complete(Context c,String id,String text){
+        if(id==null||!id.equals(capture))return false;
+        capture=null;
+        if(!allowed(c)||SystemClock.elapsedRealtime()>=expires||!same(bound,TdAuthorization.INSTANCE.messages())
+            ||!TdMessages.draft(text)||text.length()>200){cancel(c);return false;}
+        draft=text.trim();expires=SystemClock.elapsedRealtime()+60000;return true;
+    }
+    static synchronized String ownDraft(Context c){
+        maintain(c);return allowed(c)&&capture==null&&!draft.isEmpty()?draft:null;
+    }
+    static synchronized boolean offer(Context c){
+        maintain(c);
+        if(!allowed(c)||capture!=null||bound==null||draft.isEmpty()||token!=null)return false;
+        try{
+            NotificationManager nm=c.getSystemService(NotificationManager.class);
+            if(nm==null||!nm.areNotificationsEnabled())return false;
+            NotificationChannel channel=new NotificationChannel("td_send_review",c.getString(R.string.hf_title),NotificationManager.IMPORTANCE_DEFAULT);
+            channel.setShowBadge(false);channel.setLockscreenVisibility(Notification.VISIBILITY_SECRET);nm.createNotificationChannel(channel);
+            if(nm.getNotificationChannel("td_send_review").getImportance()==NotificationManager.IMPORTANCE_NONE)return false;
+            token=UUID.randomUUID().toString();expires=SystemClock.elapsedRealtime()+30000;
+            Intent i=new Intent(c,TdSendReviewActivity.class).putExtra("token",token).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            pending=PendingIntent.getActivity(c,NOTIFICATION,i,PendingIntent.FLAG_CANCEL_CURRENT|PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_ONE_SHOT);
+            nm.notify(NOTIFICATION,new NotificationCompat.Builder(c,"td_send_review").setSmallIcon(R.drawable.ic_mic)
+                .setContentTitle(c.getString(R.string.hf_title)).setContentText(c.getString(R.string.hf_review_notice))
+                .setContentIntent(pending).setVisibility(NotificationCompat.VISIBILITY_SECRET).setLocalOnly(true).setSilent(true)
+                .setAutoCancel(true).setTimeoutAfter(30000).build());
+            String issued=token;Context app=c.getApplicationContext();MAIN.postDelayed(()->cancelIfCurrent(app,issued),30000);
+            return true;
+        }catch(RuntimeException ex){cancel(c);return false;}
+    }
+    static final class Review {
+        final TdMessages.Snapshot message;final String text;final long epoch;
+        Review(TdMessages.Snapshot message,String text,long epoch){this.message=message;this.text=text;this.epoch=epoch;}
+    }
+    static synchronized Review inspect(Context c,String supplied){
+        maintain(c);
+        if(token==null||!token.equals(supplied)||!allowed(c)||bound==null||draft.isEmpty())return null;
+        return new Review(bound,draft,epoch);
+    }
+    static synchronized Review consume(Activity a,String supplied){
+        if(!a.hasWindowFocus())return null;
+        Review review=inspect(a,supplied);if(review==null)return null;
+        token=null;bound=null;draft="";capture=null;expires=0;
+        if(pending!=null){pending.cancel();pending=null;}
+        return review;
+    }
+    static synchronized boolean validEpoch(Context c,long expected){return epoch==expected&&allowed(c);}
+    static synchronized void cancelIfCurrent(Context c,String supplied){if(token!=null&&token.equals(supplied))cancel(c);}
+}
