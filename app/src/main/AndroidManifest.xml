@@ -58,7 +58,14 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
-        <!-- Notification listener intentionally omitted: no access to other apps' notifications. -->
+        <!-- Explicit Android notification access and separate Telegram opt-in. -->
+        <service android:name=".TelegramNotificationListener" android:exported="false"
+            android:label="@string/inbox_title"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
 
     </application>

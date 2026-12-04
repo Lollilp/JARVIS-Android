@@ -3,7 +3,8 @@ package com.desmond.gptwake;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
-import android.app.Person;
+import androidx.core.app.Person;
+import androidx.core.app.NotificationCompat;
 import android.app.RemoteInput;
 import android.content.*;
 import android.os.*;
@@ -87,12 +88,12 @@ public final class TelegramInbox {
         if(n.extras==null)return null;
         String sender=clean(n.extras.getCharSequence(Notification.EXTRA_TITLE),100),text="";
         long stamp=0;
-        Notification.MessagingStyle style=Notification.MessagingStyle.extractMessagingStyleFromNotification(n);
+        NotificationCompat.MessagingStyle style=NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n);
         if(style!=null){
-            List<Notification.MessagingStyle.Message> messages=style.getMessages();
+            List<NotificationCompat.MessagingStyle.Message> messages=style.getMessages();
             if(messages.isEmpty())return null;
-            Notification.MessagingStyle.Message m=messages.get(messages.size()-1);
-            Person person=m.getSenderPerson();
+            NotificationCompat.MessagingStyle.Message m=messages.get(messages.size()-1);
+            Person person=m.getPerson();
             if(person==null)return null;
             sender=clean(person.getName(),80);
             String chat=clean(style.getConversationTitle(),80);

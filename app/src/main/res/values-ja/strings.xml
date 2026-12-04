@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 Telegram Beta 1</string>
+    <string name="app_name">JARVIS 2.4 Telegram Beta 2</string>
     <string name="tagline">オフラインのウェイクワードで ChatGPT 音声を起動</string>
     <string name="status_title">状態</string>
     <string name="action_start">開始</string>
@@ -130,7 +130,7 @@
     <string name="neural_failed">音声が利用不可、または待機中。</string>
     <string name="neural_done">試聴完了。音声を確認してください。</string>
     <string name="editor_title">マイコマンド</string>
-    <string name="editor_alpha">BETA 1 · TELEGRAM</string>
+    <string name="editor_alpha">BETA 2 · TELEGRAM INTELLIGENCE</string>
     <string name="editor_count">ルール: %1$d / %2$d</string>
     <string name="editor_empty">カスタムルールはありません。</string>
     <string name="editor_add">追加</string>
@@ -240,4 +240,21 @@
     <string name="telegram_dictating">7 秒以内の短い文を話してください。Telegram を開く前に確認してください。</string>
     <string name="telegram_dictation_ready">認識結果を確認して編集してください。</string>
     <string name="telegram_dictation_failed">認識できませんでした。再試行するか入力してください。</string>
+    <string name="inbox_title">Telegram Intelligence</string>
+    <string name="inbox_privacy">Android の通知アクセスは広範です。Telegram の表示された通知のみを処理し、履歴を保存せず、確認後にのみ返信します。アクセスはいつでも無効にできます。</string>
+    <string name="inbox_access_yes">通知アクセス許可済み</string>
+    <string name="inbox_access_no">通知アクセス未許可</string>
+    <string name="inbox_settings">通知アクセス設定</string>
+    <string name="inbox_toggle">Telegram 通知を有効にする</string>
+    <string name="inbox_announce_toggle">新着通知のみ読み上げる（名前・本文なし）</string>
+    <string name="inbox_read_action">最新の Telegram メッセージを読む</string>
+    <string name="inbox_reply_action">最新の Telegram メッセージに返信</string>
+    <string name="inbox_message">%1$s からのメッセージ: %2$s</string>
+    <string name="inbox_read_done">読み上げ完了。</string>
+    <string name="inbox_unavailable">新着メッセージ、返信機能、またはローカル音声が利用できません。</string>
+    <string name="inbox_arrival">Telegram に新着メッセージがあります。</string>
+    <string name="inbox_reply_heading">%1$s への返信。元のメッセージと下書きを確認してください。</string>
+    <string name="inbox_send">確認した返信を送信</string>
+    <string name="inbox_read_draft">下書きを読み上げる</string>
+    <string name="inbox_empty_reply">返信を入力してください。</string>
 </resources>

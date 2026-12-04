@@ -49,7 +49,9 @@ public final class TelegramConfirmActivity extends Activity {
         ScrollView scroll=new ScrollView(this);
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         int pad=(int)(24*getResources().getDisplayMetrics().density);root.setPadding(pad,pad,pad,pad);
-        TextView heading=new TextView(this);heading.setText(getString(R.string.telegram_confirm,target));root.addView(heading);
+        TelegramInbox.Message incoming=TelegramOffer.replyMessage(this,token);
+        TextView heading=new TextView(this);heading.setText(getString(incoming==null?R.string.telegram_confirm:R.string.inbox_reply_heading,target));root.addView(heading);
+        if(incoming!=null){TextView original=new TextView(this);original.setText(incoming.text);root.addView(original);}
         draft=new EditText(this);
         draft.setHint(R.string.telegram_draft);
         draft.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -67,8 +69,14 @@ public final class TelegramConfirmActivity extends Activity {
             dictate.setText(R.string.editor_cancel);
             status.setText(R.string.telegram_dictating);
         });
-        Button open=new Button(this);open.setText(R.string.telegram_open);root.addView(open);
+        Button read=new Button(this);read.setText(R.string.inbox_read_draft);root.addView(read);
+        read.setOnClickListener(v->{
+            stopDictation(); WakeController ctl=WakeService.controller();
+            if(ctl!=null&&draft.length()>0)ctl.readTelegramDraft(this,token,draft.getText().toString());
+        });
+        Button open=new Button(this);open.setText(incoming==null?R.string.telegram_open:R.string.inbox_send);root.addView(open);
         open.setOnClickListener(v->{
+            if(incoming!=null&&draft.getText().toString().trim().isEmpty()){status.setText(R.string.inbox_empty_reply);return;}
             stopDictation();
             if(!TelegramOffer.open(this,token,draft.getText().toString()))
                 Toast.makeText(this,R.string.telegram_unavailable,Toast.LENGTH_SHORT).show();

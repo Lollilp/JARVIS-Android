@@ -236,6 +236,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 if(rule!=null&&rule.action.media()){L.i("MEDIA_SUSPENDED");resumeListening(false);return;}
                 if(rule!=null&&rule.action==CommandRegistry.Action.CALL_CONTACT){runCall(rule);return;}
                 if(rule!=null&&rule.action==CommandRegistry.Action.TELEGRAM_CHAT){runTelegram(rule);return;}
+                if(rule!=null&&rule.action==CommandRegistry.Action.TELEGRAM_READ){runInbox(false);return;}
+                if(rule!=null&&rule.action==CommandRegistry.Action.TELEGRAM_REPLY){runInbox(true);return;}
                 if(rule!=null&&rule.action.systemControl()){
                     runSystemControl(rule);
                     return;
@@ -434,6 +436,49 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             if(feedback!=null&&!stopped.get())feedback.speakNeural(lastLocalReport,()->stopped.get()||hasCommunication());
             L.i("TELEGRAM_RESULT offered="+ok);
             if(!stopped.get())reacquire();
+        });
+    }
+
+    private void runInbox(boolean reply){
+        localCommands++;
+        set(State.MIC_HANDOFF);
+        handoff(()->{
+            if(state!=State.MIC_HANDOFF||stopped.get())return;
+            if(hasCommunication()){pauseForCommunication();return;}
+            TelegramInbox.Message m=TelegramInbox.latest(ctx);
+            boolean ok=m!=null&&(reply?TelegramOffer.offerReply(ctx,m):
+                TelegramSpeech.speak(ctx,ctx.getString(R.string.inbox_message,m.sender,m.text),
+                    ()->stopped.get()||hasCommunication()||!TelegramInbox.current(ctx,m)));
+            lastLocalReport=ctx.getString(ok?(reply?R.string.telegram_offer:R.string.inbox_read_done):R.string.inbox_unavailable);
+            if(feedback!=null&&!stopped.get()&&TelegramInbox.allowed(ctx)&&(reply||!ok))
+                feedback.speakNeural(lastLocalReport,()->stopped.get()||hasCommunication()||!TelegramInbox.allowed(ctx));
+            if(!stopped.get())reacquire();
+        });
+    }
+
+    void telegramArrival(){
+        post(()->{
+            if(state!=State.KWS_LISTENING||!TelegramInbox.allowed(ctx)||!TelegramInbox.announce(ctx)||TelegramOffer.hasOffer())return;
+            set(State.MIC_HANDOFF);
+            handoff(()->{
+                if(state!=State.MIC_HANDOFF||stopped.get())return;
+                if(feedback!=null&&TelegramInbox.allowed(ctx)&&TelegramInbox.announce(ctx))
+                    feedback.speakNeural(ctx.getString(R.string.inbox_arrival),
+                        ()->stopped.get()||hasCommunication()||!TelegramInbox.allowed(ctx)||!TelegramInbox.announce(ctx));
+                if(!stopped.get())reacquire();
+            });
+        });
+    }
+
+    void readTelegramDraft(android.app.Activity a,String token,String draft){
+        post(()->{
+            if(state!=State.KWS_LISTENING||!a.hasWindowFocus()||TelegramOffer.inspect(a,token)==null)return;
+            set(State.MIC_HANDOFF);
+            handoff(()->{
+                if(state!=State.MIC_HANDOFF||stopped.get())return;
+                TelegramSpeech.speak(ctx,draft,()->stopped.get()||hasCommunication()||!a.hasWindowFocus()||TelegramOffer.inspect(a,token)==null);
+                if(!stopped.get())reacquire();
+            });
         });
     }
 
@@ -768,7 +813,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     public void stop() {
         if (!stopped.compareAndSet(false, true)) return;
-        CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);
+        TelegramInbox.clear();CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);
         AppOffer.cancel(ctx);
         exec.execute(() -> {
             try {
@@ -790,7 +835,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     }
 
     private void pauseForCommunication() {
-        CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);
+        TelegramInbox.clear();CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);
         set(State.EXTERNAL_COMMUNICATION);
         AudioProbe.setFeeding(false);
         AudioProbe.stop();
@@ -799,7 +844,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     private void fail(String reason, Throwable error) {
         L.e(reason, error);
-        CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);
+        TelegramInbox.clear();CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);
         AppOffer.cancel(ctx);
         if (feedback != null) feedback.cancelNotification();
         AudioProbe.setFeeding(false);

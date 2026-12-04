@@ -12,6 +12,10 @@ final class TelegramOffer {
     private static String token,target;
     private static long deadline;
     private static PendingIntent pending;
+    private static TelegramInbox.Message inbox;
+    static synchronized boolean hasOffer(){return token!=null&&SystemClock.elapsedRealtime()<deadline;}
+    static synchronized void cancelInbox(Context c){if(inbox!=null)cancel(c);}
+    static synchronized TelegramInbox.Message replyMessage(Context c,String supplied){return inspect(c,supplied)!=null?inbox:null;}
     // The capture thread reads only this opaque identifier. Text never becomes a wake token.
     private static volatile String captureId;
     private static String dictationId,dictationText;
@@ -68,21 +72,29 @@ final class TelegramOffer {
         return null;
     }
     static synchronized void cancel(Context c){
-        clearDictation();token=null;target=null;deadline=0;
+        clearDictation();token=null;target=null;inbox=null;deadline=0;
         if(pending!=null){pending.cancel();pending=null;}
         try{NotificationManager nm=c.getSystemService(NotificationManager.class);if(nm!=null)nm.cancel(ID);}catch(RuntimeException ignored){}
     }
     static synchronized boolean offer(Context c,String target){
         cancel(c);
+        return publish(c,target,null);
+    }
+    static synchronized boolean offerReply(Context c,TelegramInbox.Message m){
+        cancel(c);
+        if(m==null||!m.replyable||!TelegramInbox.current(c,m))return false;
+        return publish(c,m.sender,m);
+    }
+    private static boolean publish(Context c,String target,TelegramInbox.Message message){
         try{
-            if(!allowed(c)||resolved(c,target,"")==null)return false;
+            if(message==null?(!allowed(c)||resolved(c,target,"")==null):!TelegramInbox.current(c,message))return false;
             NotificationManager nm=c.getSystemService(NotificationManager.class);
             if(nm==null||!nm.areNotificationsEnabled())return false;
             if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return false;
             NotificationChannel ch=new NotificationChannel("telegram_offer",c.getString(R.string.telegram_title),NotificationManager.IMPORTANCE_DEFAULT);
             ch.setShowBadge(false);ch.setLockscreenVisibility(Notification.VISIBILITY_SECRET);nm.createNotificationChannel(ch);
-            if(nm.getNotificationChannel("telegram_offer").getImportance()==NotificationManager.IMPORTANCE_NONE||!allowed(c))return false;
-            token=UUID.randomUUID().toString();TelegramOffer.target=target;deadline=SystemClock.elapsedRealtime()+60000;
+            if(nm.getNotificationChannel("telegram_offer").getImportance()==NotificationManager.IMPORTANCE_NONE||(message==null?!allowed(c):!TelegramInbox.current(c,message)))return false;
+            token=UUID.randomUUID().toString();TelegramOffer.target=target;inbox=message;deadline=SystemClock.elapsedRealtime()+60000;
             Intent i=new Intent(c,TelegramConfirmActivity.class).putExtra("token",token).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             pending=PendingIntent.getActivity(c,ID,i,PendingIntent.FLAG_CANCEL_CURRENT|PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_ONE_SHOT);
             NotificationCompat.Action action=new NotificationCompat.Action.Builder(0,c.getString(R.string.telegram_review),pending).setAuthenticationRequired(true).build();
@@ -94,13 +106,18 @@ final class TelegramOffer {
         }catch(RuntimeException e){cancel(c);L.i("TELEGRAM_OFFER_FAILED");return false;}
     }
     static synchronized String inspect(Context c,String supplied){
-        if(token==null||!token.equals(supplied)||SystemClock.elapsedRealtime()>=deadline||!allowed(c))return null;
+        if(token==null||!token.equals(supplied)||SystemClock.elapsedRealtime()>=deadline||(inbox==null?!allowed(c):!TelegramInbox.current(c,inbox)))return null;
         return target;
     }
     static synchronized void cancelIfCurrent(Context c,String supplied){if(token!=null&&token.equals(supplied))cancel(c);}
     static synchronized boolean open(Activity a,String supplied,String draft){
         String n=inspect(a,supplied);
         if(n==null||!a.hasWindowFocus())return false;
+        if(inbox!=null){
+            TelegramInbox.Message m=inbox;
+            cancel(a);
+            return TelegramInbox.send(a,m,draft);
+        }
         Intent i;
         try{i=resolved(a,n,draft);}catch(RuntimeException e){return false;}
         if(i==null)return false;

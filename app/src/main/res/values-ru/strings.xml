@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 Telegram Beta 1</string>
+    <string name="app_name">JARVIS 2.4 Telegram Beta 2</string>
     <string name="tagline">Локальная активация · голосовой режим ChatGPT</string>
     <string name="status_title">Состояние</string>
     <string name="action_start">Начать</string>
@@ -130,7 +130,7 @@
     <string name="neural_failed">Голос недоступен или прослушивание активно.</string>
     <string name="neural_done">Пробное чтение завершено; проверьте звук.</string>
     <string name="editor_title">Мои команды</string>
-    <string name="editor_alpha">BETA 1 · TELEGRAM</string>
+    <string name="editor_alpha">BETA 2 · TELEGRAM INTELLIGENCE</string>
     <string name="editor_count">Команды: %1$d / %2$d</string>
     <string name="editor_empty">Пока нет собственных команд.</string>
     <string name="editor_add">Добавить</string>
@@ -240,4 +240,21 @@
     <string name="telegram_dictating">Произнесите короткую фразу (до 7 секунд). Проверьте текст перед открытием Telegram.</string>
     <string name="telegram_dictation_ready">Текст распознан. Проверьте и отредактируйте черновик.</string>
     <string name="telegram_dictation_failed">Не удалось распознать текст локально. Повторите попытку или введите его вручную.</string>
+    <string name="inbox_title">Telegram Intelligence</string>
+    <string name="inbox_privacy">Доступ Android к уведомлениям широкий. JARVIS обрабатывает только видимые уведомления Telegram, полученные при включённом модуле и разблокированном экране, не хранит историю чатов и отправляет ответы только после подтверждения. Доступ можно отключить в любой момент.</string>
+    <string name="inbox_access_yes">Доступ к уведомлениям предоставлен</string>
+    <string name="inbox_access_no">Доступ к уведомлениям не предоставлен</string>
+    <string name="inbox_settings">Настройки доступа к уведомлениям</string>
+    <string name="inbox_toggle">Включить уведомления Telegram</string>
+    <string name="inbox_announce_toggle">Озвучивать факт нового сообщения без имени и текста</string>
+    <string name="inbox_read_action">Прочитать последнее сообщение Telegram</string>
+    <string name="inbox_reply_action">Ответить на последнее сообщение Telegram</string>
+    <string name="inbox_message">Сообщение от %1$s: %2$s</string>
+    <string name="inbox_read_done">Чтение завершено.</string>
+    <string name="inbox_unavailable">Нет свежего сообщения, совместимого ответа или локального голоса.</string>
+    <string name="inbox_arrival">Сэр, новое сообщение в Telegram.</string>
+    <string name="inbox_reply_heading">Ответ для %1$s. Проверьте исходное сообщение и черновик перед отправкой.</string>
+    <string name="inbox_send">Отправить подтверждённый ответ</string>
+    <string name="inbox_read_draft">Прочитать черновик вслух</string>
+    <string name="inbox_empty_reply">Введите непустой ответ.</string>
 </resources>

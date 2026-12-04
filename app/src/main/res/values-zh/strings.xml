@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 Telegram Beta 1</string>
+    <string name="app_name">JARVIS 2.4 Telegram Beta 2</string>
     <string name="tagline">离线唤醒词 · 呼出 ChatGPT 语音</string>
 
     <string name="status_title">状态</string>
@@ -145,7 +145,7 @@
     <string name="neural_failed">声音不可用或正在监听。</string>
     <string name="neural_done">试听结束，请检查声音。</string>
     <string name="editor_title">我的命令</string>
-    <string name="editor_alpha">BETA 1 · TELEGRAM</string>
+    <string name="editor_alpha">BETA 2 · TELEGRAM INTELLIGENCE</string>
     <string name="editor_count">规则：%1$d / %2$d</string>
     <string name="editor_empty">暂无自定义规则。</string>
     <string name="editor_add">添加</string>
@@ -255,4 +255,21 @@
     <string name="telegram_dictating">请说一句不超过 7 秒的话。打开 Telegram 前请检查文本。</string>
     <string name="telegram_dictation_ready">已识别，请检查和编辑草稿。</string>
     <string name="telegram_dictation_failed">未识别到文本。请重试或手动输入。</string>
+    <string name="inbox_title">Telegram Intelligence</string>
+    <string name="inbox_privacy">Android 通知访问权限范围较广。JARVIS 只处理启用且解锁时收到的 Telegram 可见通知，不保存聊天历史，仅在确认后发送回复。可随时撤销权限。</string>
+    <string name="inbox_access_yes">已授予通知访问权限</string>
+    <string name="inbox_access_no">未授予通知访问权限</string>
+    <string name="inbox_settings">通知访问设置</string>
+    <string name="inbox_toggle">启用 Telegram 通知</string>
+    <string name="inbox_announce_toggle">只播报新消息提醒（不含姓名或正文）</string>
+    <string name="inbox_read_action">朗读最新 Telegram 消息</string>
+    <string name="inbox_reply_action">回复最新 Telegram 消息</string>
+    <string name="inbox_message">来自 %1$s 的消息：%2$s</string>
+    <string name="inbox_read_done">朗读完成。</string>
+    <string name="inbox_unavailable">没有近期消息、兼容的回复操作或离线语音。</string>
+    <string name="inbox_arrival">Telegram 有新消息。</string>
+    <string name="inbox_reply_heading">回复 %1$s。发送前检查原消息及草稿。</string>
+    <string name="inbox_send">发送已确认的回复</string>
+    <string name="inbox_read_draft">朗读草稿</string>
+    <string name="inbox_empty_reply">请输入非空回复。</string>
 </resources>

@@ -29,7 +29,7 @@ public final class CommandTransfer {
     public static List<CommandRegistry.Rule> prepareImport(List<CommandRegistry.Rule> rules){
         java.util.ArrayList<CommandRegistry.Rule> safe=new java.util.ArrayList<>();
         for(CommandRegistry.Rule r:CommandRegistry.validate(rules)){
-            safe.add((r.action==CommandRegistry.Action.OPEN_APP||r.action==CommandRegistry.Action.CALL_CONTACT||r.action==CommandRegistry.Action.TELEGRAM_CHAT)
+            safe.add((r.action==CommandRegistry.Action.OPEN_APP||r.action==CommandRegistry.Action.CALL_CONTACT||r.action==CommandRegistry.Action.TELEGRAM_CHAT||r.action==CommandRegistry.Action.TELEGRAM_READ||r.action==CommandRegistry.Action.TELEGRAM_REPLY)
                 ?CommandRegistry.make(r.id,r.phrase,r.action,false,"",""):r);
         }
         return CommandRegistry.validate(safe);

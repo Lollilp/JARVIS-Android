@@ -13,6 +13,7 @@ import com.desmond.gptwake.TimerCatalog
 import com.desmond.gptwake.AlarmCatalog
 import com.desmond.gptwake.CallTargets
 import com.desmond.gptwake.TelegramTargets
+import com.desmond.gptwake.TelegramInbox
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -51,6 +52,8 @@ private fun actionLabel(a: Action): Int = when(a) {
     Action.MEDIA_PREVIOUS -> R.string.media_previous
     Action.CALL_CONTACT -> R.string.call_title
     Action.TELEGRAM_CHAT -> R.string.telegram_title
+    Action.TELEGRAM_READ -> R.string.inbox_read_action
+    Action.TELEGRAM_REPLY -> R.string.inbox_reply_action
 }
 private fun errorLabel(e: Error): Int = when(e) {
     Error.PHRASE -> R.string.editor_err_phrase
@@ -83,6 +86,9 @@ internal fun CommandEditor(ui: WakeUiState) {
     var alarmEnabled by remember { mutableStateOf(MediaTimeControl.alarmEnabled(context)) }
     var callsEnabled by remember { mutableStateOf(CallTargets.enabled(context)) }
     var telegramEnabled by remember { mutableStateOf(TelegramTargets.enabled(context)) }
+    var inboxEnabled by remember { mutableStateOf(TelegramInbox.enabled(context)) }
+    var announce by remember { mutableStateOf(TelegramInbox.announce(context)) }
+    var inboxAccess by remember { mutableStateOf(TelegramInbox.access(context)) }
     var overlay by remember { mutableStateOf(DirectAppLaunch.hasPermission(context)) }
     val owner=androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(owner){
@@ -91,6 +97,7 @@ internal fun CommandEditor(ui: WakeUiState) {
                 canWrite=SystemControl.brightnessAllowed(context)
                 overlay=DirectAppLaunch.hasPermission(context)
                 direct=DirectAppLaunch.enabled(context)
+                inboxAccess=TelegramInbox.access(context)
             }
         }
         owner.lifecycle.addObserver(observer)
@@ -207,6 +214,25 @@ internal fun CommandEditor(ui: WakeUiState) {
                 Text(stringResource(R.string.telegram_toggle))
             }
             Text(stringResource(R.string.telegram_help),style=MaterialTheme.typography.bodySmall)
+            HorizontalDivider()
+            Text(stringResource(R.string.inbox_title),style=MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.inbox_privacy),style=MaterialTheme.typography.bodySmall)
+            Text(stringResource(if(inboxAccess)R.string.inbox_access_yes else R.string.inbox_access_no))
+            OutlinedButton(onClick={try{TelegramInbox.openSettings(context)}catch(e:Exception){transferStatus=R.string.system_action_error}}){
+                Text(stringResource(R.string.inbox_settings))
+            }
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Switch(checked=inboxEnabled,enabled=(editable&&inboxAccess)||inboxEnabled,onCheckedChange={value->
+                    if(TelegramInbox.setEnabled(context,value))inboxEnabled=value else transferStatus=R.string.system_action_error
+                })
+                Text(stringResource(R.string.inbox_toggle))
+            }
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Switch(checked=announce,enabled=(editable&&inboxEnabled)||announce,onCheckedChange={value->
+                    if(TelegramInbox.setAnnounce(context,value))announce=value else transferStatus=R.string.system_action_error
+                })
+                Text(stringResource(R.string.inbox_announce_toggle))
+            }
             if(!editable&&fatal==null&&!busy)Text(stringResource(R.string.editor_err_active))
             fatal?.let { Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error) }
             error?.let { Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error) }

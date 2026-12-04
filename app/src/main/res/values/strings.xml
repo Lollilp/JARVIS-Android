@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 Telegram Beta 1</string>
+    <string name="app_name">JARVIS 2.4 Telegram Beta 2</string>
     <string name="tagline">Offline wake word · opens ChatGPT voice</string>
 
     <string name="status_title">Status</string>
@@ -145,7 +145,7 @@
     <string name="neural_failed">Voice unavailable or listening active.</string>
     <string name="neural_done">Preview finished; check audio.</string>
     <string name="editor_title">My commands</string>
-    <string name="editor_alpha">BETA 1 · TELEGRAM</string>
+    <string name="editor_alpha">BETA 2 · TELEGRAM INTELLIGENCE</string>
     <string name="editor_count">Rules: %1$d / %2$d</string>
     <string name="editor_empty">No custom rules yet.</string>
     <string name="editor_add">Add</string>
@@ -255,4 +255,21 @@
     <string name="telegram_dictating">Speak one short phrase (up to 7 seconds). Review the result before opening Telegram.</string>
     <string name="telegram_dictation_ready">Text recognized. Review and edit the draft.</string>
     <string name="telegram_dictation_failed">No local dictation result. Try again or type.</string>
+    <string name="inbox_title">Telegram Intelligence</string>
+    <string name="inbox_privacy">Android notification access is broad. JARVIS filters Telegram only, reads only visible message notifications received while enabled and unlocked, keeps no chat history, and sends replies only after confirmation. Disable the module or revoke access at any time.</string>
+    <string name="inbox_access_yes">Notification access granted</string>
+    <string name="inbox_access_no">Notification access not granted</string>
+    <string name="inbox_settings">Notification access settings</string>
+    <string name="inbox_toggle">Enable Telegram notifications</string>
+    <string name="inbox_announce_toggle">Speak a generic arrival alert (no sender or text)</string>
+    <string name="inbox_read_action">Read latest Telegram message</string>
+    <string name="inbox_reply_action">Reply to latest Telegram message</string>
+    <string name="inbox_message">Message from %1$s: %2$s</string>
+    <string name="inbox_read_done">Reading complete.</string>
+    <string name="inbox_unavailable">No fresh message, compatible reply or offline voice available.</string>
+    <string name="inbox_arrival">New Telegram message, sir.</string>
+    <string name="inbox_reply_heading">Reply to %1$s. Review the original message and draft before sending.</string>
+    <string name="inbox_send">Send confirmed reply</string>
+    <string name="inbox_read_draft">Read draft aloud</string>
+    <string name="inbox_empty_reply">Enter a nonempty reply.</string>
 </resources>
