@@ -18,7 +18,7 @@ public final class TdAccountActivity extends Activity {
     private TdAuthorization.State shown;
     private boolean shownVault;
     private final Runnable tick=new Runnable(){public void run(){
-        if(!TdAuthorization.unlocked(TdAccountActivity.this)){clear();finish();return;}
+        if(root==null||!TdAuthorization.unlocked(TdAccountActivity.this)){clear();finish();return;}
         TdAuthorization.State state=auth.state();
         boolean vault=TdVault.exists(TdAccountActivity.this);
         if(state!=shown||vault!=shownVault)render();
@@ -34,14 +34,14 @@ public final class TdAccountActivity extends Activity {
         int p=(int)(20*getResources().getDisplayMetrics().density);root.setPadding(p,p,p,p);
         scroll.addView(root);setContentView(scroll);render();
     }
-    @Override public void onResume(){super.onResume();auth.visible(true);handler.removeCallbacks(tick);handler.post(tick);}
+    @Override public void onResume(){super.onResume();if(root==null)return;auth.visible(true);handler.removeCallbacks(tick);handler.post(tick);}
     @Override public void onPause(){handler.removeCallbacks(tick);clear();auth.visible(false);super.onPause();}
     private void clear(){for(EditText x:new EditText[]{id,hash,input})if(x!=null)x.setText("");}
     private TextView label(int res){TextView v=new TextView(this);v.setText(res);root.addView(v);return v;}
     private EditText field(int hint,int type){
         EditText v=new EditText(this);v.setHint(hint);v.setInputType(type);v.setSingleLine(true);
         v.setSaveEnabled(false);v.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        v.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING|EditorInfo.IME_FLAG_EXTRACT_UI);
+        v.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         v.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});root.addView(v);return v;
     }
     private Button button(int res,Runnable action){Button b=new Button(this);b.setText(res);b.setOnClickListener(v->action.run());root.addView(b);return b;}
@@ -91,6 +91,6 @@ public final class TdAccountActivity extends Activity {
         }
         if(shown!=TdAuthorization.State.IDLE&&shown!=TdAuthorization.State.ERROR)
             button(R.string.td_disconnect,()->auth.disconnect(false));
-        button(R.string.editor_cancel,()->finish());
+        button(R.string.editor_cancel,()->{auth.disconnect(false);finish();});
     }
 }

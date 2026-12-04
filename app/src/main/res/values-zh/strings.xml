@@ -255,4 +255,27 @@
     <string name="telegram_dictating">请说一句不超过 7 秒的话。打开 Telegram 前请检查文本。</string>
     <string name="telegram_dictation_ready">已识别，请检查和编辑草稿。</string>
     <string name="telegram_dictation_failed">未识别到文本。请重试或手动输入。</string>
+    <string name="td_account_title">Telegram 账户（TDLib）</string>
+    <string name="td_account_help">仅授权。通过网络连接 Telegram，不访问通知。连接前请停止语音监听。API 信息和数据库密钥在设备上加密。不要分享验证码或密码。</string>
+    <string name="td_lock">请先设置安全屏幕锁并解锁设备。</string>
+    <string name="td_wait">处理中：%1$s</string>
+    <string name="td_status">状态：%1$s</string>
+    <string name="td_error">错误代码 %1$d</string>
+    <string name="td_invalid">输入无效或操作不可用。</string>
+    <string name="td_resume">恢复已保存的会话</string>
+    <string name="td_api_id">API ID</string>
+    <string name="td_api_hash">API hash</string>
+    <string name="td_connect">连接 Telegram</string>
+    <string name="td_erase">删除本地会话</string>
+    <string name="td_erase_warning">仅删除本地数据，不撤销远程会话。如有需要，请在 Telegram 设置的设备页面终止该会话。</string>
+    <string name="td_phone">国际电话号码 (+...)</string>
+    <string name="td_password">Telegram 两步验证密码</string>
+    <string name="td_email">Telegram 要求的电子邮箱</string>
+    <string name="td_code">Telegram 验证码</string>
+    <string name="td_continue">继续</string>
+    <string name="td_ready">已授权。此版本尚不读取或发送消息。</string>
+    <string name="td_logout">退出 Telegram</string>
+    <string name="td_logout_warning">终止此会话并在成功后删除本地数据？</string>
+    <string name="td_unsupported">暂不支持此授权步骤。请断开连接，必要时使用官方 Telegram。</string>
+    <string name="td_disconnect">断开连接（保留加密会话）</string>
 </resources>

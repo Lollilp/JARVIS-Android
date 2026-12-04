@@ -240,4 +240,27 @@
     <string name="telegram_dictating">7 秒以内の短い文を話してください。Telegram を開く前に確認してください。</string>
     <string name="telegram_dictation_ready">認識結果を確認して編集してください。</string>
     <string name="telegram_dictation_failed">認識できませんでした。再試行するか入力してください。</string>
+    <string name="td_account_title">Telegram アカウント（TDLib）</string>
+    <string name="td_account_help">認証のみ。通知へのアクセスなしで Telegram にネット接続します。接続前に音声待機を停止してください。API 情報とデータベース鍵は端末内で暗号化されます。コードやパスワードを共有しないでください。</string>
+    <string name="td_lock">安全な画面ロックを設定して端末のロックを解除してください。</string>
+    <string name="td_wait">処理中: %1$s</string>
+    <string name="td_status">状態: %1$s</string>
+    <string name="td_error">エラーコード %1$d</string>
+    <string name="td_invalid">入力が無効か操作できません。</string>
+    <string name="td_resume">保存したセッションを再開</string>
+    <string name="td_api_id">API ID</string>
+    <string name="td_api_hash">API hash</string>
+    <string name="td_connect">Telegram に接続</string>
+    <string name="td_erase">ローカルセッションを削除</string>
+    <string name="td_erase_warning">ローカルデータのみ削除します。Telegram の設定・デバイスからリモートセッションを終了してください。</string>
+    <string name="td_phone">国際電話番号 (+...)</string>
+    <string name="td_password">Telegram 二段階認証パスワード</string>
+    <string name="td_email">Telegram が要求したメールアドレス</string>
+    <string name="td_code">Telegram 確認コード</string>
+    <string name="td_continue">続行</string>
+    <string name="td_ready">認証済み。この版はメッセージの読み取り・送信に対応していません。</string>
+    <string name="td_logout">Telegram からログアウト</string>
+    <string name="td_logout_warning">このセッションを終了し、成功後にローカルデータを削除しますか？</string>
+    <string name="td_unsupported">この認証段階は未対応です。切断し、必要に応じて公式 Telegram を使用してください。</string>
+    <string name="td_disconnect">切断（暗号化セッションを保存）</string>
 </resources>

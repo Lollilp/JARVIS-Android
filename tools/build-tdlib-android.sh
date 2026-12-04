@@ -36,6 +36,7 @@ export CMAKE_BUILD_PARALLEL_LEVEL=2
  mkdir -p "$out/java/org/drinkless/tdlib" "$out/jniLibs/arm64-v8a" "$out/assets/tdlib-licenses"
  cp tdlib/java/org/drinkless/tdlib/JsonClient.java "$out/java/org/drinkless/tdlib/"
  cp tdlib/libs/arm64-v8a/libtdjsonjava.so "$out/jniLibs/arm64-v8a/"
+ llvm-readelf -lW "$out/jniLibs/arm64-v8a/libtdjsonjava.so" | awk '$1 == "LOAD" { n++; if ($NF !~ /^0x(4000|8000|10000|20000|40000|80000|100000|200000)$/) bad=1 } END { exit (!n || bad) }'
  cp "$work/td/LICENSE_1_0.txt" "$out/assets/tdlib-licenses/TDLib.txt"
  cp "$work/openssl-src/LICENSE.txt" "$out/assets/tdlib-licenses/OpenSSL.txt"
 )

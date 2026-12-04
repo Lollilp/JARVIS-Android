@@ -42,25 +42,26 @@ final class TdAuthorization {
     private void loop(int id,String hash,boolean resume){
         try{
             credentials=resume?TdVault.load(ctx):TdVault.create(ctx,id,hash);
-            JsonClient.execute(obj("setLogVerbosityLevel").put("new_verbosity_level",0).toString());
-            JsonClient.execute(obj("setLogStream").put("log_stream",obj("logStreamEmpty")).toString());
+            requireOk(JsonClient.execute(obj("setLogVerbosityLevel").put("new_verbosity_level",0).toString()));
+            requireOk(JsonClient.execute(obj("setLogStream").put("log_stream",obj("logStreamEmpty")).toString()));
             client=JsonClient.createClientId();
             JsonClient.send(client,obj("getAuthorizationState").toString());
             busy=false;
             while(!closed){
-                if((!unlocked(ctx)||(!foreground&&SystemClock.elapsedRealtime()-backgroundAt>120000L))&&state!=State.CLOSING)closeNative(false);
+                if((!unlocked(ctx)||!CommandStore.editable()||(!foreground&&SystemClock.elapsedRealtime()-backgroundAt>120000L))&&state!=State.CLOSING)closeNative(false);
                 Runnable r;while((r=queue.poll())!=null)r.run();
                 String raw=JsonClient.receive(0.25);
                 if(raw!=null){
                     JSONObject event=new JSONObject(raw);
                     if(event.optInt("@client_id",client)==client)handle(event);
                 }
-                if(!pending.isEmpty()&&SystemClock.elapsedRealtime()-sentAt>90000L&&state!=State.CLOSING){
-                    pending="";busy=false;errorCode=-2;
+                if(!pending.isEmpty()&&SystemClock.elapsedRealtime()-sentAt>90000L){
+                    if(state==State.CLOSING)throw new IllegalStateException();
+                    closeNative(false);errorCode=-2;
                 }
             }
             if(logout&&logoutAccepted)TdVault.erase(ctx);
-            state=State.IDLE;
+            state=errorCode==0?State.IDLE:State.ERROR;
         }catch(Exception|LinkageError ex){
             errorCode=-1;state=State.ERROR;
             // Do not create a second native client if the previous one could not be closed.
@@ -85,6 +86,9 @@ final class TdAuthorization {
             if(client==0||closed)running=false;
         }
     }
+    private static void requireOk(String response)throws Exception{
+        if(response==null||!"ok".equals(new JSONObject(response).optString("@type")))throw new IllegalStateException();
+    }
     private static JSONObject obj(String type)throws org.json.JSONException{return new JSONObject().put("@type",type);}
     private void request(JSONObject request)throws Exception{
         pending=UUID.randomUUID().toString();sentAt=SystemClock.elapsedRealtime();busy=true;errorCode=0;
@@ -107,8 +111,8 @@ final class TdAuthorization {
             pending="";busy=false;
             if("error".equals(type)){
                 errorCode=event.optInt("code",-1);
-                if(state==State.PARAMETERS){closeNative(false);}
-                else if(state==State.CLOSING){logout=false;closeNative(false);}
+                if(state==State.PARAMETERS){int code=errorCode;closeNative(false);errorCode=code;}
+                else if(state==State.CLOSING){int code=errorCode;logout=false;logoutAccepted=false;request(obj("close"));errorCode=code;}
             }else if("ok".equals(type)&&logout)logoutAccepted=true;
         }
         JSONObject auth="updateAuthorizationState".equals(type)?event.optJSONObject("authorization_state"):type.startsWith("authorizationState")?event:null;
@@ -143,7 +147,7 @@ final class TdAuthorization {
         if(!running||busy||state!=expected||!foreground||!unlocked(ctx)||!validInput(expected,value))return false;
         busy=true;
         queue.add(()->{
-            if(state!=expected||!foreground||!unlocked(ctx)){busy=false;return;}
+            if(state!=expected||!foreground||!unlocked(ctx)||!CommandStore.editable()){busy=false;return;}
             try{
                 JSONObject q;
                 switch(expected){

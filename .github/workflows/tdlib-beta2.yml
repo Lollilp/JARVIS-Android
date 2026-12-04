@@ -5,6 +5,10 @@ on:
     branches: [jarvis-2.4-tdlib-beta2]
   workflow_dispatch:
 
+concurrency:
+  group: tdlib-beta2-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
