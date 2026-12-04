@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.2 Alpha</string>
+    <string name="app_name">JARVIS 2.2 Beta</string>
     <string name="tagline">Offline wake word · opens ChatGPT voice</string>
 
     <string name="status_title">Status</string>
@@ -145,7 +145,7 @@
     <string name="neural_failed">Voice unavailable or listening active.</string>
     <string name="neural_done">Preview finished; check audio.</string>
     <string name="editor_title">My commands</string>
-    <string name="editor_alpha">ALPHA: editing only. Voice execution of custom phrases is not connected yet.</string>
+    <string name="editor_alpha">BETA: restart listening after editing. Phrases depend on the Vosk vocabulary; verify by voice. See CUSTOM_RULES in the log.</string>
     <string name="editor_count">Rules: %1$d / %2$d</string>
     <string name="editor_empty">No custom rules yet.</string>
     <string name="editor_add">Add</string>
@@ -173,4 +173,12 @@
     <string name="editor_err_data">Invalid or damaged command data. Editing blocked if storage is damaged.</string>
     <string name="editor_err_active">Stop listening before editing.</string>
     <string name="editor_err_storage">Could not save. Reopen the editor.</string>
+    <string name="editor_import">Import JSON</string>
+    <string name="editor_export">Export JSON</string>
+    <string name="editor_export_warning">The file contains your command phrases and replies. Save only to a trusted location.</string>
+    <string name="editor_import_warning">Replace all current rules with %1$d imported rules? Enabled rules take effect when listening starts.</string>
+    <string name="editor_import_done">Rules imported.</string>
+    <string name="editor_export_done">Rules exported.</string>
+    <string name="editor_transfer_fail">Transfer failed. Existing rules were not replaced by an invalid import.</string>
+    <string name="editor_transfer_busy">Processing file…</string>
 </resources>

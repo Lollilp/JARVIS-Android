@@ -31,6 +31,9 @@ final class RussianWakeEngine {
         phrases.addAll(Arrays.asList(RussianWakeGate.GPT_PHRASES));
         return new JSONArray(phrases).toString();
     }
+    private final CommandSnapshot commands;
+    private final String customGrammar;
+    private volatile boolean customHealthy;
     private final Model model;
     private final Vad vad;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "russian-asr"));
@@ -64,16 +67,47 @@ final class RussianWakeEngine {
             cfg.setSileroVadModelConfig(silero);
             cfg.setSampleRate(RATE);
             cfg.setNumThreads(1);
-            RussianWakeEngine engine = new RussianWakeEngine(model, new Vad(assets, cfg));
+            // Keep the tested grammar byte-for-byte for built-in candidates. Only custom
+            // candidates use the extended grammar; failure cannot broaden the allowlist.
+            CommandSnapshot snapshot=CommandSnapshot.empty();
+            String customGrammar=GRAMMAR;
+            try {
+                java.util.List<CommandRegistry.Rule> rules=CommandStore.load(context);
+                if(rules.stream().anyMatch(r->r.enabled)){
+                    com.sun.jna.Function find=com.sun.jna.NativeLibrary.getInstance("vosk").getFunction("vosk_model_find_word");
+                    snapshot=new CommandSnapshot(rules,word->find.invokeInt(new Object[]{
+                        model.getPointer(),terminatedUtf8(word)
+                    })>0);
+                    JSONArray extended=new JSONArray(GRAMMAR);
+                    for(String phrase:snapshot.phrases())extended.put(phrase);
+                    customGrammar=extended.toString();
+                    if(!snapshot.phrases().isEmpty()){
+                        try(Recognizer probe=new Recognizer(model,RATE,customGrammar)){
+                            // Constructor preflight; actual decoding remains exact and fail closed.
+                        }
+                    }
+                    L.i("CUSTOM_RULES active="+snapshot.phrases().size()+" skippedVocabulary="+snapshot.skipped());
+                }else L.i("CUSTOM_RULES active=0 skippedVocabulary=0");
+            }catch(Exception|LinkageError err){
+                snapshot=CommandSnapshot.empty();customGrammar=GRAMMAR;
+                L.i("CUSTOM_RULES_DISABLED setup="+err.getClass().getSimpleName());
+            }
+            RussianWakeEngine engine = new RussianWakeEngine(model, new Vad(assets, cfg),snapshot,customGrammar);
             ok = true;
             L.i("RU_MODEL_READY");
             return engine;
         } finally { if (!ok) model.close(); }
     }
 
-    private RussianWakeEngine(Model model, Vad vad) {
-        this.model = model; this.vad = vad;
+    private RussianWakeEngine(Model model, Vad vad,CommandSnapshot commands,String customGrammar) {
+        this.model = model; this.vad = vad; this.commands=commands; this.customGrammar=customGrammar;
+        customHealthy=!commands.phrases().isEmpty();
     }
+    private static byte[] terminatedUtf8(String word){
+        byte[] bytes=word.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return Arrays.copyOf(bytes,bytes.length+1);
+    }
+    CommandRegistry.Rule customRule(String token){return customHealthy?commands.rule(token):null;}
 
     void newStream() {
         releaseStream();
@@ -120,10 +154,18 @@ final class RussianWakeEngine {
                 pending = worker.submit(() -> {
                     try {
                         long start = System.nanoTime();
-                        String free = decode(pcm,false);
-                        // Run the second recognizer only for exact free-mode candidates.
-                        String hit = RussianWakeGate.allowed(free)
-                                ? RussianWakeGate.command(free,decode(pcm,true)) : null;
+                        String free = decode(pcm,null);
+                        String hit=null;
+                        if(RussianWakeGate.allowed(free)){
+                            hit=RussianWakeGate.command(free,decode(pcm,GRAMMAR));
+                        }else if(customHealthy&&commands.candidate(free)){
+                            try{
+                                hit=commands.match(free,decode(pcm,customGrammar));
+                            }catch(Exception|LinkageError err){
+                                customHealthy=false;
+                                L.i("CUSTOM_RULES_DISABLED decode="+err.getClass().getSimpleName());
+                            }
+                        }
                         L.i("RU_ASR_STATS decodeMs="+(System.nanoTime()-start)/1000000+" matched="+(hit!=null));
                         return hit;
                     } finally { Arrays.fill(pcm,(short)0); }
@@ -133,9 +175,9 @@ final class RussianWakeEngine {
         return null;
     }
 
-    private String decode(short[] pcm, boolean limited) throws Exception {
+    private String decode(short[] pcm, String grammar) throws Exception {
         StringBuilder out = new StringBuilder();
-        try (Recognizer rec = limited ? new Recognizer(model,RATE,GRAMMAR) : new Recognizer(model,RATE)) {
+        try (Recognizer rec = grammar != null ? new Recognizer(model,RATE,grammar) : new Recognizer(model,RATE)) {
             short[] chunk = new short[4000];
             try {
                 for (int i=0;i<pcm.length;i+=chunk.length) {

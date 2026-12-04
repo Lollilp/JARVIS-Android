@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.2 Alpha</string>
+    <string name="app_name">JARVIS 2.2 Beta</string>
     <string name="tagline">オフラインのウェイクワードで ChatGPT 音声を起動</string>
     <string name="status_title">状態</string>
     <string name="action_start">開始</string>
@@ -130,7 +130,7 @@
     <string name="neural_failed">音声が利用不可、または待機中。</string>
     <string name="neural_done">試聴完了。音声を確認してください。</string>
     <string name="editor_title">マイコマンド</string>
-    <string name="editor_alpha">ALPHA: 編集のみ。カスタム音声コマンドは未接続です。</string>
+    <string name="editor_alpha">BETA: 編集後に待機を再開してください。Vosk の語彙に依存します。ログ CUSTOM_RULES を確認。</string>
     <string name="editor_count">ルール: %1$d / %2$d</string>
     <string name="editor_empty">カスタムルールはありません。</string>
     <string name="editor_add">追加</string>
@@ -158,4 +158,12 @@
     <string name="editor_err_data">データが無効か破損しています。</string>
     <string name="editor_err_active">編集前に待機を停止してください。</string>
     <string name="editor_err_storage">保存できません。開き直してください。</string>
+    <string name="editor_import">JSON 読込</string>
+    <string name="editor_export">JSON 保存</string>
+    <string name="editor_export_warning">ファイルにはコマンドと応答が含まれます。安全な場所に保存してください。</string>
+    <string name="editor_import_warning">現在のルールを %1$d 件のルールに置き換えますか？ 待機開始後に有効になります。</string>
+    <string name="editor_import_done">読込完了。</string>
+    <string name="editor_export_done">保存完了。</string>
+    <string name="editor_transfer_fail">転送に失敗しました。無効な読込では既存ルールを置換しません。</string>
+    <string name="editor_transfer_busy">処理中…</string>
 </resources>

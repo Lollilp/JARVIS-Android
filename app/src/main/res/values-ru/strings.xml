@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.2 Alpha</string>
+    <string name="app_name">JARVIS 2.2 Beta</string>
     <string name="tagline">Локальная активация · голосовой режим ChatGPT</string>
     <string name="status_title">Состояние</string>
     <string name="action_start">Начать</string>
@@ -130,7 +130,7 @@
     <string name="neural_failed">Голос недоступен или прослушивание активно.</string>
     <string name="neural_done">Пробное чтение завершено; проверьте звук.</string>
     <string name="editor_title">Мои команды</string>
-    <string name="editor_alpha">ALPHA: только редактор. Голосовое выполнение собственных фраз пока не подключено.</string>
+    <string name="editor_alpha">BETA: после изменений запустите прослушивание заново. Фразы зависят от словаря Vosk; проверьте голосом. В журнале — CUSTOM_RULES.</string>
     <string name="editor_count">Команды: %1$d / %2$d</string>
     <string name="editor_empty">Пока нет собственных команд.</string>
     <string name="editor_add">Добавить</string>
@@ -158,4 +158,12 @@
     <string name="editor_err_data">Некорректные или повреждённые данные. При повреждении хранилища редактор блокируется.</string>
     <string name="editor_err_active">Остановите прослушивание перед редактированием.</string>
     <string name="editor_err_storage">Не удалось сохранить. Откройте редактор заново.</string>
+    <string name="editor_import">Импорт JSON</string>
+    <string name="editor_export">Экспорт JSON</string>
+    <string name="editor_export_warning">Файл содержит ваши фразы и ответы. Сохраняйте только в доверенном месте.</string>
+    <string name="editor_import_warning">Заменить все текущие правила на %1$d импортированных? Включённые правила действуют после запуска прослушивания.</string>
+    <string name="editor_import_done">Команды импортированы.</string>
+    <string name="editor_export_done">Команды экспортированы.</string>
+    <string name="editor_transfer_fail">Ошибка переноса. Некорректный импорт не заменяет существующие правила.</string>
+    <string name="editor_transfer_busy">Обработка файла…</string>
 </resources>

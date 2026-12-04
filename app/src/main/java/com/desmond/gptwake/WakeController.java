@@ -159,12 +159,19 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     }
 
     @Override
-    public void onKeyword(String keyword) {
+    public void onKeyword(String hit) {
         post(() -> {
             if (state != State.KWS_LISTENING) {
                 L.i("KWS_HIT_IGNORED state=" + state);
                 return;
             }
+            final CommandRegistry.Rule rule=CommandSnapshot.isCustom(hit)?kws.customRule(hit):null;
+            if(CommandSnapshot.isCustom(hit)&&rule==null){
+                L.i("CUSTOM_RULE_REJECTED");
+                resumeListening(false);
+                return;
+            }
+            final String keyword=rule==null?hit:rule.action.canonical;
             if (standby && !RussianWakeGate.standbyAllows(keyword)) {
                 L.i("STANDBY_IGNORED");
                 resumeListening(false);
@@ -213,8 +220,9 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             boolean russian = WakeWordStore.read(ctx).language == WakeLanguage.RUSSIAN;
             if (russian) {
                 if (RussianWakeGate.local(keyword)) {
-                    if (RussianWakeGate.device(keyword)) runDevice(keyword);
-                    else runLocal(keyword);
+                    if(rule!=null)L.i("CUSTOM_RULE_ACCEPTED action="+rule.action.name());
+                    if (RussianWakeGate.device(keyword)) runDevice(keyword,rule);
+                    else runLocal(keyword,rule);
                     return;
                 }
                 // In Russian mode only explicit GPT phrases may enter the ChatGPT launch path.
@@ -326,7 +334,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     public long localCommands() { return localCommands; }
     public String lastLocalReport() { return lastLocalReport; }
 
-    private void runDevice(String keyword) {
+    private void runDevice(String keyword,CommandRegistry.Rule rule) {
         localCommands++;
         L.i("LOCAL_DEVICE_ACCEPTED command="+keyword);
         set(State.MIC_HANDOFF);
@@ -375,7 +383,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 lastLocalReport=ctx.getString(report);
                 if(feedback!=null) {
                     if(!offer || !ok)feedback.reportLocal(lastLocalReport);
-                    boolean spoken=feedback.speakNeural(lastLocalReport,()->stopped.get()||hasCommunication());
+                    boolean spoken=feedback.speakNeural(CommandSnapshot.answer(rule,ok,lastLocalReport),()->stopped.get()||hasCommunication());
                     if(!spoken && ok)feedback.play(LocalVoicePack.DISMISS,()->stopped.get()||hasCommunication());
                 }
             }
@@ -383,7 +391,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             if(!stopped.get())reacquire();
         });
     }
-    private void runLocal(String keyword) {
+    private void runLocal(String keyword,CommandRegistry.Rule rule) {
         // Check the real listening state before releasing capture for audio playback.
         boolean modelReady = kws.isLoaded();
         boolean micReady = AudioProbe.isRunning() && AudioStateMonitor.hasOwnLiveCapture();
@@ -421,6 +429,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                         : RussianWakeGate.DISMISS.equals(keyword)
                         ? RussianSpeechText.dismiss(java.util.concurrent.ThreadLocalRandom.current().nextInt(3))
                         : lastLocalReport;
+                    answer=CommandSnapshot.answer(rule,RussianWakeGate.READY.equals(keyword),answer);
                     if(!feedback.speakNeural(answer,()->stopped.get()||hasCommunication()))
                         feedback.play(clip, () -> stopped.get() || hasCommunication());
                 }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.2 Alpha</string>
+    <string name="app_name">JARVIS 2.2 Beta</string>
     <string name="tagline">离线唤醒词 · 呼出 ChatGPT 语音</string>
 
     <string name="status_title">状态</string>
@@ -145,7 +145,7 @@
     <string name="neural_failed">声音不可用或正在监听。</string>
     <string name="neural_done">试听结束，请检查声音。</string>
     <string name="editor_title">我的命令</string>
-    <string name="editor_alpha">ALPHA：仅编辑，尚未接入自定义语音执行。</string>
+    <string name="editor_alpha">BETA：编辑后重新启动监听。语句取决于 Vosk 词汇；请语音验证。日志 CUSTOM_RULES。</string>
     <string name="editor_count">规则：%1$d / %2$d</string>
     <string name="editor_empty">暂无自定义规则。</string>
     <string name="editor_add">添加</string>
@@ -173,4 +173,12 @@
     <string name="editor_err_data">命令数据无效或损坏。</string>
     <string name="editor_err_active">编辑前请停止监听。</string>
     <string name="editor_err_storage">保存失败，请重新打开编辑器。</string>
+    <string name="editor_import">导入 JSON</string>
+    <string name="editor_export">导出 JSON</string>
+    <string name="editor_export_warning">文件含命令及回复，请保存到可信位置。</string>
+    <string name="editor_import_warning">用导入的 %1$d 条规则替换全部现有规则？启动监听后生效。</string>
+    <string name="editor_import_done">导入完成。</string>
+    <string name="editor_export_done">导出完成。</string>
+    <string name="editor_transfer_fail">传输失败，无效导入不会替换现有规则。</string>
+    <string name="editor_transfer_busy">正在处理文件…</string>
 </resources>

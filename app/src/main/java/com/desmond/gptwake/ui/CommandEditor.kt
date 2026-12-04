@@ -1,5 +1,11 @@
 package com.desmond.gptwake.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.desmond.gptwake.CommandTransfer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -51,7 +57,40 @@ internal fun CommandEditor(ui: WakeUiState) {
     var error by remember { mutableStateOf<Error?>(null) }
     var editing by remember { mutableStateOf<Rule?>(null) }
     var deleting by remember { mutableStateOf<Rule?>(null) }
-    val editable=!ui.foreground&&!ui.micRunning&&CommandStore.editable()&&fatal==null
+    val scope=rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var imported by remember { mutableStateOf<List<Rule>?>(null) }
+    var exportRules by remember { mutableStateOf<List<Rule>?>(null) }
+    var exportConfirm by remember { mutableStateOf(false) }
+    var transferStatus by remember { mutableStateOf<Int?>(null) }
+    val editable=!ui.foreground&&!ui.micRunning&&CommandStore.editable()&&fatal==null&&!busy
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
+        if(uri!=null){
+            busy=true;transferStatus=null
+            scope.launch {
+                val candidate=withContext(Dispatchers.IO){
+                    try{CommandTransfer.read(context.applicationContext,uri)}catch(e:CommandRegistry.Invalid){null}
+                }
+                busy=false
+                if(candidate==null)transferStatus=R.string.editor_transfer_fail
+                else imported=candidate
+            }
+        }
+    }
+    val writer=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){ uri ->
+        val snapshot=exportRules
+        exportRules=null
+        if(uri!=null&&snapshot!=null){
+            busy=true;transferStatus=null
+            scope.launch {
+                val success=withContext(Dispatchers.IO){
+                    try{CommandTransfer.write(context.applicationContext,uri,snapshot);true}catch(e:CommandRegistry.Invalid){false}
+                }
+                busy=false
+                transferStatus=if(success)R.string.editor_export_done else R.string.editor_transfer_fail
+            }
+        }
+    }
 
     fun persist(next: () -> List<Rule>): Boolean {
         return try {
@@ -72,7 +111,7 @@ internal fun CommandEditor(ui: WakeUiState) {
             Text(stringResource(R.string.editor_title),style=MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.editor_alpha),color=MaterialTheme.colorScheme.primary)
             Text(stringResource(R.string.editor_count,rules.size,CommandRegistry.MAX_RULES))
-            if(!editable&&fatal==null)Text(stringResource(R.string.editor_err_active))
+            if(!editable&&fatal==null&&!busy)Text(stringResource(R.string.editor_err_active))
             fatal?.let { Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error) }
             error?.let { Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error) }
             if(rules.isEmpty())Text(stringResource(R.string.editor_empty))
@@ -94,7 +133,38 @@ internal fun CommandEditor(ui: WakeUiState) {
                 error=null
                 editing=Rule(UUID.randomUUID().toString(),"джарвис ",Action.TIME,true,"")
             }){Text(stringResource(R.string.editor_add))}
+            OutlinedButton(enabled=editable,onClick={picker.launch(arrayOf("application/json","text/plain","application/octet-stream"))}){
+                Text(stringResource(R.string.editor_import))
+            }
+            OutlinedButton(enabled=editable,onClick={exportConfirm=true}){
+                Text(stringResource(R.string.editor_export))
+            }
+            transferStatus?.let { Text(stringResource(it)) }
+            if(busy)Text(stringResource(R.string.editor_transfer_busy))
         }
+    }
+    if(exportConfirm)AlertDialog(onDismissRequest={exportConfirm=false},title={Text(stringResource(R.string.editor_export))},
+        text={Text(stringResource(R.string.editor_export_warning))},
+        confirmButton={TextButton(enabled=editable,onClick={
+            exportConfirm=false;exportRules=rules.toList();writer.launch("JARVIS-commands.json")
+        }){Text(stringResource(R.string.editor_export))}},
+        dismissButton={TextButton(onClick={exportConfirm=false}){Text(stringResource(R.string.editor_cancel))}})
+    imported?.let { candidate ->
+        AlertDialog(onDismissRequest={imported=null},title={Text(stringResource(R.string.editor_import))},
+            text={
+                Column(Modifier.heightIn(max=280.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                    Text(stringResource(R.string.editor_import_warning,candidate.size))
+                    for(r in candidate){
+                        Text(r.phrase,style=MaterialTheme.typography.titleSmall)
+                        Text(stringResource(actionLabel(r.action))+" · "+stringResource(if(r.enabled)R.string.editor_enabled else R.string.editor_disabled))
+                        if(r.reply.isNotEmpty())Text(r.reply)
+                    }
+                }
+            },
+            confirmButton={TextButton(enabled=editable,onClick={
+                if(persist{candidate}){imported=null;transferStatus=R.string.editor_import_done}
+            }){Text(stringResource(R.string.editor_import))}},
+            dismissButton={TextButton(onClick={imported=null}){Text(stringResource(R.string.editor_cancel))}})
     }
     editing?.let { rule ->
         key(rule.id) {

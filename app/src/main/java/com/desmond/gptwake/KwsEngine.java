@@ -201,6 +201,10 @@ public final class KwsEngine {
         return hit;
     }
 
+    synchronized CommandRegistry.Rule customRule(String token) {
+        return russian==null?null:russian.customRule(token);
+    }
+
     public synchronized void release() {
         releaseStream();
         RussianWakeEngine ru = russian;

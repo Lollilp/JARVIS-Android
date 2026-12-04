@@ -31,7 +31,7 @@ public final class CommandStore {
         if(!prefs(c).edit().putString(KEY,data).commit())
             throw new CommandRegistry.Invalid(CommandRegistry.Error.STORAGE);
     }
-    static String encode(List<CommandRegistry.Rule> rules){
+    public static String encode(List<CommandRegistry.Rule> rules){
         try{
             JSONArray arr=new JSONArray();
             for(CommandRegistry.Rule r:CommandRegistry.validate(rules)){
@@ -48,7 +48,7 @@ public final class CommandStore {
         if(!(value instanceof String))throw new JSONException("Type");
         return (String)value;
     }
-    static List<CommandRegistry.Rule> decode(String data){
+    public static List<CommandRegistry.Rule> decode(String data){
         if(data==null||data.length()>MAX_JSON)throw new CommandRegistry.Invalid(CommandRegistry.Error.DATA);
         try{
             JSONObject root=new JSONObject(data);

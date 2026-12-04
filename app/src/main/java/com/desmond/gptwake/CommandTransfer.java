@@ -1,0 +1,36 @@
+package com.desmond.gptwake;
+
+import android.content.Context;
+import android.net.Uri;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
+import java.nio.charset.CodingErrorAction;
+import java.util.List;
+
+public final class CommandTransfer {
+    private CommandTransfer(){}
+    public static List<CommandRegistry.Rule> read(Context context,Uri uri){
+        try(InputStream in=context.getContentResolver().openInputStream(uri)){
+            if(in==null)throw new IOException("Input");
+            ByteArrayOutputStream data=new ByteArrayOutputStream();
+            byte[] buf=new byte[4096];int n;
+            while((n=in.read(buf))!=-1){
+                if(data.size()+n>CommandStore.MAX_JSON)throw new IOException("Limit");
+                data.write(buf,0,n);
+            }
+            String json=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(data.toByteArray())).toString();
+            return CommandStore.decode(json);
+        }catch(CommandRegistry.Invalid e){throw e;}
+        catch(Exception e){throw new CommandRegistry.Invalid(CommandRegistry.Error.DATA);}
+    }
+    public static void write(Context context,Uri uri,List<CommandRegistry.Rule> rules){
+        byte[] data=CommandStore.encode(rules).getBytes(StandardCharsets.UTF_8);
+        if(data.length>CommandStore.MAX_JSON)throw new CommandRegistry.Invalid(CommandRegistry.Error.LIMIT);
+        try(OutputStream out=context.getContentResolver().openOutputStream(uri,"wt")){
+            if(out==null)throw new IOException("Output");
+            out.write(data);out.flush();
+        }catch(Exception e){throw new CommandRegistry.Invalid(CommandRegistry.Error.STORAGE);}
+    }
+}
