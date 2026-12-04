@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 TDLib Beta 4.2</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 5</string>
     <string name="tagline">Offline wake word · opens ChatGPT voice</string>
 
     <string name="status_title">Status</string>
@@ -305,4 +305,13 @@
     <string name="hf_start_failed">Voice mode could not start. Check the diagnostics in the command editor.</string>
     <string name="hf_requirements">Select Russian recognition, allow microphone access and disable evaluation mode first.</string>
     <string name="hf_inactive">Telegram background mode is not active.</string>
+    <string name="inbox_title">Smart Telegram Inbox</string>
+    <string name="inbox_help">Automatically discover unread personal chats without a username. This is a read-only report; the previous selected-chat reply mode remains available.</string>
+    <string name="inbox_enable">Enable Smart Inbox</string>
+    <string name="inbox_consent">Load main and archived personal chats and speak unread counts and names on request while unlocked. Names use fixed offline clips, uncommon names may be spelled. No text or names in automatic alerts. This mode cannot send replies. Lock or stop ends it.</string>
+    <string name="inbox_open">Open private unread report</string>
+    <string name="inbox_counts">Unread messages: %1$d · Chats: %2$d</string>
+    <string name="inbox_partial_counts">Partial report: %1$d messages · %2$d chats</string>
+    <string name="inbox_sync">Inbox synchronization is not ready.</string>
+    <string name="inbox_reply_manual">Smart Inbox is read-only. Use the selected-chat mode to reply.</string>
 </resources>

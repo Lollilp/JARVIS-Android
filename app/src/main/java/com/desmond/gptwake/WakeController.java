@@ -440,8 +440,13 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             if(!TdHandsFree.allowed(ctx)){TdHandsFree.cancel(ctx);tdSpeak(R.string.hf_inactive);reacquire();return;}
             switch(keyword){
                 case TdHandsFree.CHECK:
-                    tdSpeak(TdAuthorization.INSTANCE.messages().id!=0?R.string.hf_has_message:R.string.hf_no_message);break;
+                    if(TdHandsFree.inboxMode()){
+                        TdInbox.Snapshot report=TdAuthorization.INSTANCE.inbox();TdInboxReviewActivity.offer(ctx);
+                        if(!report.active||!report.connected)tdSpeak(R.string.inbox_sync);
+                        else TdHandsFree.voiceStatus(TdInboxSpeech.speak(ctx,report,()->stopped.get()||hasCommunication()||!TdHandsFree.inboxMode()||!TdHandsFree.allowed(ctx)||!TdAuthorization.INSTANCE.inbox().connected)?"INBOX_SPOKEN":"INBOX_AUDIO_SKIPPED");
+                    }else tdSpeak(TdAuthorization.INSTANCE.messages().id!=0?R.string.hf_has_message:R.string.hf_no_message);break;
                 case TdHandsFree.REPLY:
+                    if(TdHandsFree.inboxMode()){tdSpeak(R.string.inbox_reply_manual);break;}
                     tdSpeak(R.string.hf_dictate);if(!stopped.get()&&TdHandsFree.allowed(ctx))TdHandsFree.asrStatus(TdHandsFree.begin(ctx)?"DICTATION_ARMED":"DICTATION_UNAVAILABLE");break;
                 case TdHandsFree.REVIEW:
                     String text=TdHandsFree.ownDraft(ctx);

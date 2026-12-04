@@ -20,6 +20,10 @@ final class TdAuthorization {
     private volatile boolean running, busy, foreground;
     private volatile int errorCode;
     private final TdMessages messages=new TdMessages();
+    private final TdInbox inbox=new TdInbox();
+    private boolean connectionReady;
+    TdInbox.Snapshot inbox(){return inbox.snapshot();}
+    void enableInbox(){messageTask(()->{if(TdHandsFree.inboxMode()){messages.reset(client);inbox.start(client,connectionReady);}});}
     TdMessages.Snapshot messages(){return messages.snapshot();}
     private boolean messageAllowed(){return state==State.READY&&unlocked(ctx)&&((foreground&&CommandStore.editable())||TdHandsFree.keep(ctx));}
     private void messageTask(Throwing task){if(!messageAllowed())return;queue.add(()->{if(!messageAllowed())return;try{task.run();}catch(Exception|LinkageError ex){messages.reset(client);errorCode=-3;}});}
@@ -47,7 +51,7 @@ final class TdAuthorization {
     void visible(boolean on){foreground=on;if(!on){backgroundAt=SystemClock.elapsedRealtime();if(state==State.READY&&!TdHandsFree.keep(ctx)){queue.clear();queue.add(()->{messages.reset(client);closeNative(false);});}}}
     synchronized boolean start(Context c,int id,String hash,boolean resume){
         if(running||!foreground||!unlocked(c)||!CommandStore.editable()||(!resume&&!TdVault.valid(id,hash)))return false;
-        ctx=c.getApplicationContext();running=true;busy=true;state=State.STARTING;errorCode=0;logout=false;logoutAccepted=false;closed=false;client=0;pending="";queue.clear();
+        ctx=c.getApplicationContext();running=true;busy=true;state=State.STARTING;errorCode=0;logout=false;logoutAccepted=false;closed=false;client=0;pending="";connectionReady=false;queue.clear();
         worker.execute(()->loop(id,hash,resume));return true;
     }
     private void loop(int id,String hash,boolean resume){
@@ -62,15 +66,20 @@ final class TdAuthorization {
                 boolean background=state==State.READY&&TdHandsFree.keep(ctx);
                 if((!unlocked(ctx)||(!background&&(!CommandStore.editable()||(!foreground&&(state==State.READY||SystemClock.elapsedRealtime()-backgroundAt>120000L)))))&&state!=State.CLOSING)closeNative(false);
                 TdHandsFree.maintain(ctx);
+                if(inbox.active()&&!TdHandsFree.inboxMode())inbox.reset();
                 if(!messageAllowed()&&messages.snapshot().phase!=TdMessages.Phase.EMPTY)messages.reset(client);
                 Runnable r;while((r=queue.poll())!=null)r.run();
                 messages.expire();
+                if(inbox.active()&&messageAllowed()&&TdHandsFree.inboxMode())inbox.tick();
                 String raw=JsonClient.receive(0.25);
                 if(raw!=null){
                     JSONObject event=new JSONObject(raw);
                     if(event.optInt("@client_id",client)==client){
                         handle(event);
-                        if(messageAllowed()){
+                        if("updateConnectionState".equals(event.optString("@type"))){JSONObject cs=event.optJSONObject("state");connectionReady=cs!=null&&"connectionStateReady".equals(cs.optString("@type"));inbox.connection(connectionReady);}
+                        if(messageAllowed()&&TdHandsFree.inboxMode()){
+                            if(inbox.event(event)){TdHandsFree.received();WakeController ctl=WakeService.controller();if(ctl!=null)ctl.tdArrival();}
+                        }else if(messageAllowed()){
                             TdMessages.Snapshot before=messages.snapshot();messages.event(event);TdMessages.Snapshot after=messages.snapshot();
                             if(TdHandsFree.armed()&&"updateNewMessage".equals(event.optString("@type"))&&after.chat==before.chat&&after.id!=0&&after.id!=before.id){
                                 TdHandsFree.received();WakeController ctl=WakeService.controller();if(ctl!=null)ctl.tdArrival();
@@ -105,7 +114,7 @@ final class TdAuthorization {
                 }catch(Exception|LinkageError ignored){}
             }
         }finally{
-            TdHandsFree.end(ctx);messages.reset(0);
+            TdHandsFree.end(ctx);inbox.reset();messages.reset(0);
             if(credentials!=null)credentials.clear();credentials=null;queue.clear();busy=false;
             if(client==0||closed)running=false;
         }
@@ -127,7 +136,7 @@ final class TdAuthorization {
             .put("use_file_database",false).put("use_chat_info_database",false).put("use_message_database",false)
             .put("use_secret_chats",false).put("api_id",credentials.id).put("api_hash",credentials.hash)
             .put("system_language_code","ru").put("device_model","JARVIS Android")
-            .put("system_version",android.os.Build.VERSION.RELEASE).put("application_version","2.4 TDLib Beta 4.1"));
+            .put("system_version",android.os.Build.VERSION.RELEASE).put("application_version","2.4 TDLib Beta 5"));
     }
     private void handle(JSONObject event)throws Exception{
         String type=event.optString("@type");
@@ -192,7 +201,7 @@ final class TdAuthorization {
     }
     private void closeNative(boolean signOut){
         if(state==State.CLOSING)return;
-        TdHandsFree.end(ctx);messages.reset(client);state=State.CLOSING;logout=signOut;
+        TdHandsFree.end(ctx);inbox.reset();messages.reset(client);state=State.CLOSING;logout=signOut;
         try{request(obj(signOut?"logOut":"close"));}
         catch(Exception|LinkageError ex){errorCode=-1;}
     }

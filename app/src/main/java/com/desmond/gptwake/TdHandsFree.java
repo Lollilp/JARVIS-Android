@@ -15,7 +15,8 @@ public final class TdHandsFree {
         "джарвис сообщения","джарвис новые сообщения","джарвис проверь сообщение",
         "джарвис ответь","джарвис ответ"};
     private static final int NOTIFICATION=7344;
-    private static volatile boolean armed;
+    private static volatile boolean armed,smartInbox;
+    static boolean inboxMode(){return armed&&smartInbox;}
     private static volatile String lastStatus="IDLE";
     private static volatile String lastVoice="NONE",lastAsr="NONE",vocabulary="NOT_LOADED";
     private static final java.util.concurrent.atomic.AtomicInteger segments=new java.util.concurrent.atomic.AtomicInteger();
@@ -62,6 +63,10 @@ public final class TdHandsFree {
         if(!unlocked(c)||!CommandStore.editable()||TdVoiceDraft.running()||!ready(s)||!same(s,TdAuthorization.INSTANCE.messages())||TdAuthorization.INSTANCE.state()!=TdAuthorization.State.READY)return false;
         end(c);received=0;segments.set(0);lastAsr="NONE";lastVoice="NONE";selectedChat=s.chat;armed=true;attached=false;handoffUntil=SystemClock.elapsedRealtime()+60000;status("STARTING");return true;
     }
+    static synchronized boolean armInbox(Context c){
+        if(!unlocked(c)||!CommandStore.editable()||TdVoiceDraft.running()||TdAuthorization.INSTANCE.state()!=TdAuthorization.State.READY)return false;
+        end(c);received=0;segments.set(0);lastAsr="NONE";lastVoice="NONE";selectedChat=0;smartInbox=true;armed=true;attached=false;handoffUntil=SystemClock.elapsedRealtime()+60000;status("STARTING");return true;
+    }
     static synchronized boolean keep(Context c){
         if(!armed)return false;
         if(!unlocked(c)){end(c);status("LOCKED");return false;}
@@ -80,10 +85,10 @@ public final class TdHandsFree {
     static synchronized void maintain(Context c){
         if(!armed)return;
         TdMessages.Snapshot s=TdAuthorization.INSTANCE.messages();
-        if(s.chat!=selectedChat){end(c);status("CHAT_INVALIDATED");return;}
+        if(!smartInbox&&s.chat!=selectedChat){end(c);status("CHAT_INVALIDATED");return;}
         if(bound!=null&&(!allowed(c)||SystemClock.elapsedRealtime()>=expires||!same(bound,s)))cancel(c);
     }
-    static synchronized void end(Context c){if(armed)status("DISCONNECTED");armed=false;attached=false;selectedChat=0;handoffUntil=0;cancel(c);}
+    static synchronized void end(Context c){if(armed)status("DISCONNECTED");armed=false;smartInbox=false;attached=false;selectedChat=0;handoffUntil=0;cancel(c);try{TdInboxReviewActivity.cancel(c);}catch(RuntimeException ignored){}}
     static synchronized void cancel(Context c){
         epoch++;capture=null;draft="";bound=null;token=null;expires=0;
         if(pending!=null){pending.cancel();pending=null;}
@@ -96,7 +101,7 @@ public final class TdHandsFree {
     static synchronized boolean busy(){return bound!=null;}
     static synchronized boolean begin(Context c){
         cancel(c);TdMessages.Snapshot s=TdAuthorization.INSTANCE.messages();
-        if(!allowed(c)||!ready(s)||s.chat!=selectedChat)return false;
+        if(smartInbox||!allowed(c)||!ready(s)||s.chat!=selectedChat)return false;
         bound=s;capture=UUID.randomUUID().toString();expires=SystemClock.elapsedRealtime()+20000;
         return true;
     }

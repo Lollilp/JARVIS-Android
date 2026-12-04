@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 TDLib Beta 4.2</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 5</string>
     <string name="tagline">Локальная активация · голосовой режим ChatGPT</string>
     <string name="status_title">Состояние</string>
     <string name="action_start">Начать</string>
@@ -290,4 +290,13 @@
     <string name="hf_start_failed">Не удалось запустить голосовой режим. Проверьте диагностику в редакторе команд.</string>
     <string name="hf_requirements">Сначала выберите русский язык распознавания, разрешите микрофон и отключите режим оценки.</string>
     <string name="hf_inactive">Фоновый режим Telegram не активен.</string>
+    <string name="inbox_title">Умные входящие Telegram</string>
+    <string name="inbox_help">Автоматически находите непрочитанные личные чаты без имени пользователя. Только доклад; прежний режим ответа выбранному собеседнику сохранён.</string>
+    <string name="inbox_enable">Включить Smart Inbox</string>
+    <string name="inbox_consent">Загрузить основной список и архив личных чатов и озвучивать счётчики и имена по запросу при разблокированном экране. Имена составляются из локальных записей; редкие имена произносятся по буквам. Автооповещения без текста и имён. В этом режиме отправка отключена. Блокировка или остановка завершает режим.</string>
+    <string name="inbox_open">Открыть закрытый доклад</string>
+    <string name="inbox_counts">Непрочитанных сообщений: %1$d · Чатов: %2$d</string>
+    <string name="inbox_partial_counts">Неполные данные: %1$d сообщений · %2$d чатов</string>
+    <string name="inbox_sync">Синхронизация входящих ещё не готова.</string>
+    <string name="inbox_reply_manual">В режиме умных входящих отправка отключена. Для ответа используйте выбранный чат.</string>
 </resources>

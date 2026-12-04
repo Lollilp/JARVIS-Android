@@ -58,7 +58,8 @@ public final class TdAccountActivity extends Activity {
     private void abortHandsFree(){startingHandsFree=false;TdHandsFree.end(this);auth.disconnect(false);stopService(new android.content.Intent(this,WakeService.class));}
     private void startHandsFree(TdMessages.Snapshot selected){
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED||WakeWordStore.read(this).language!=WakeLanguage.RUSSIAN||Cfg.evalMode){Toast.makeText(this,R.string.hf_requirements,Toast.LENGTH_LONG).show();return;}
-        if(!TdHandsFree.arm(this,selected)){toast();return;}
+        if(selected==null){if(!TdHandsFree.armInbox(this)){toast();return;}auth.enableInbox();}
+        else if(!TdHandsFree.arm(this,selected)){toast();return;}
         startingHandsFree=true;startDeadline=SystemClock.elapsedRealtime()+55000;
         clearMessages();root.removeAllViews();label(R.string.hf_starting);button(R.string.editor_cancel,()->{abortHandsFree();finish();});
         try{startForegroundService(new android.content.Intent(this,WakeService.class));}
@@ -79,6 +80,12 @@ public final class TdAccountActivity extends Activity {
         if(draft!=null)draft.setText("");if(username!=null)username.setText("");if(incoming!=null)incoming.setText("");if(chatStatus!=null)chatStatus.setText("");displayed=null;readRequested=0;
     }
     private void messagePanel(){
+        label(R.string.inbox_help);
+        button(R.string.inbox_enable,()->{
+            if(!hasWindowFocus()||voice!=null||confirming){toast();return;}
+            new AlertDialog.Builder(this).setMessage(R.string.inbox_consent).setNegativeButton(R.string.editor_cancel,null)
+                .setPositiveButton(R.string.inbox_enable,(d,w)->startHandsFree(null)).show();
+        });
         label(R.string.td_message_privacy);
         username=field(R.string.td_username,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         button(R.string.td_select_chat,()->{String name=username.getText().toString().trim();if(!hasWindowFocus()||!TdMessages.username(name)){toast();return;}clearMessages();auth.selectChat(name);});
