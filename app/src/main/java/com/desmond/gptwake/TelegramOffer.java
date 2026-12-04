@@ -12,6 +12,42 @@ final class TelegramOffer {
     private static String token,target;
     private static long deadline;
     private static PendingIntent pending;
+    // The capture thread reads only this opaque identifier. Text never becomes a wake token.
+    private static volatile String captureId;
+    private static String dictationId,dictationText;
+    private static long dictationDeadline;
+    private static boolean dictationDone;
+    static String captureId(){return captureId;}
+    static synchronized String armDictation(Activity a,String supplied){
+        WakeController ctl=WakeService.controller();
+        if(inspect(a,supplied)==null||!a.hasWindowFocus()||ctl==null||
+            ctl.state()!=WakeController.State.KWS_LISTENING||
+            WakeWordStore.read(a).language!=WakeLanguage.RUSSIAN)return null;
+        clearDictation();
+        dictationId=UUID.randomUUID().toString();
+        dictationDeadline=Math.min(deadline,SystemClock.elapsedRealtime()+12000);
+        captureId=dictationId;
+        return dictationId;
+    }
+    static synchronized void completeDictation(String id,String text){
+        if(id==null||!id.equals(dictationId)||dictationDone)return;
+        if(SystemClock.elapsedRealtime()>=dictationDeadline){clearDictation();return;}
+        dictationText=text==null?"":text.trim();
+        if(dictationText.length()>TelegramTargets.MAX_DRAFT)dictationText="";
+        dictationDone=true;captureId=null;
+    }
+    // null means waiting, empty means expired/cancelled/no speech.
+    static synchronized String takeDictation(Activity a,String supplied,String id){
+        if(id==null||!id.equals(dictationId))return "";
+        if(inspect(a,supplied)==null||!a.hasWindowFocus()||
+            SystemClock.elapsedRealtime()>=dictationDeadline){clearDictation();return "";}
+        if(!dictationDone)return null;
+        String text=dictationText;clearDictation();return text;
+    }
+    static synchronized void cancelDictation(String id){if(id!=null&&id.equals(dictationId))clearDictation();}
+    private static void clearDictation(){
+        captureId=null;dictationId=null;dictationText=null;dictationDeadline=0;dictationDone=false;
+    }
     private TelegramOffer(){}
     static boolean allowed(Context c){
         PowerManager p=c.getSystemService(PowerManager.class);
@@ -32,7 +68,7 @@ final class TelegramOffer {
         return null;
     }
     static synchronized void cancel(Context c){
-        token=null;target=null;deadline=0;
+        clearDictation();token=null;target=null;deadline=0;
         if(pending!=null){pending.cancel();pending=null;}
         try{NotificationManager nm=c.getSystemService(NotificationManager.class);if(nm!=null)nm.cancel(ID);}catch(RuntimeException ignored){}
     }

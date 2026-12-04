@@ -2,6 +2,8 @@ package com.desmond.gptwake;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.View;
@@ -13,6 +15,31 @@ import android.widget.*;
 public final class TelegramConfirmActivity extends Activity {
     private String token;
     private EditText draft;
+    private Button dictate;
+    private TextView status;
+    private String dictation;
+    private final Handler ui=new Handler(Looper.getMainLooper());
+    private final Runnable poll=new Runnable(){
+        @Override public void run(){
+            if(TelegramOffer.inspect(TelegramConfirmActivity.this,token)==null){finish();return;}
+            if(dictation!=null){
+                String text=TelegramOffer.takeDictation(TelegramConfirmActivity.this,token,dictation);
+                if(text!=null){
+                    dictation=null;dictate.setText(R.string.telegram_dictate);
+                    if(!text.isEmpty()){
+                        if(draft.length()>0)draft.append(" ");
+                        draft.append(text);
+                        status.setText(R.string.telegram_dictation_ready);
+                    }else status.setText(R.string.telegram_dictation_failed);
+                }
+            }
+            ui.postDelayed(this,100);
+        }
+    };
+    private void stopDictation(){
+        TelegramOffer.cancelDictation(dictation);dictation=null;
+        if(dictate!=null)dictate.setText(R.string.telegram_dictate);
+    }
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -31,8 +58,18 @@ public final class TelegramConfirmActivity extends Activity {
         draft.setSaveEnabled(false);
         draft.setFilters(new InputFilter[]{new InputFilter.LengthFilter(TelegramTargets.MAX_DRAFT)});
         draft.setMinLines(3);root.addView(draft);
+        dictate=new Button(this);dictate.setText(R.string.telegram_dictate);root.addView(dictate);
+        status=new TextView(this);root.addView(status);
+        dictate.setOnClickListener(v->{
+            if(dictation!=null){stopDictation();status.setText(R.string.telegram_dictation_failed);return;}
+            dictation=TelegramOffer.armDictation(this,token);
+            if(dictation==null){status.setText(R.string.telegram_dictation_failed);return;}
+            dictate.setText(R.string.editor_cancel);
+            status.setText(R.string.telegram_dictating);
+        });
         Button open=new Button(this);open.setText(R.string.telegram_open);root.addView(open);
         open.setOnClickListener(v->{
+            stopDictation();
             if(!TelegramOffer.open(this,token,draft.getText().toString()))
                 Toast.makeText(this,R.string.telegram_unavailable,Toast.LENGTH_SHORT).show();
             finish();
@@ -41,6 +78,18 @@ public final class TelegramConfirmActivity extends Activity {
         cancel.setOnClickListener(v->{TelegramOffer.cancelIfCurrent(this,token);finish();});
         scroll.addView(root);setContentView(scroll);
     }
-    @Override protected void onResume(){super.onResume();if(TelegramOffer.inspect(this,token)==null)finish();}
-    @Override protected void onStop(){super.onStop();TelegramOffer.cancelIfCurrent(this,token);if(draft!=null)draft.setText("");finish();}
+    @Override protected void onResume(){
+        super.onResume();
+        if(TelegramOffer.inspect(this,token)==null)finish();
+        else {ui.removeCallbacks(poll);ui.post(poll);}
+    }
+    @Override public void onWindowFocusChanged(boolean focus){
+        super.onWindowFocusChanged(focus);
+        if(!focus)stopDictation();
+    }
+    @Override protected void onStop(){
+        ui.removeCallbacks(poll);stopDictation();
+        super.onStop();TelegramOffer.cancelIfCurrent(this,token);
+        if(draft!=null)draft.setText("");finish();
+    }
 }

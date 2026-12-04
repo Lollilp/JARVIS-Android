@@ -248,7 +248,11 @@
     <string name="telegram_unavailable">Telegram request unavailable or expired.</string>
     <string name="telegram_confirm">Open Telegram chat for %1$s? Check the recipient and send manually.</string>
     <string name="telegram_open">Open Telegram</string>
-    <string name="telegram_target">@username or +phone</string>
+    <string name="telegram_target">\@username or +phone</string>
     <string name="telegram_draft">Draft (optional)</string>
     <string name="telegram_transfer">Telegram targets are excluded from exports and must be assigned again after import. Phrases may contain names.</string>
+    <string name="telegram_dictate">Dictate locally</string>
+    <string name="telegram_dictating">Speak one short phrase (up to 7 seconds). Review the result before opening Telegram.</string>
+    <string name="telegram_dictation_ready">Text recognized. Review and edit the draft.</string>
+    <string name="telegram_dictation_failed">No local dictation result. Try again or type.</string>
 </resources>

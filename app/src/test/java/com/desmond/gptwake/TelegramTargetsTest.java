@@ -22,6 +22,11 @@ public class TelegramTargetsTest {
         assertEquals("380501234567",TelegramTargets.chatIntent("+380501234567","","org.telegram.messenger.web").getData().getQueryParameter("phone"));
         assertThrows(IllegalArgumentException.class,()->TelegramTargets.chatIntent("@example_user","test","com.example.other"));
     }
+    @Test public void staleDictationCannotActivateCapture(){
+        TelegramOffer.completeDictation("stale","private text");
+        TelegramOffer.cancelDictation("stale");
+        assertNull(TelegramOffer.captureId());
+    }
     @Test public void transferRedaction(){
         var rule=CommandRegistry.make("t","джарвис напиши другу",CommandRegistry.Action.TELEGRAM_CHAT,true,"","@example_user");
         assertEquals(rule.target,CommandStore.decode(CommandStore.encode(List.of(rule))).get(0).target);

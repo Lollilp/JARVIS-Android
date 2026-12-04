@@ -233,7 +233,11 @@
     <string name="telegram_unavailable">Telegram の要求は無効または期限切れです。</string>
     <string name="telegram_confirm">%1$s の Telegram チャットを開きますか。宛先を確認し手動送信してください。</string>
     <string name="telegram_open">Telegram を開く</string>
-    <string name="telegram_target">@ユーザー名 または +電話番号</string>
+    <string name="telegram_target">\@ユーザー名 または +電話番号</string>
     <string name="telegram_draft">下書き（任意）</string>
     <string name="telegram_transfer">Telegram の宛先はエクスポートされません。インポート後に再設定してください。</string>
+    <string name="telegram_dictate">ローカル音声入力</string>
+    <string name="telegram_dictating">7 秒以内の短い文を話してください。Telegram を開く前に確認してください。</string>
+    <string name="telegram_dictation_ready">認識結果を確認して編集してください。</string>
+    <string name="telegram_dictation_failed">認識できませんでした。再試行するか入力してください。</string>
 </resources>

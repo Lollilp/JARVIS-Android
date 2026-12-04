@@ -48,6 +48,7 @@ final class RussianWakeEngine {
     private long generation, pendingGeneration;
     private Future<String> pending;
     private boolean active, closed;
+    private String lastDictation;
 
     static RussianWakeEngine load(Context context, AssetManager assets) throws Exception {
         File dir = new File(context.getFilesDir(), "vosk-ru-022-beta");
@@ -162,7 +163,7 @@ final class RussianWakeEngine {
     }
 
     void releaseStream() {
-        active = false; generation++; length = 0;
+        active = false; generation++; length = 0; lastDictation=null;
         Arrays.fill(window, 0f);
         if (!closed) vad.reset();
     }
@@ -170,6 +171,11 @@ final class RussianWakeEngine {
     String accept(float[] samples, int rate) {
         if (!active || closed) return null;
         if (rate != RATE) throw new IllegalArgumentException("Expected 16 kHz audio");
+        final String dictation=TelegramOffer.captureId();
+        // Start with a fresh VAD window; never reinterpret an older command or buffered segment.
+        if(!java.util.Objects.equals(lastDictation,dictation)){
+            lastDictation=dictation;generation++;length=0;Arrays.fill(window,0f);vad.reset();
+        }
         if (pending != null && pending.isDone()) {
             String hit;
             try { hit = pending.get(); }
@@ -199,6 +205,15 @@ final class RussianWakeEngine {
                 pendingGeneration = generation;
                 pending = worker.submit(() -> {
                     try {
+                        if(dictation!=null){
+                            try{
+                                if(dictation.equals(TelegramOffer.captureId()))
+                                    TelegramOffer.completeDictation(dictation,decode(pcm,null));
+                            }catch(Exception|LinkageError ignored){
+                                TelegramOffer.completeDictation(dictation,"");
+                            }
+                            return null;
+                        }
                         long start = System.nanoTime();
                         String free = decode(pcm,null);
                         String hit=null;

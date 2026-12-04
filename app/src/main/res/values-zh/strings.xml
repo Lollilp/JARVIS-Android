@@ -248,7 +248,11 @@
     <string name="telegram_unavailable">Telegram 请求不可用或已过期。</string>
     <string name="telegram_confirm">打开 %1$s 的 Telegram 聊天？请检查收件人并手动发送。</string>
     <string name="telegram_open">打开 Telegram</string>
-    <string name="telegram_target">@用户名 或 +电话号码</string>
+    <string name="telegram_target">\@用户名 或 +电话号码</string>
     <string name="telegram_draft">草稿（可选）</string>
     <string name="telegram_transfer">Telegram 收件人不会导出，导入后需重新设置。短语可能包含姓名。</string>
+    <string name="telegram_dictate">本地语音输入</string>
+    <string name="telegram_dictating">请说一句不超过 7 秒的话。打开 Telegram 前请检查文本。</string>
+    <string name="telegram_dictation_ready">已识别，请检查和编辑草稿。</string>
+    <string name="telegram_dictation_failed">未识别到文本。请重试或手动输入。</string>
 </resources>

@@ -233,7 +233,11 @@
     <string name="telegram_unavailable">Запрос Telegram недоступен или истёк.</string>
     <string name="telegram_confirm">Открыть чат Telegram для %1$s? Проверьте получателя и отправьте сообщение вручную.</string>
     <string name="telegram_open">Открыть Telegram</string>
-    <string name="telegram_target">@username или +номер</string>
+    <string name="telegram_target">\@username или +номер</string>
     <string name="telegram_draft">Черновик (необязательно)</string>
     <string name="telegram_transfer">Получатели Telegram исключаются из экспорта и назначаются заново после импорта. Фразы могут содержать имена.</string>
+    <string name="telegram_dictate">Продиктовать локально</string>
+    <string name="telegram_dictating">Произнесите короткую фразу (до 7 секунд). Проверьте текст перед открытием Telegram.</string>
+    <string name="telegram_dictation_ready">Текст распознан. Проверьте и отредактируйте черновик.</string>
+    <string name="telegram_dictation_failed">Не удалось распознать текст локально. Повторите попытку или введите его вручную.</string>
 </resources>
