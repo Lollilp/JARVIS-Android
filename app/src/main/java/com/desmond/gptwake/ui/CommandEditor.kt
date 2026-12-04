@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.desmond.gptwake.CommandTransfer
 import com.desmond.gptwake.SystemControl
+import com.desmond.gptwake.DirectAppLaunch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -66,10 +67,16 @@ internal fun CommandEditor(ui: WakeUiState) {
     var deleting by remember { mutableStateOf<Rule?>(null) }
     val scope=rememberCoroutineScope()
     var canWrite by remember { mutableStateOf(SystemControl.brightnessAllowed(context)) }
+    var direct by remember { mutableStateOf(DirectAppLaunch.enabled(context)) }
+    var overlay by remember { mutableStateOf(DirectAppLaunch.hasPermission(context)) }
     val owner=androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(owner){
         val observer=androidx.lifecycle.LifecycleEventObserver{_,event->
-            if(event==androidx.lifecycle.Lifecycle.Event.ON_RESUME)canWrite=SystemControl.brightnessAllowed(context)
+            if(event==androidx.lifecycle.Lifecycle.Event.ON_RESUME){
+                canWrite=SystemControl.brightnessAllowed(context)
+                overlay=DirectAppLaunch.hasPermission(context)
+                direct=DirectAppLaunch.enabled(context)
+            }
         }
         owner.lifecycle.addObserver(observer)
         onDispose{owner.lifecycle.removeObserver(observer)}
@@ -132,6 +139,15 @@ internal fun CommandEditor(ui: WakeUiState) {
                 if(!SystemControl.requestBrightness(context))transferStatus=R.string.system_action_error
             }){Text(stringResource(R.string.system_permission_button))}
             Text(stringResource(R.string.system_permission_help),style=MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Switch(checked=direct,enabled=editable,onCheckedChange={value->
+                    if(DirectAppLaunch.setEnabled(context,value))direct=value
+                    else transferStatus=R.string.system_action_error
+                })
+                Text(stringResource(R.string.system_direct_toggle))
+            }
+            Text(stringResource(R.string.system_direct_help),style=MaterialTheme.typography.bodySmall)
+            if(direct&&!overlay)Text(stringResource(R.string.system_direct_permission),color=MaterialTheme.colorScheme.error)
             if(!editable&&fatal==null&&!busy)Text(stringResource(R.string.editor_err_active))
             fatal?.let { Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error) }
             error?.let { Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error) }
@@ -250,7 +266,7 @@ private fun EditCommandDialog(rule: Rule,editable: Boolean,error: Error?,onDismi
                             })
                         }
                     }
-                    Text(stringResource(R.string.system_app_offer),style=MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.system_direct_help),style=MaterialTheme.typography.bodySmall)
                 }
                 if(action.customReply)OutlinedTextField(value=reply,onValueChange={reply=it.take(CommandRegistry.MAX_REPLY)},
                     enabled=editable,label={Text(stringResource(R.string.editor_reply))},maxLines=3,modifier=Modifier.fillMaxWidth())

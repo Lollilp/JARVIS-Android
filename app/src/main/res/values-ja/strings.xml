@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3 Alpha</string>
+    <string name="app_name">JARVIS 2.3.1 Direct</string>
     <string name="tagline">オフラインのウェイクワードで ChatGPT 音声を起動</string>
     <string name="status_title">状態</string>
     <string name="action_start">開始</string>
@@ -130,7 +130,7 @@
     <string name="neural_failed">音声が利用不可、または待機中。</string>
     <string name="neural_done">試聴完了。音声を確認してください。</string>
     <string name="editor_title">マイコマンド</string>
-    <string name="editor_alpha">BETA: 編集後に待機を再開してください。Vosk の語彙に依存します。ログ CUSTOM_RULES を確認。</string>
+    <string name="editor_alpha">DIRECT: 編集後に待機を再開してください。Vosk の語彙に依存します。ログ CUSTOM_RULES を確認。</string>
     <string name="editor_count">ルール: %1$d / %2$d</string>
     <string name="editor_empty">カスタムルールはありません。</string>
     <string name="editor_add">追加</string>
@@ -186,4 +186,9 @@
     <string name="system_permission_no">明るさの変更が許可されていません</string>
     <string name="system_permission_button">明るさの権限を管理</string>
     <string name="system_permission_help">手動の明るさのみ変更します。アプリ起動には通知と確認が必要です。</string>
+    <string name="system_direct_toggle">確認なしでアプリを開く</string>
+    <string name="system_direct_help">有効時は端末のロック解除中かつ画面点灯時のみ登録アプリを開きます。他のアプリの上に表示する許可が必要です。</string>
+    <string name="system_direct_requested">アプリの起動を要求しました。</string>
+    <string name="system_direct_locked">端末のロックを解除してください。</string>
+    <string name="system_direct_permission">設定で他のアプリの上に表示する権限を許可してください。</string>
 </resources>

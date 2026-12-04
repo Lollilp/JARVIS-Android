@@ -347,10 +347,23 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             if(hasCommunication()){pauseForCommunication();return;}
             boolean ok=false;
             int report=R.string.device_failed;
+            final boolean direct=rule.action==CommandRegistry.Action.OPEN_APP&&DirectAppLaunch.enabled(ctx);
             if(rule.action==CommandRegistry.Action.OPEN_APP){
-                ok=AppOffer.offer(ctx,rule.target);
-                report=ok?R.string.system_app_offer:R.string.system_app_unavailable;
-                if(stopped.get())AppOffer.cancel(ctx);
+                if(direct){
+                    DirectAppLaunch.Result result=DirectAppLaunch.request(ctx,rule.target);
+                    ok=result==DirectAppLaunch.Result.REQUESTED;
+                    switch(result){
+                        case REQUESTED:report=R.string.system_direct_requested;break;
+                        case LOCKED:report=R.string.system_direct_locked;break;
+                        case PERMISSION:report=R.string.system_direct_permission;break;
+                        case UNAVAILABLE:report=R.string.system_app_unavailable;break;
+                        default:report=R.string.device_failed;break;
+                    }
+                }else{
+                    ok=AppOffer.offer(ctx,rule.target);
+                    report=ok?R.string.system_app_offer:R.string.system_app_unavailable;
+                    if(stopped.get())AppOffer.cancel(ctx);
+                }
             }else{
                 SystemControl.Result result=SystemControl.brightness(ctx,rule.action);
                 ok=result==SystemControl.Result.OK;
@@ -364,7 +377,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             }
             lastLocalReport=ctx.getString(report);
             if(feedback!=null&&!stopped.get()){
-                if(rule.action!=CommandRegistry.Action.OPEN_APP||!ok)feedback.reportLocal(lastLocalReport);
+                if(!direct&&(rule.action!=CommandRegistry.Action.OPEN_APP||!ok))feedback.reportLocal(lastLocalReport);
                 boolean spoken=feedback.speakNeural(CommandSnapshot.answer(rule,ok,lastLocalReport),()->stopped.get()||hasCommunication());
                 if(!spoken&&ok)feedback.play(LocalVoicePack.DISMISS,()->stopped.get()||hasCommunication());
             }

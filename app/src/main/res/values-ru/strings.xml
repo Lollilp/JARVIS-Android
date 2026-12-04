@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3 Alpha</string>
+    <string name="app_name">JARVIS 2.3.1 Direct</string>
     <string name="tagline">Локальная активация · голосовой режим ChatGPT</string>
     <string name="status_title">Состояние</string>
     <string name="action_start">Начать</string>
@@ -130,7 +130,7 @@
     <string name="neural_failed">Голос недоступен или прослушивание активно.</string>
     <string name="neural_done">Пробное чтение завершено; проверьте звук.</string>
     <string name="editor_title">Мои команды</string>
-    <string name="editor_alpha">BETA: после изменений запустите прослушивание заново. Фразы зависят от словаря Vosk; проверьте голосом. В журнале — CUSTOM_RULES.</string>
+    <string name="editor_alpha">DIRECT: после изменений запустите прослушивание заново. Фразы зависят от словаря Vosk; проверьте голосом. В журнале — CUSTOM_RULES.</string>
     <string name="editor_count">Команды: %1$d / %2$d</string>
     <string name="editor_empty">Пока нет собственных команд.</string>
     <string name="editor_add">Добавить</string>
@@ -186,4 +186,9 @@
     <string name="system_permission_no">Доступ к яркости не предоставлен</string>
     <string name="system_permission_button">Настроить доступ к яркости</string>
     <string name="system_permission_help">Изменяется только ручная яркость. Запуск приложения требует уведомления и явного подтверждения.</string>
+    <string name="system_direct_toggle">Открывать приложения без подтверждения</string>
+    <string name="system_direct_help">При включении назначенные вами приложения открываются напрямую на разблокированном смартфоне с включённым экраном. Нужен уже предусмотренный доступ поверх других приложений. Выключите для возврата подтверждения.</string>
+    <string name="system_direct_requested">Открываю приложение, сэр.</string>
+    <string name="system_direct_locked">Разблокируйте смартфон для открытия приложения.</string>
+    <string name="system_direct_permission">Сначала разрешите отображение поверх других приложений в разделе настройки.</string>
 </resources>

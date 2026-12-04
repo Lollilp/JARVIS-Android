@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3 Alpha</string>
+    <string name="app_name">JARVIS 2.3.1 Direct</string>
     <string name="tagline">离线唤醒词 · 呼出 ChatGPT 语音</string>
 
     <string name="status_title">状态</string>
@@ -145,7 +145,7 @@
     <string name="neural_failed">声音不可用或正在监听。</string>
     <string name="neural_done">试听结束，请检查声音。</string>
     <string name="editor_title">我的命令</string>
-    <string name="editor_alpha">BETA：编辑后重新启动监听。语句取决于 Vosk 词汇；请语音验证。日志 CUSTOM_RULES。</string>
+    <string name="editor_alpha">DIRECT：编辑后重新启动监听。语句取决于 Vosk 词汇；请语音验证。日志 CUSTOM_RULES。</string>
     <string name="editor_count">规则：%1$d / %2$d</string>
     <string name="editor_empty">暂无自定义规则。</string>
     <string name="editor_add">添加</string>
@@ -201,4 +201,9 @@
     <string name="system_permission_no">未授予亮度权限</string>
     <string name="system_permission_button">管理亮度权限</string>
     <string name="system_permission_help">仅修改手动亮度。打开应用需要通知及可见确认。</string>
+    <string name="system_direct_toggle">无需确认打开应用</string>
+    <string name="system_direct_help">启用后仅在手机解锁且屏幕亮起时打开已指定应用。需要现有的悬浮窗权限。关闭后恢复确认。</string>
+    <string name="system_direct_requested">已请求打开应用。</string>
+    <string name="system_direct_locked">请解锁手机后打开应用。</string>
+    <string name="system_direct_permission">请先在设置部分允许显示在其他应用上层。</string>
 </resources>

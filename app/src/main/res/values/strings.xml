@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3 Alpha</string>
+    <string name="app_name">JARVIS 2.3.1 Direct</string>
     <string name="tagline">Offline wake word · opens ChatGPT voice</string>
 
     <string name="status_title">Status</string>
@@ -145,7 +145,7 @@
     <string name="neural_failed">Voice unavailable or listening active.</string>
     <string name="neural_done">Preview finished; check audio.</string>
     <string name="editor_title">My commands</string>
-    <string name="editor_alpha">BETA: restart listening after editing. Phrases depend on the Vosk vocabulary; verify by voice. See CUSTOM_RULES in the log.</string>
+    <string name="editor_alpha">DIRECT: restart listening after editing. Phrases depend on the Vosk vocabulary; verify by voice. See CUSTOM_RULES in the log.</string>
     <string name="editor_count">Rules: %1$d / %2$d</string>
     <string name="editor_empty">No custom rules yet.</string>
     <string name="editor_add">Add</string>
@@ -201,4 +201,9 @@
     <string name="system_permission_no">Brightness access not granted</string>
     <string name="system_permission_button">Manage brightness access</string>
     <string name="system_permission_help">Only manual brightness is changed. App launch requires notification and visible confirmation.</string>
+    <string name="system_direct_toggle">Open apps without confirmation</string>
+    <string name="system_direct_help">When enabled, only locally assigned apps open directly while the phone is unlocked and screen is on. Requires existing display over other apps access. Turn off to restore confirmation.</string>
+    <string name="system_direct_requested">Opening requested, sir.</string>
+    <string name="system_direct_locked">Unlock the phone to open an app.</string>
+    <string name="system_direct_permission">Allow display over other apps in the setup section first.</string>
 </resources>
