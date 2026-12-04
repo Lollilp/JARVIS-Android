@@ -242,10 +242,20 @@ final class RussianWakeEngine {
                         String hit=null;
                         boolean hf=TdHandsFree.armed();
                         if(hf)TdHandsFree.segment();
-                        boolean customConflict=TdHandsFree.alias(free)&&((customHealthy&&commands.candidate(free))||(timerHealthy&&timers.candidate(free))||(alarmHealthy&&alarms.candidate(free)));
+                        boolean otherCandidate=(customHealthy&&commands.candidate(free))||(timerHealthy&&timers.candidate(free))||(alarmHealthy&&alarms.candidate(free));
+                        boolean customConflict=TdHandsFree.alias(free)&&otherCandidate;
+                        boolean inbox=hf&&TdHandsFree.inboxMode()&&TdHandsFree.allowed(context);
+                        boolean inboxAttempt=false;
                         if(tdPhrases.contains(free)&&(!TdHandsFree.alias(free)||hf)&&!customConflict){
                             TdHandsFree.asrStatus("CANDIDATE");
-                            try{hit=TdHandsFree.match(free,decode(pcm,tdGrammar));TdHandsFree.asrStatus(hit==null?"REJECTED":"MATCHED");}catch(Exception|LinkageError ignored){hit=null;TdHandsFree.asrStatus("GRAMMAR_ERROR");}
+                            try{
+                                String restricted=decode(pcm,tdGrammar);hit=TdHandsFree.match(free,restricted);
+                                if(hit==null&&inbox&&TdHandsFree.CHECK.equals(TdHandsFree.canonical(free))){
+                                    inboxAttempt=true;
+                                    if(!otherCommand(restricted))hit=TdHandsFree.inboxReadMatch(free,restricted);
+                                }
+                                TdHandsFree.asrStatus(hit==null?"REJECTED":inboxAttempt?"INBOX_CHECK_MATCHED":"MATCHED");
+                            }catch(Exception|LinkageError ignored){hit=null;TdHandsFree.asrStatus("GRAMMAR_ERROR");}
                         }else if(RussianWakeGate.allowed(free)){
                             hit=RussianWakeGate.command(free,decode(pcm,GRAMMAR));
                         }else if(customHealthy&&commands.candidate(free)){
@@ -262,7 +272,15 @@ final class RussianWakeEngine {
                             try{hit=alarms.match(free,decode(pcm,alarmGrammar));}
                             catch(Exception|LinkageError err){alarmHealthy=false;L.i("ALARM_RULES_DISABLED decode="+err.getClass().getSimpleName());}
                         }
-                        if(hf&&hit==null&&!tdPhrases.contains(free)&&free.startsWith("джарвис "))TdHandsFree.asrStatus("NO_SUPPORTED_PHRASE");
+                        if(hit==null&&inbox&&!otherCandidate&&!RussianWakeGate.allowed(free)&&!tdPhrases.contains(free)&&TdHandsFree.inboxReadCandidate(free)){
+                            inboxAttempt=true;TdHandsFree.asrStatus("INBOX_CHECK_CANDIDATE");
+                            try{
+                                String restricted=decode(pcm,tdGrammar);
+                                if(tdPhrases.contains(restricted)&&!otherCommand(restricted)&&TdHandsFree.inboxMode()&&TdHandsFree.allowed(context))hit=TdHandsFree.inboxReadMatch(free,restricted);
+                                TdHandsFree.asrStatus(hit==null?"INBOX_CHECK_REJECTED":"INBOX_CHECK_MATCHED");
+                            }catch(Exception|LinkageError ignored){TdHandsFree.asrStatus("INBOX_CHECK_GRAMMAR_ERROR");}
+                        }
+                        if(hf&&hit==null&&!inboxAttempt&&!tdPhrases.contains(free)&&free.startsWith("джарвис "))TdHandsFree.asrStatus("NO_SUPPORTED_PHRASE");
                         L.i("RU_ASR_STATS decodeMs="+(System.nanoTime()-start)/1000000+" matched="+(hit!=null));
                         return hit;
                     } finally { Arrays.fill(pcm,(short)0); }
@@ -270,6 +288,10 @@ final class RussianWakeEngine {
             }
         }
         return null;
+    }
+
+    private boolean otherCommand(String phrase){
+        return RussianWakeGate.allowed(phrase)||(customHealthy&&commands.candidate(phrase))||(timerHealthy&&timers.candidate(phrase))||(alarmHealthy&&alarms.candidate(phrase));
     }
 
     private String decode(short[] pcm, String grammar) throws Exception {

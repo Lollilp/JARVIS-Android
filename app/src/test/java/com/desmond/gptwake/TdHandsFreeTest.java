@@ -20,6 +20,20 @@ public class TdHandsFreeTest {
         assertFalse(words.contains(TdHandsFree.REPLY));assertTrue(words.contains("джарвис ответь"));
         assertTrue(words.contains(TdHandsFree.CHECK));
     }
+    @Test public void inboxReadFallbackIsReadOnly(){
+        assertEquals(TdHandsFree.CHECK,TdHandsFree.inboxReadMatch("джарвис сообщение","джарвис сообщения"));
+        assertEquals(TdHandsFree.CHECK,TdHandsFree.inboxReadMatch("джарвис со общения","джарвис сообщения"));
+        assertEquals(TdHandsFree.CHECK,TdHandsFree.inboxReadMatch("джарвис сообшения","джарвис сообщения"));
+        assertEquals(TdHandsFree.CHECK,TdHandsFree.match("джарвис почта","джарвис почта"));
+        assertNull(TdHandsFree.inboxReadMatch("сообщения","джарвис сообщения"));
+        assertNull(TdHandsFree.inboxReadMatch("джарвис не сообщения","джарвис сообщения"));
+        assertNull(TdHandsFree.inboxReadMatch("джарвис сколько времени","джарвис сообщения"));
+        assertNull(TdHandsFree.inboxReadMatch("джарвис ответь","джарвис сообщения"));
+        assertNull(TdHandsFree.inboxReadMatch("джарвис сообщения",TdHandsFree.CONFIRM));
+        assertNull(TdHandsFree.inboxReadMatch("джарвис сообщения",TdHandsFree.REPLY));
+        assertNull(TdHandsFree.inboxReadMatch("джарвис сообщения",null));
+        assertNull(TdHandsFree.match("джарвис подтверждаю",TdHandsFree.CONFIRM));
+    }
     @Test public void revisionBindsRecipient(){
         TdMessages.Snapshot a=new TdMessages.Snapshot(1,2,3,"","",TdMessages.Phase.READY);
         assertTrue(TdHandsFree.same(a,a));assertFalse(TdHandsFree.same(a,new TdMessages.Snapshot(2,2,3,"","",TdMessages.Phase.READY)));

@@ -13,7 +13,8 @@ public final class TdHandsFree {
         CANCEL="джарвис отмени сообщение", DISCONNECT="джарвис отключи телеграм";
     static final String[] PHRASES={CHECK,REPLY,REVIEW,CONFIRM,CANCEL,DISCONNECT,
         "джарвис сообщения","джарвис новые сообщения","джарвис проверь сообщение",
-        "джарвис ответь","джарвис ответ"};
+        "джарвис ответь","джарвис ответ",
+        "джарвис сообщение","джарвис входящие","джарвис почта","джарвис проверь входящие"};
     private static final int NOTIFICATION=7344;
     private static volatile boolean armed,smartInbox;
     static boolean inboxMode(){return armed&&smartInbox;}
@@ -39,7 +40,8 @@ public final class TdHandsFree {
     static String canonical(String s){
         if(s==null)return null;
         switch(s){
-            case "джарвис сообщения":case "джарвис новые сообщения":case "джарвис проверь сообщение":return CHECK;
+            case "джарвис сообщения":case "джарвис новые сообщения":case "джарвис проверь сообщение":
+            case "джарвис сообщение":case "джарвис входящие":case "джарвис почта":case "джарвис проверь входящие":return CHECK;
             case "джарвис ответь":case "джарвис ответ":return REPLY;
             default:for(String p:PHRASES)if(p.equals(s))return s;return null;
         }
@@ -47,6 +49,37 @@ public final class TdHandsFree {
     static boolean command(String s){return canonical(s)!=null;}
     static boolean alias(String s){return command(s)&&!s.equals(canonical(s));}
     static String match(String free,String restricted){return command(free)&&free.equals(restricted)?canonical(free):null;}
+    // Only read-only Inbox checks may use near agreement. Require exact wake token,
+    // an entire short message-like phrase and an exact restricted CHECK result.
+    // Never use this route for sending, dictation, cancellation, or other commands.
+    static boolean inboxReadCandidate(String free){
+        if(free==null||!free.startsWith("джарвис "))return false;
+        if(CHECK.equals(canonical(free)))return true;
+        if(command(free)||RussianWakeGate.allowed(free))return false;
+        String tail=free.substring("джарвис ".length());
+        if(tail.length()>32||!tail.matches("[а-яё]+( [а-яё]+){0,2}"))return false;
+        if(tail.matches("(^|.* )(не|нет|без|отмена|отмени|не надо)( .*|$)"))return false;
+        // Allow a split word or a small ASR substitution, but not missing wake or extra speech.
+        String compact=tail.replace(" ","");
+        for(String target:new String[]{"сообщения","сообщение","проверьсообщения","проверьсообщение","новыесообщения","входящие","проверьвходящие"}){
+            int max=target.length()>=10?2:1;
+            if(Math.abs(compact.length()-target.length())<=max&&editDistance(compact,target)<=max)return true;
+        }
+        return false;
+    }
+    private static int editDistance(String a,String b){
+        int[] row=new int[b.length()+1];for(int j=0;j<row.length;j++)row[j]=j;
+        for(int i=1;i<=a.length();i++){
+            int previous=row[0];row[0]=i;
+            for(int j=1;j<row.length;j++){
+                int old=row[j];row[j]=Math.min(Math.min(row[j]+1,row[j-1]+1),previous+(a.charAt(i-1)==b.charAt(j-1)?0:1));previous=old;
+            }
+        }
+        return row[b.length()];
+    }
+    static String inboxReadMatch(String free,String restricted){
+        return inboxReadCandidate(free)&&CHECK.equals(canonical(restricted))?CHECK:null;
+    }
     static java.util.Set<String> supported(java.util.function.Predicate<String> known){
         java.util.Set<String> result=new java.util.LinkedHashSet<>();
         for(String phrase:PHRASES){boolean ok=true;for(String word:phrase.split(" "))if(!known.test(word)){ok=false;break;}if(ok)result.add(phrase);}

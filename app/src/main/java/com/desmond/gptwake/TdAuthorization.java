@@ -147,7 +147,7 @@ final class TdAuthorization {
             .put("use_file_database",false).put("use_chat_info_database",false).put("use_message_database",false)
             .put("use_secret_chats",false).put("api_id",credentials.id).put("api_hash",credentials.hash)
             .put("system_language_code","ru").put("device_model","JARVIS Android")
-            .put("system_version",android.os.Build.VERSION.RELEASE).put("application_version","2.4 TDLib Beta 5.0.1"));
+            .put("system_version",android.os.Build.VERSION.RELEASE).put("application_version","2.4 TDLib Beta 5.0.2"));
     }
     private void handle(JSONObject event)throws Exception{
         String type=event.optString("@type");
