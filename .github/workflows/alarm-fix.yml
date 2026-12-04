@@ -75,10 +75,15 @@ jobs:
           set -euo pipefail
           for attempt in 1 2 3; do
             log="$RUNNER_TEMP/gradle-attempt-$attempt.log"
+            rm -rf app/build/reports/tests/testDebugUnitTest
             if ./gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease 2>&1 | tee "$log"; then
               exit 0
             fi
-            if ! grep -Eq 'Received status code 429|Too Many Requests' "$log" || [ "$attempt" -eq 3 ]; then
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            # Robolectric reports HTTP errors in the HTML test report, not always in Gradle stdout.
+            if ! grep -Eq 'Received status code 429|Too Many Requests|HTTP response code: 429' "$log" && ! grep -rEq 'Server returned HTTP response code: 429' app/build/reports/tests/testDebugUnitTest; then
               exit 1
             fi
             echo "::warning::Dependency server rate limit; retrying complete checks."
@@ -136,6 +141,7 @@ jobs:
             packaged-manifest.txt
             sha256.txt
             app/build/reports/lint-results-release.*
+            app/build/test-results/testDebugUnitTest/
             app/build/reports/tests/testDebugUnitTest/
             app/build/reports/ui-snapshots/
             app/build/reports/ui-snapshots/*.png

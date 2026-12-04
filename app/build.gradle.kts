@@ -63,6 +63,10 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // Test-only: use the canonical Maven Central endpoint for Robolectric runtime jars.
+        unitTests.all {
+            it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+        }
     }
 
     compileOptions {
