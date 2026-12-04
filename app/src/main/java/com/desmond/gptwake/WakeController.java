@@ -363,7 +363,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 case DUPLICATE:report=R.string.timer_duplicate;break;
                 default:break;
             }
-            lastLocalReport=timer&&requested?ctx.getString(report,seconds):ctx.getString(report);
+            lastLocalReport=timer&&requested?ctx.getString(R.string.timer_requested,seconds):ctx.getString(report);
             // Successful media commands must not take audio focus or publish a notification.
             if(feedback!=null&&!stopped.get()&&(timer||!requested)){
                 feedback.speakNeural(lastLocalReport,()->stopped.get()||hasCommunication());
