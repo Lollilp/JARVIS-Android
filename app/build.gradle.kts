@@ -39,11 +39,11 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.desmond.gptwake.jarvis24telegrambeta1"
+        applicationId = "com.desmond.gptwake.jarvis24tdlibbeta2"
         minSdk = 32
         targetSdk = 36
-        versionCode = 32
-        versionName = "2.4-telegram-beta1"
+        versionCode = 34
+        versionName = "2.4-tdlib-beta2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += "arm64-v8a"
@@ -54,6 +54,9 @@ android {
         noCompress += listOf("onnx", "ort", "txt", "phone")
     }
 
+    sourceSets.getByName("main").java.srcDir(layout.buildDirectory.dir("generated/tdlib/java"))
+    sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/tdlib/jniLibs"))
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/tdlib/assets"))
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("tools/fixtures/japanese"))
 
     buildFeatures {

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 Telegram Beta 1</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 2</string>
     <string name="tagline">离线唤醒词 · 呼出 ChatGPT 语音</string>
 
     <string name="status_title">状态</string>
@@ -145,7 +145,7 @@
     <string name="neural_failed">声音不可用或正在监听。</string>
     <string name="neural_done">试听结束，请检查声音。</string>
     <string name="editor_title">我的命令</string>
-    <string name="editor_alpha">BETA 1 · TELEGRAM</string>
+    <string name="editor_alpha">BETA 2 · TDLIB</string>
     <string name="editor_count">规则：%1$d / %2$d</string>
     <string name="editor_empty">暂无自定义规则。</string>
     <string name="editor_add">添加</string>

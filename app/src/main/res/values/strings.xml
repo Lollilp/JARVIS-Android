@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 Telegram Beta 1</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 2</string>
     <string name="tagline">Offline wake word · opens ChatGPT voice</string>
 
     <string name="status_title">Status</string>
@@ -145,7 +145,7 @@
     <string name="neural_failed">Voice unavailable or listening active.</string>
     <string name="neural_done">Preview finished; check audio.</string>
     <string name="editor_title">My commands</string>
-    <string name="editor_alpha">BETA 1 · TELEGRAM</string>
+    <string name="editor_alpha">BETA 2 · TDLIB</string>
     <string name="editor_count">Rules: %1$d / %2$d</string>
     <string name="editor_empty">No custom rules yet.</string>
     <string name="editor_add">Add</string>
@@ -255,4 +255,27 @@
     <string name="telegram_dictating">Speak one short phrase (up to 7 seconds). Review the result before opening Telegram.</string>
     <string name="telegram_dictation_ready">Text recognized. Review and edit the draft.</string>
     <string name="telegram_dictation_failed">No local dictation result. Try again or type.</string>
+    <string name="td_account_title">Telegram account (TDLib)</string>
+    <string name="td_account_help">Authorization only. Connects to Telegram over the network; no notification access or voice commands are used here. Stop listening before connecting. API credentials and database key are encrypted locally. Use your own API credentials; never share codes or passwords.</string>
+    <string name="td_lock">Set a secure screen lock and unlock the device first.</string>
+    <string name="td_wait">Working: %1$s</string>
+    <string name="td_status">State: %1$s</string>
+    <string name="td_error">Error code %1$d</string>
+    <string name="td_invalid">Invalid input or operation unavailable.</string>
+    <string name="td_resume">Resume saved session</string>
+    <string name="td_api_id">API ID</string>
+    <string name="td_api_hash">API hash</string>
+    <string name="td_connect">Connect to Telegram</string>
+    <string name="td_erase">Erase local session</string>
+    <string name="td_erase_warning">This deletes local credentials and data but does not revoke the remote Telegram session. Revoke it in Telegram Settings &gt; Devices if needed.</string>
+    <string name="td_phone">International phone number (+...)</string>
+    <string name="td_password">Telegram two-step verification password</string>
+    <string name="td_email">Email address requested by Telegram</string>
+    <string name="td_code">Verification code from Telegram</string>
+    <string name="td_continue">Continue</string>
+    <string name="td_ready">Account authorized. This build does not read or send messages.</string>
+    <string name="td_logout">Log out of Telegram</string>
+    <string name="td_logout_warning">End this Telegram session and erase local credentials after successful logout?</string>
+    <string name="td_unsupported">This authorization state is not supported yet. Disconnect and use the official Telegram client if necessary.</string>
+    <string name="td_disconnect">Disconnect (keep encrypted session)</string>
 </resources>

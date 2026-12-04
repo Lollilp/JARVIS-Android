@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 Telegram Beta 1</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 2</string>
     <string name="tagline">Локальная активация · голосовой режим ChatGPT</string>
     <string name="status_title">Состояние</string>
     <string name="action_start">Начать</string>
@@ -130,7 +130,7 @@
     <string name="neural_failed">Голос недоступен или прослушивание активно.</string>
     <string name="neural_done">Пробное чтение завершено; проверьте звук.</string>
     <string name="editor_title">Мои команды</string>
-    <string name="editor_alpha">BETA 1 · TELEGRAM</string>
+    <string name="editor_alpha">BETA 2 · TDLIB</string>
     <string name="editor_count">Команды: %1$d / %2$d</string>
     <string name="editor_empty">Пока нет собственных команд.</string>
     <string name="editor_add">Добавить</string>
@@ -240,4 +240,27 @@
     <string name="telegram_dictating">Произнесите короткую фразу (до 7 секунд). Проверьте текст перед открытием Telegram.</string>
     <string name="telegram_dictation_ready">Текст распознан. Проверьте и отредактируйте черновик.</string>
     <string name="telegram_dictation_failed">Не удалось распознать текст локально. Повторите попытку или введите его вручную.</string>
+    <string name="td_account_title">Аккаунт Telegram (TDLib)</string>
+    <string name="td_account_help">Только авторизация. Подключение к Telegram через интернет, без доступа к уведомлениям и голосовых команд. Остановите прослушивание перед подключением. API-данные и ключ базы шифруются на устройстве. Используйте свои API-данные; никому не передавайте коды и пароли.</string>
+    <string name="td_lock">Установите защищённую блокировку экрана и разблокируйте устройство.</string>
+    <string name="td_wait">Операция: %1$s</string>
+    <string name="td_status">Состояние: %1$s</string>
+    <string name="td_error">Код ошибки %1$d</string>
+    <string name="td_invalid">Неверные данные или операция недоступна.</string>
+    <string name="td_resume">Продолжить сохранённую сессию</string>
+    <string name="td_api_id">API ID</string>
+    <string name="td_api_hash">API hash</string>
+    <string name="td_connect">Подключиться к Telegram</string>
+    <string name="td_erase">Удалить локальную сессию</string>
+    <string name="td_erase_warning">Будут удалены локальные данные, но удалённая сессия Telegram не отзывается. При необходимости завершите её в Telegram: Настройки — Устройства.</string>
+    <string name="td_phone">Номер телефона в международном формате (+...)</string>
+    <string name="td_password">Пароль двухэтапной проверки Telegram</string>
+    <string name="td_email">Электронная почта, запрошенная Telegram</string>
+    <string name="td_code">Код подтверждения Telegram</string>
+    <string name="td_continue">Продолжить</string>
+    <string name="td_ready">Аккаунт авторизован. Эта сборка пока не читает и не отправляет сообщения.</string>
+    <string name="td_logout">Выйти из Telegram</string>
+    <string name="td_logout_warning">Завершить эту сессию Telegram и удалить локальные данные после успешного выхода?</string>
+    <string name="td_unsupported">Этот этап авторизации пока не поддерживается. Отключитесь и при необходимости используйте официальный Telegram.</string>
+    <string name="td_disconnect">Отключиться (сохранить зашифрованную сессию)</string>
 </resources>

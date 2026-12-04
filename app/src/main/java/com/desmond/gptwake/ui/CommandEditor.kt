@@ -207,6 +207,12 @@ internal fun CommandEditor(ui: WakeUiState) {
                 Text(stringResource(R.string.telegram_toggle))
             }
             Text(stringResource(R.string.telegram_help),style=MaterialTheme.typography.bodySmall)
+            HorizontalDivider()
+            Text(stringResource(R.string.td_account_title),style=MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.td_account_help),style=MaterialTheme.typography.bodySmall)
+            OutlinedButton(enabled=editable,onClick={
+                context.startActivity(android.content.Intent(context,com.desmond.gptwake.TdAccountActivity::class.java))
+            }){Text(stringResource(R.string.td_account_title))}
             if(!editable&&fatal==null&&!busy)Text(stringResource(R.string.editor_err_active))
             fatal?.let { Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error) }
             error?.let { Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error) }
