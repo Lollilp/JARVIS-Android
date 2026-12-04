@@ -50,7 +50,8 @@ public final class TelegramConfirmActivity extends Activity {
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         int pad=(int)(24*getResources().getDisplayMetrics().density);root.setPadding(pad,pad,pad,pad);
         TelegramInbox.Message incoming=TelegramOffer.replyMessage(this,token);
-        TextView heading=new TextView(this);heading.setText(getString(incoming==null?R.string.telegram_confirm:R.string.inbox_reply_heading,target));root.addView(heading);
+        if(target.isEmpty()&&incoming==null){TelegramOffer.cancelIfCurrent(this,token);finish();return;}
+        TextView heading=new TextView(this);heading.setText(getString(incoming==null?R.string.telegram_confirm:R.string.inbox_reply_heading,incoming==null?target:incoming.sender));root.addView(heading);
         if(incoming!=null){TextView original=new TextView(this);original.setText(incoming.text);root.addView(original);}
         draft=new EditText(this);
         draft.setHint(R.string.telegram_draft);

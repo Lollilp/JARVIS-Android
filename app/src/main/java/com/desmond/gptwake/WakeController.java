@@ -182,7 +182,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 L.i("ALARM_TOKEN_REJECTED");resumeListening(false);return;
             }
             final String keyword=alarm!=null?"@action:alarm":timer!=null?"@action:timer":rule==null?hit:rule.action.canonical;
-            if(RussianWakeGate.DISMISS.equals(keyword)||RussianWakeGate.STANDBY.equals(keyword)){CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);}
+            if(RussianWakeGate.DISMISS.equals(keyword)||RussianWakeGate.STANDBY.equals(keyword)){CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);if(RussianWakeGate.STANDBY.equals(keyword))TelegramInbox.clear();}
             if (standby && !RussianWakeGate.standbyAllows(keyword)) {
                 L.i("STANDBY_IGNORED");
                 resumeListening(false);

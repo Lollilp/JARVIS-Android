@@ -74,12 +74,15 @@ public final class TelegramInbox {
     }
     static final class Message {
         final String key,pkg,sender,text; final long posted,stamp; final boolean replyable;
+        final String fingerprint;
         Message(String k,String p,String s,String t,long at,long stamp,boolean canReply){
-            key=k;pkg=p;sender=s;text=t;posted=at;this.stamp=stamp;replyable=canReply;
+            key=k;pkg=p;sender=s;text=t;posted=at;this.stamp=stamp;replyable=canReply;fingerprint=digest(s+"\\u0000"+t);
         }
+        private Message(Message m){key=m.key;pkg=m.pkg;sender="";text="";posted=m.posted;stamp=m.stamp;replyable=m.replyable;fingerprint=m.fingerprint;}
+        Message reference(){return new Message(this);}
         boolean same(Message other){
             return other!=null&&key.equals(other.key)&&pkg.equals(other.pkg)&&posted==other.posted&&stamp==other.stamp
-                &&sender.equals(other.sender)&&text.equals(other.text);
+                &&fingerprint.equals(other.fingerprint);
         }
     }
     static Message parse(StatusBarNotification sbn){
@@ -129,8 +132,17 @@ public final class TelegramInbox {
             return m!=null&&m.posted==p&&fresh(k,p)&&allowed(c)?m:null;
         }catch(RuntimeException e){return null;}
     }
+    static String digest(String value){
+        try{return java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
+        catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
+    }
     static boolean current(Context c,Message m){
         return m!=null&&allowed(c)&&fresh(m.key,m.posted);
+    }
+    static Message resolve(Context c,Message expected){
+        if(!current(c,expected))return null;
+        try{Message m=parse(TelegramNotificationListener.live(expected.key));return expected.same(m)&&current(c,expected)?m:null;}
+        catch(RuntimeException e){return null;}
     }
     static boolean send(android.app.Activity a,Message expected,String text){
         if(expected==null||!expected.replyable||text==null||text.trim().isEmpty()

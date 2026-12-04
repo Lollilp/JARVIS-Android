@@ -43,14 +43,18 @@ public final class TelegramNotificationListener extends NotificationListenerServ
     }
     @Override public void onNotificationPosted(StatusBarNotification s){
         if(s==null||!TelegramInbox.telegram(s.getPackageName()))return;
-        if(!TelegramInbox.allowed(this)){TelegramInbox.clear();return;}
-        if(!TelegramInbox.eligible(s)){TelegramInbox.removed(s.getKey());return;}
-        if(TelegramInbox.note(s.getKey(),s.getPostTime())&&TelegramInbox.announce(this)){
+        if(!TelegramInbox.allowed(this)){TelegramInbox.clear();TelegramOffer.cancelInbox(this);return;}
+        if(!TelegramInbox.eligible(s)){TelegramInbox.removed(s.getKey());TelegramOffer.invalidateInbox(this);return;}
+        boolean fresh=TelegramInbox.note(s.getKey(),s.getPostTime());
+        TelegramOffer.invalidateInbox(this);
+        if(fresh&&TelegramInbox.announce(this)){
             WakeController c=WakeService.controller();
             if(c!=null)c.telegramArrival();
         }
     }
     @Override public void onNotificationRemoved(StatusBarNotification s){
-        if(s!=null&&TelegramInbox.telegram(s.getPackageName()))TelegramInbox.removed(s.getKey());
+        if(s!=null&&TelegramInbox.telegram(s.getPackageName())){
+            TelegramInbox.removed(s.getKey());TelegramOffer.invalidateInbox(this);
+        }
     }
 }
