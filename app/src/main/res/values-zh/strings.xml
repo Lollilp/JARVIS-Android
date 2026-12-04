@@ -305,4 +305,13 @@
     <string name="hf_start_failed">无法启动语音模式。请查看命令编辑器中的诊断。</string>
     <string name="hf_requirements">请先选择俄语识别，授权麦克风并关闭评估模式。</string>
     <string name="hf_inactive">Telegram 后台模式未启用。</string>
+    <string name="inbox_title">Telegram 智能收件箱</string>
+    <string name="inbox_help">无需输入用户名即可发现未读私聊。此模式仅报告；原有选定聊天回复模式仍可使用。</string>
+    <string name="inbox_enable">启用智能收件箱</string>
+    <string name="inbox_consent">加载主列表和归档私聊，并在解锁时按请求播报未读数量和姓名。使用固定离线音频，少见姓名逐字拼读。自动提醒不含姓名或正文。此模式无法发送。</string>
+    <string name="inbox_open">打开私密未读报告</string>
+    <string name="inbox_counts">未读消息：%1$d · 聊天：%2$d</string>
+    <string name="inbox_partial_counts">不完整报告：%1$d 条消息 · %2$d 个聊天</string>
+    <string name="inbox_sync">收件箱尚未同步。</string>
+    <string name="inbox_reply_manual">智能收件箱仅供读取。回复请使用选定聊天模式。</string>
 </resources>

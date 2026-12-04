@@ -28,7 +28,9 @@ final class TdInbox {
     private final Map<Long,Boolean> users=new HashMap<>();
     private final Set<Long> known=new HashSet<>();
     private final LinkedHashSet<Long> missing=new LinkedHashSet<>();
-    private boolean active,connected,partial,dirty,listed;
+    private boolean active,connected,partial,dirty,listed,resolveDirty,baselineReady,alertPending;
+    private final Set<Long> userRefs=new HashSet<>();
+    boolean takeAlert(){boolean value=alertPending;alertPending=false;return value;}
     private int client,stage,pages;
     private long me,requested,deadline;
     private String pending="",kind="";
@@ -56,7 +58,7 @@ final class TdInbox {
     }
     private static JSONObject q(String type)throws JSONException{return new JSONObject().put("@type",type);}
     void reset(){
-        active=false;connected=false;partial=false;dirty=false;listed=false;client=0;stage=0;pages=0;me=0;requested=0;deadline=0;nextRequest=0;pending="";kind="";
+        active=false;connected=false;partial=false;dirty=false;listed=false;resolveDirty=false;baselineReady=false;alertPending=false;userRefs.clear();client=0;stage=0;pages=0;me=0;requested=0;deadline=0;nextRequest=0;pending="";kind="";
         chats.clear();users.clear();known.clear();missing.clear();snapshot=EMPTY;
     }
     void start(int c,boolean online){
@@ -74,12 +76,11 @@ final class TdInbox {
         Entry x=new Entry();x.user=c.optJSONObject("type").optLong("user_id");x.title=name(c.optString("title",""));
         x.count=Math.max(0,c.optInt("unread_count",0));x.lists=positions(c.optJSONArray("positions"));
         JSONArray lists=c.optJSONArray("chat_lists");if(lists!=null)for(int i=0;i<lists.length();i++)x.lists|=list(lists.optJSONObject(i));
-        x.permitted=chatAllowed(c);chats.put(id,x);dirty=true;
+        x.permitted=chatAllowed(c);chats.put(id,x);if(userRefs.size()<LIMIT)userRefs.add(x.user);dirty=true;resolveDirty=true;
     }
     private void user(JSONObject u){
-        if(u==null)return;long id=u.optLong("id");if(id==0||id==me)return;
-        boolean needed=false;for(Entry x:chats.values())if(x.user==id){needed=true;break;}
-        if(needed){users.put(id,userAllowed(u,me));dirty=true;}
+        if(u==null||me==0)return;long id=u.optLong("id");if(id==0||id==me||!userRefs.contains(id))return;
+        boolean ok=userAllowed(u,me);Boolean old=users.put(id,ok);if(old==null||old!=ok){dirty=true;resolveDirty=true;}
     }
     private void req(String k,JSONObject request,long id)throws Exception{
         pending="inbox:"+UUID.randomUUID();kind=k;requested=id;deadline=SystemClock.elapsedRealtime()+30000;
@@ -108,10 +109,10 @@ final class TdInbox {
                 else req("load",q("loadChats").put("chat_list",which()).put("limit",100),0);
             }else if(stage==2||stage==4)req("list",q("getChats").put("chat_list",which()).put("limit",LIMIT),0);
             else if(!missing.isEmpty()){long id=missing.iterator().next();req("chat",q("getChat").put("chat_id",id),id);}
-            else if(me!=0){
+            else if(me!=0&&(resolveDirty||!listed)){
                 long id=0;for(Entry x:chats.values())if(x.count>0&&x.lists!=0&&x.permitted&&x.user!=me&&!users.containsKey(x.user)){id=x.user;break;}
                 if(id!=0)req("user",q("getUser").put("user_id",id),id);
-                else if(!listed){listed=true;dirty=true;}
+                else {resolveDirty=false;if(!listed){listed=true;dirty=true;}}
             }
         }
         if(dirty)publish();
@@ -125,6 +126,9 @@ final class TdInbox {
             rows.add(new Row(pair.getKey(),x.title,x.count));count+=x.count;
         }
         rows.sort(Comparator.comparingInt((Row r)->r.count).reversed().thenComparing(r->r.name).thenComparingLong(r->r.id));
+        if(baselineReady&&connected){java.util.Map<Long,Integer> old=new HashMap<>();for(Row r:snapshot.rows)old.put(r.id,r.count);
+            for(Row r:rows)if(r.count>old.getOrDefault(r.id,0)){alertPending=true;break;}}
+        if(listed&&pending.isEmpty()&&missing.isEmpty()&&me!=0&&!unknown)baselineReady=true;
         snapshot=new Snapshot(rows,count,listed&&pending.isEmpty()&&missing.isEmpty()&&!partial&&!unknown&&me!=0&&connected,connected,active);dirty=false;
     }
     /** Returns true only on a verified unread count increase after initial synchronization. */
@@ -139,7 +143,7 @@ final class TdInbox {
             }else{
                 pending="";kind="";dirty=true;
                 switch(k){
-                    case "me":if("user".equals(type)&&v.optLong("id")!=0){me=v.optLong("id");stage=1;}else{partial=true;stage=5;listed=true;}break;
+                    case "me":if("user".equals(type)&&v.optLong("id")!=0){me=v.optLong("id");stage=1;resolveDirty=true;}else{partial=true;stage=5;listed=true;}break;
                     case "load":if(!"ok".equals(type)){partial=true;stage++;pages=0;}break;
                     case "list":
                         JSONArray ids=v.optJSONArray("chat_ids");
@@ -159,23 +163,21 @@ final class TdInbox {
         if("updateNewChat".equals(type)){chat(v.optJSONObject("chat"));return false;}
         if("updateUser".equals(type)){user(v.optJSONObject("user"));return false;}
         long id=v.optLong("chat_id");Entry x=chats.get(id);if(x==null)return false;
-        boolean arrival=false;
         switch(type){
             case "updateChatReadInbox":
                 int before=x.count;
-                x.count=Math.max(0,v.optInt("unread_count",0));dirty|=before!=x.count;
-                arrival=listed&&connected&&x.count>before&&x.lists!=0&&x.permitted&&Boolean.TRUE.equals(users.get(x.user));break;
+                x.count=Math.max(0,v.optInt("unread_count",0));if(before!=x.count){dirty=true;resolveDirty=true;}break;
             case "updateChatPosition":
                 JSONObject pos=v.optJSONObject("position");if(pos!=null){int bit=list(pos.optJSONObject("list"));int old=x.lists;
-                    if("0".equals(pos.optString("order","0")))x.lists&=~bit;else x.lists|=bit;dirty|=old!=x.lists;}break;
-            case "updateChatAddedToList":x.lists|=list(v.optJSONObject("chat_list"));dirty=true;break;
-            case "updateChatRemovedFromList":x.lists&=~list(v.optJSONObject("chat_list"));dirty=true;break;
-            case "updateChatLastMessage":x.lists=positions(v.optJSONArray("positions"));dirty=true;break;
+                    if("0".equals(pos.optString("order","0")))x.lists&=~bit;else x.lists|=bit;if(old!=x.lists){dirty=true;resolveDirty=true;}}break;
+            case "updateChatAddedToList":{int old=x.lists;x.lists|=list(v.optJSONObject("chat_list"));if(old!=x.lists){dirty=true;resolveDirty=true;}break;}
+            case "updateChatRemovedFromList":{int old=x.lists;x.lists&=~list(v.optJSONObject("chat_list"));if(old!=x.lists){dirty=true;resolveDirty=true;}break;}
+            case "updateChatLastMessage":{int mask=positions(v.optJSONArray("positions"));if(mask!=x.lists){x.lists=mask;dirty=true;resolveDirty=true;}break;}
             case "updateChatTitle":x.title=name(v.optString("title",""));dirty=true;break;
             case "updateChatHasProtectedContent":if(v.optBoolean("has_protected_content",true)){x.permitted=false;dirty=true;}break;
             case "updateChatMessageAutoDeleteTime":if(v.optInt("message_auto_delete_time",-1)!=0){x.permitted=false;dirty=true;}break;
             default:break;
         }
-        return arrival;
+        return false;
     }
 }

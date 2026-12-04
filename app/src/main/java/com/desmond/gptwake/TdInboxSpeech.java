@@ -21,7 +21,8 @@ final class TdInboxSpeech {
     }
     private boolean clip(String key)throws IOException{
         try(InputStream in=c.getAssets().open("inbox-voice/"+key+".pcm")){
-            byte[] data=in.readAllBytes();if(data.length==0||data.length%2!=0||data.length>RATE*2*5)throw new IOException();
+            ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(b.size()+n>RATE*2*5)throw new IOException();b.write(buf,0,n);}
+            byte[] data=b.toByteArray();if(data.length==0||data.length%2!=0)throw new IOException();
             if(audio.size()+data.length>MAX_BYTES-RATE*4)return false;audio.write(data);return true;
         }catch(FileNotFoundException e){return false;}
     }
@@ -36,7 +37,7 @@ final class TdInboxSpeech {
         // Common names are spoken normally; unknown names are spelled, without runtime synthesis.
         for(String word:words){
             if(used>=2){fixed("more_name");break;}
-            if(word.matches("[а-яёa-z]+")&&word.length()<=18){
+            if(word.matches("[а-яёa-z]+")&&word.length()<=12){
                 if(!clip(key(word))){
                     fixed("spell");
                     for(int cp:word.codePoints().toArray())if(!clip("l"+Integer.toHexString(cp)))throw new IOException();
@@ -65,7 +66,11 @@ final class TdInboxSpeech {
             for(TdInbox.Row row:s.rows){
                 if(spoken>=3||a.audio.size()>RATE*2*15)break;
                 if(blocked.getAsBoolean())return false;
-                a.fixed("sender");a.sender(row.name);a.fixed("messages");a.number(row.count);spoken++;
+                TdInboxSpeech item=new TdInboxSpeech(c);
+                try{item.fixed("sender");item.sender(row.name);item.fixed("messages");item.number(row.count);}
+                catch(IOException tooLong){break;}
+                if(a.audio.size()+item.audio.size()>RATE*2*25)break;
+                item.audio.writeTo(a.audio);spoken++;
             }
             if(spoken<s.rows.size())a.fixed("more");
             byte[] pcm=a.audio.toByteArray();

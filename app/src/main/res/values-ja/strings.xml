@@ -290,4 +290,13 @@
     <string name="hf_start_failed">音声モードを開始できません。診断を確認してください。</string>
     <string name="hf_requirements">ロシア語認識とマイク権限を有効にし、評価モードを無効にしてください。</string>
     <string name="hf_inactive">Telegram バックグラウンドモードは無効です。</string>
+    <string name="inbox_title">Telegram スマート受信箱</string>
+    <string name="inbox_help">ユーザー名の入力なしで未読の個人チャットを検出します。報告専用です。従来の選択チャットへの返信モードも利用できます。</string>
+    <string name="inbox_enable">スマート受信箱を有効にする</string>
+    <string name="inbox_consent">メインとアーカイブの個人チャットを読み込み、ロック解除中の要求に応じて件数と名前を読み上げます。固定音声を使用し、珍しい名前は文字ごとに読み上げます。自動通知に名前や本文は含まれません。このモードでは送信できません。</string>
+    <string name="inbox_open">非公開の未読報告を開く</string>
+    <string name="inbox_counts">未読メッセージ: %1$d · チャット: %2$d</string>
+    <string name="inbox_partial_counts">不完全な報告: %1$d 件 · %2$d チャット</string>
+    <string name="inbox_sync">受信箱の同期が完了していません。</string>
+    <string name="inbox_reply_manual">このモードは読み取り専用です。返信には選択チャットモードを使用してください。</string>
 </resources>

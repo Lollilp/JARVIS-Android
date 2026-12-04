@@ -70,7 +70,9 @@ final class TdAuthorization {
                 if(!messageAllowed()&&messages.snapshot().phase!=TdMessages.Phase.EMPTY)messages.reset(client);
                 Runnable r;while((r=queue.poll())!=null)r.run();
                 messages.expire();
-                if(inbox.active()&&messageAllowed()&&TdHandsFree.inboxMode())inbox.tick();
+                if(inbox.active()&&messageAllowed()&&TdHandsFree.inboxMode()){
+                    inbox.tick();if(inbox.takeAlert()){TdHandsFree.received();WakeController ctl=WakeService.controller();if(ctl!=null)ctl.tdArrival();}
+                }
                 String raw=JsonClient.receive(0.25);
                 if(raw!=null){
                     JSONObject event=new JSONObject(raw);
@@ -78,7 +80,7 @@ final class TdAuthorization {
                         handle(event);
                         if("updateConnectionState".equals(event.optString("@type"))){JSONObject cs=event.optJSONObject("state");connectionReady=cs!=null&&"connectionStateReady".equals(cs.optString("@type"));inbox.connection(connectionReady);}
                         if(messageAllowed()&&TdHandsFree.inboxMode()){
-                            if(inbox.event(event)){TdHandsFree.received();WakeController ctl=WakeService.controller();if(ctl!=null)ctl.tdArrival();}
+                            inbox.event(event);
                         }else if(messageAllowed()){
                             TdMessages.Snapshot before=messages.snapshot();messages.event(event);TdMessages.Snapshot after=messages.snapshot();
                             if(TdHandsFree.armed()&&"updateNewMessage".equals(event.optString("@type"))&&after.chat==before.chat&&after.id!=0&&after.id!=before.id){

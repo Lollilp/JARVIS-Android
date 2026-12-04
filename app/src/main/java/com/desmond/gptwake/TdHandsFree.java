@@ -27,7 +27,7 @@ public final class TdHandsFree {
     static void status(String value){if(!value.equals(lastStatus)){lastStatus=value;L.i("HF_STATUS "+value);}}
     static void voiceStatus(String value){lastVoice=value;L.i("HF_VOICE "+value);}
     static synchronized void received(){received++;L.i("HF_INCOMING count="+received);}
-    public static String diagnostics(){WakeController ctl=WakeService.controller();return "TDLib="+TdAuthorization.INSTANCE.state().name()+" | HF="+lastStatus+" | MIC="+(ctl==null?"OFF":ctl.state().name())+" | RX="+received+" | ASR="+lastAsr+" | SEG="+segments.get()+" | VOCAB="+vocabulary+" | VOICE="+lastVoice;}
+    public static String diagnostics(){WakeController ctl=WakeService.controller();return "TDLib="+TdAuthorization.INSTANCE.state().name()+" | HF="+lastStatus+" | MIC="+(ctl==null?"OFF":ctl.state().name())+" | MODE="+(inboxMode()?"INBOX":"SELECTED")+" | RX="+received+" | ASR="+lastAsr+" | SEG="+segments.get()+" | VOCAB="+vocabulary+" | VOICE="+lastVoice;}
     private static boolean attached;
     private static long handoffUntil,epoch,expires;
     private static long selectedChat;
