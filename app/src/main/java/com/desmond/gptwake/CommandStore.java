@@ -1,0 +1,69 @@
+package com.desmond.gptwake;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Looper;
+import org.json.*;
+import java.util.*;
+
+/** Private, versioned, bounded storage. Corrupt data is never silently overwritten. */
+public final class CommandStore {
+    private static final String PREF="custom_commands_v1", KEY="document";
+    static final int MAX_JSON=65536;
+    private CommandStore(){}
+    private static SharedPreferences prefs(Context c){return c.getSharedPreferences(PREF,Context.MODE_PRIVATE);}
+    public static boolean editable(){
+        return !WakeService.isForegroundNow()&&WakeService.controller()==null&&!AudioProbe.isRunning();
+    }
+    public static List<CommandRegistry.Rule> load(Context c){
+        try{return decode(prefs(c).getString(KEY,"{\"schemaVersion\":1,\"commands\":[]}"));}
+        catch(CommandRegistry.Invalid e){throw e;}
+        catch(Exception e){throw new CommandRegistry.Invalid(CommandRegistry.Error.DATA);}
+    }
+    /** UI writes occur on main looper, serialized with service lifecycle callbacks. */
+    public static void save(Context c,List<CommandRegistry.Rule> rules){
+        if(Looper.myLooper()!=Looper.getMainLooper()||!editable())
+            throw new CommandRegistry.Invalid(CommandRegistry.Error.ACTIVE);
+        // Detect corruption before any replacement.
+        load(c);
+        String data=encode(rules);
+        if(!editable())throw new CommandRegistry.Invalid(CommandRegistry.Error.ACTIVE);
+        if(!prefs(c).edit().putString(KEY,data).commit())
+            throw new CommandRegistry.Invalid(CommandRegistry.Error.STORAGE);
+    }
+    static String encode(List<CommandRegistry.Rule> rules){
+        try{
+            JSONArray arr=new JSONArray();
+            for(CommandRegistry.Rule r:CommandRegistry.validate(rules)){
+                arr.put(new JSONObject().put("id",r.id).put("phrase",r.phrase)
+                    .put("actionId",r.action.name()).put("enabled",r.enabled).put("successReply",r.reply));
+            }
+            String result=new JSONObject().put("schemaVersion",1).put("commands",arr).toString();
+            if(result.length()>MAX_JSON)throw new CommandRegistry.Invalid(CommandRegistry.Error.LIMIT);
+            return result;
+        }catch(JSONException e){throw new CommandRegistry.Invalid(CommandRegistry.Error.DATA);}
+    }
+    private static String str(JSONObject o,String key)throws JSONException{
+        Object value=o.get(key);
+        if(!(value instanceof String))throw new JSONException("Type");
+        return (String)value;
+    }
+    static List<CommandRegistry.Rule> decode(String data){
+        if(data==null||data.length()>MAX_JSON)throw new CommandRegistry.Invalid(CommandRegistry.Error.DATA);
+        try{
+            JSONObject root=new JSONObject(data);
+            if(!Integer.valueOf(1).equals(root.get("schemaVersion"))||root.length()!=2)throw new JSONException("Schema");
+            JSONArray arr=root.getJSONArray("commands");
+            if(arr.length()>CommandRegistry.MAX_RULES)throw new CommandRegistry.Invalid(CommandRegistry.Error.LIMIT);
+            List<CommandRegistry.Rule> rules=new ArrayList<>();
+            for(int i=0;i<arr.length();i++){
+                JSONObject o=arr.getJSONObject(i);
+                if(o.length()!=5||!(o.get("enabled") instanceof Boolean))throw new JSONException("Fields");
+                rules.add(CommandRegistry.make(str(o,"id"),str(o,"phrase"),
+                    CommandRegistry.Action.valueOf(str(o,"actionId")),o.getBoolean("enabled"),str(o,"successReply")));
+            }
+            return CommandRegistry.validate(rules);
+        }catch(CommandRegistry.Invalid e){throw e;}
+        catch(Exception e){throw new CommandRegistry.Invalid(CommandRegistry.Error.DATA);}
+    }
+}

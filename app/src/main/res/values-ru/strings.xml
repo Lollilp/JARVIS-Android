@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 1.7 Beta</string>
+    <string name="app_name">JARVIS 2.2 Alpha</string>
     <string name="tagline">Локальная активация · голосовой режим ChatGPT</string>
     <string name="status_title">Состояние</string>
     <string name="action_start">Начать</string>
@@ -129,4 +129,33 @@
     <string name="neural_busy">Синтез речи…</string>
     <string name="neural_failed">Голос недоступен или прослушивание активно.</string>
     <string name="neural_done">Пробное чтение завершено; проверьте звук.</string>
+    <string name="editor_title">Мои команды</string>
+    <string name="editor_alpha">ALPHA: только редактор. Голосовое выполнение собственных фраз пока не подключено.</string>
+    <string name="editor_count">Команды: %1$d / %2$d</string>
+    <string name="editor_empty">Пока нет собственных команд.</string>
+    <string name="editor_add">Добавить</string>
+    <string name="editor_edit">Изменить</string>
+    <string name="editor_delete">Удалить</string>
+    <string name="editor_cancel">Отмена</string>
+    <string name="editor_save">Сохранить</string>
+    <string name="editor_enabled">Включена в редакторе</string>
+    <string name="editor_disabled">Отключена в редакторе</string>
+    <string name="editor_phrase">Русская фраза</string>
+    <string name="editor_action">Действие</string>
+    <string name="editor_reply">Необязательная реплика при успехе</string>
+    <string name="editor_time">Сообщить время</string>
+    <string name="editor_torch_on">Включить фонарь</string>
+    <string name="editor_torch_off">Выключить фонарь</string>
+    <string name="editor_quieter">Тише</string>
+    <string name="editor_louder">Громче</string>
+    <string name="editor_diagnostic">Диагностика</string>
+    <string name="editor_ready">Ответ о готовности</string>
+    <string name="editor_err_phrase">Начните с «джарвис», затем 1–6 русских слов (до 80 символов).</string>
+    <string name="editor_err_reserved">Эта фраза зарезервирована.</string>
+    <string name="editor_err_duplicate">Такая фраза или ID уже существует.</string>
+    <string name="editor_err_limit">Достигнут лимит команд.</string>
+    <string name="editor_err_reply">Недопустимая реплика для действия (до 120 символов).</string>
+    <string name="editor_err_data">Некорректные или повреждённые данные. При повреждении хранилища редактор блокируется.</string>
+    <string name="editor_err_active">Остановите прослушивание перед редактированием.</string>
+    <string name="editor_err_storage">Не удалось сохранить. Откройте редактор заново.</string>
 </resources>

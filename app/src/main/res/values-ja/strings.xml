@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">GPTWake</string>
+    <string name="app_name">JARVIS 2.2 Alpha</string>
     <string name="tagline">オフラインのウェイクワードで ChatGPT 音声を起動</string>
     <string name="status_title">状態</string>
     <string name="action_start">開始</string>
@@ -129,4 +129,33 @@
     <string name="neural_busy">音声合成中…</string>
     <string name="neural_failed">音声が利用不可、または待機中。</string>
     <string name="neural_done">試聴完了。音声を確認してください。</string>
+    <string name="editor_title">マイコマンド</string>
+    <string name="editor_alpha">ALPHA: 編集のみ。カスタム音声コマンドは未接続です。</string>
+    <string name="editor_count">ルール: %1$d / %2$d</string>
+    <string name="editor_empty">カスタムルールはありません。</string>
+    <string name="editor_add">追加</string>
+    <string name="editor_edit">編集</string>
+    <string name="editor_delete">削除</string>
+    <string name="editor_cancel">取消</string>
+    <string name="editor_save">保存</string>
+    <string name="editor_enabled">有効</string>
+    <string name="editor_disabled">無効</string>
+    <string name="editor_phrase">ロシア語フレーズ</string>
+    <string name="editor_action">操作</string>
+    <string name="editor_reply">成功時の応答（任意）</string>
+    <string name="editor_time">時刻</string>
+    <string name="editor_torch_on">ライトを点灯</string>
+    <string name="editor_torch_off">ライトを消灯</string>
+    <string name="editor_quieter">音量を下げる</string>
+    <string name="editor_louder">音量を上げる</string>
+    <string name="editor_diagnostic">診断</string>
+    <string name="editor_ready">準備完了</string>
+    <string name="editor_err_phrase">джарвис の後にロシア語1〜6語（最大80文字）。</string>
+    <string name="editor_err_reserved">予約済みフレーズです。</string>
+    <string name="editor_err_duplicate">重複したフレーズまたはID。</string>
+    <string name="editor_err_limit">上限に達しました。</string>
+    <string name="editor_err_reply">応答が無効です（最大120文字）。</string>
+    <string name="editor_err_data">データが無効か破損しています。</string>
+    <string name="editor_err_active">編集前に待機を停止してください。</string>
+    <string name="editor_err_storage">保存できません。開き直してください。</string>
 </resources>

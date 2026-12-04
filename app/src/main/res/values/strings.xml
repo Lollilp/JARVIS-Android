@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 1.7 Beta</string>
+    <string name="app_name">JARVIS 2.2 Alpha</string>
     <string name="tagline">Offline wake word · opens ChatGPT voice</string>
 
     <string name="status_title">Status</string>
@@ -144,4 +144,33 @@
     <string name="neural_busy">Synthesizing…</string>
     <string name="neural_failed">Voice unavailable or listening active.</string>
     <string name="neural_done">Preview finished; check audio.</string>
+    <string name="editor_title">My commands</string>
+    <string name="editor_alpha">ALPHA: editing only. Voice execution of custom phrases is not connected yet.</string>
+    <string name="editor_count">Rules: %1$d / %2$d</string>
+    <string name="editor_empty">No custom rules yet.</string>
+    <string name="editor_add">Add</string>
+    <string name="editor_edit">Edit</string>
+    <string name="editor_delete">Delete</string>
+    <string name="editor_cancel">Cancel</string>
+    <string name="editor_save">Save</string>
+    <string name="editor_enabled">Enabled in editor</string>
+    <string name="editor_disabled">Disabled in editor</string>
+    <string name="editor_phrase">Russian phrase</string>
+    <string name="editor_action">Action</string>
+    <string name="editor_reply">Optional success response</string>
+    <string name="editor_time">Tell time</string>
+    <string name="editor_torch_on">Turn flashlight on</string>
+    <string name="editor_torch_off">Turn flashlight off</string>
+    <string name="editor_quieter">Volume down</string>
+    <string name="editor_louder">Volume up</string>
+    <string name="editor_diagnostic">Diagnostics</string>
+    <string name="editor_ready">Ready response</string>
+    <string name="editor_err_phrase">Use джарвис followed by 1–6 Russian words (max. 80 characters).</string>
+    <string name="editor_err_reserved">This phrase is reserved.</string>
+    <string name="editor_err_duplicate">Duplicate phrase or ID.</string>
+    <string name="editor_err_limit">Rule limit reached.</string>
+    <string name="editor_err_reply">Invalid response for this action (max. 120 characters).</string>
+    <string name="editor_err_data">Invalid or damaged command data. Editing blocked if storage is damaged.</string>
+    <string name="editor_err_active">Stop listening before editing.</string>
+    <string name="editor_err_storage">Could not save. Reopen the editor.</string>
 </resources>

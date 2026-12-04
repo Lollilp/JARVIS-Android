@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">GPTWake</string>
+    <string name="app_name">JARVIS 2.2 Alpha</string>
     <string name="tagline">离线唤醒词 · 呼出 ChatGPT 语音</string>
 
     <string name="status_title">状态</string>
@@ -144,4 +144,33 @@
     <string name="neural_busy">正在合成…</string>
     <string name="neural_failed">声音不可用或正在监听。</string>
     <string name="neural_done">试听结束，请检查声音。</string>
+    <string name="editor_title">我的命令</string>
+    <string name="editor_alpha">ALPHA：仅编辑，尚未接入自定义语音执行。</string>
+    <string name="editor_count">规则：%1$d / %2$d</string>
+    <string name="editor_empty">暂无自定义规则。</string>
+    <string name="editor_add">添加</string>
+    <string name="editor_edit">编辑</string>
+    <string name="editor_delete">删除</string>
+    <string name="editor_cancel">取消</string>
+    <string name="editor_save">保存</string>
+    <string name="editor_enabled">已启用</string>
+    <string name="editor_disabled">已停用</string>
+    <string name="editor_phrase">俄语短语</string>
+    <string name="editor_action">动作</string>
+    <string name="editor_reply">成功时的回复（可选）</string>
+    <string name="editor_time">报告时间</string>
+    <string name="editor_torch_on">打开手电筒</string>
+    <string name="editor_torch_off">关闭手电筒</string>
+    <string name="editor_quieter">降低音量</string>
+    <string name="editor_louder">提高音量</string>
+    <string name="editor_diagnostic">诊断</string>
+    <string name="editor_ready">就绪回复</string>
+    <string name="editor_err_phrase">以 джарвис 开头，后接1–6个俄语单词（最多80字符）。</string>
+    <string name="editor_err_reserved">该短语已保留。</string>
+    <string name="editor_err_duplicate">短语或ID重复。</string>
+    <string name="editor_err_limit">已达到规则上限。</string>
+    <string name="editor_err_reply">回复无效（最多120字符）。</string>
+    <string name="editor_err_data">命令数据无效或损坏。</string>
+    <string name="editor_err_active">编辑前请停止监听。</string>
+    <string name="editor_err_storage">保存失败，请重新打开编辑器。</string>
 </resources>
