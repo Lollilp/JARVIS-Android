@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3 Media Lab</string>
+    <string name="app_name">JARVIS 2.3 Acoustic Lab</string>
     <string name="tagline">Локальная активация · голосовой режим ChatGPT</string>
     <string name="status_title">Состояние</string>
     <string name="action_start">Начать</string>
@@ -208,4 +208,9 @@
     <string name="timer_duplicate">Повторный запрос таймера отклонён.</string>
     <string name="media_lab_toggle">Диагностика мультимедиа</string>
     <string name="media_lab_help">Остановите прослушивание, включите музыку, вернитесь сюда и нажмите тестовую кнопку. REQUESTED — отправка, не подтверждение исполнения. music true/false — общая активность музыки. Запустите прослушивание для записей ASR_LAB; текст речи не записывается.</string>
+    <string name="acoustic_title">Акустический профиль</string>
+    <string name="acoustic_help">Остановите прослушивание перед выбором. Сравните профили при одинаковой громкости плеера. Эффекты зависят от устройства и могут не подавлять музыку. Условия принятия команд не изменены.</string>
+    <string name="acoustic_standard">Обычный микрофон MIC</string>
+    <string name="acoustic_speech">Источник распознавания речи</string>
+    <string name="acoustic_effects">MIC + подавление шума и эха</string>
 </resources>

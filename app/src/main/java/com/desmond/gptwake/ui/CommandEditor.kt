@@ -9,6 +9,7 @@ import com.desmond.gptwake.CommandTransfer
 import com.desmond.gptwake.SystemControl
 import com.desmond.gptwake.DirectAppLaunch
 import com.desmond.gptwake.MediaTimeControl
+import com.desmond.gptwake.AcousticProfile
 import com.desmond.gptwake.TimerCatalog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -76,6 +77,7 @@ internal fun CommandEditor(ui: WakeUiState) {
     var direct by remember { mutableStateOf(DirectAppLaunch.enabled(context)) }
     var timerEnabled by remember { mutableStateOf(MediaTimeControl.timerEnabled(context)) }
     var lab by remember { mutableStateOf(MediaTimeControl.labEnabled(context)) }
+    var acoustic by remember { mutableStateOf(AcousticProfile.read(context)) }
     var labResult by remember { mutableStateOf("") }
     var labBusy by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf(DirectAppLaunch.hasPermission(context)) }
@@ -169,6 +171,20 @@ internal fun CommandEditor(ui: WakeUiState) {
             }
             if(lab){
                 Text(stringResource(R.string.media_lab_help),style=MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.acoustic_title),style=MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.acoustic_help),style=MaterialTheme.typography.bodySmall)
+                for(profile in AcousticProfile.values()){
+                    val name=when(profile){
+                        AcousticProfile.STANDARD->R.string.acoustic_standard
+                        AcousticProfile.SPEECH->R.string.acoustic_speech
+                        AcousticProfile.EFFECTS->R.string.acoustic_effects
+                    }
+                    OutlinedButton(enabled=editable&&!labBusy&&profile!=acoustic,onClick={
+                        if(AcousticProfile.save(context,profile))acoustic=profile
+                    }){
+                        Text((if(acoustic==profile)"✓ " else "")+stringResource(name))
+                    }
+                }
                 val activity=remember(context){
                     var current:android.content.Context=context
                     while(current is android.content.ContextWrapper&&current !is android.app.Activity){

@@ -33,6 +33,7 @@ final class RussianWakeEngine {
     }
     private final CommandSnapshot commands;
     private final boolean mediaLab;
+    private long lastDropLogNanos;
     private final String customGrammar;
     private final TimerCatalog timers;
     private final String timerGrammar;
@@ -166,6 +167,13 @@ final class RussianWakeEngine {
                 vad.pop();
                 // Drop overloaded or long segments rather than queue ambient audio.
                 if (pending != null || speech.length < RATE/4 || speech.length >= RATE*7.9) {
+                    if(mediaLab){
+                        long now=System.nanoTime();
+                        if(now-lastDropLogNanos>=1000000000L){
+                            lastDropLogNanos=now;
+                            L.i("ASR_DROP "+(pending!=null?"BUSY":speech.length<RATE/4?"SHORT":"LONG")+" ms="+speech.length*1000L/RATE);
+                        }
+                    }
                     Arrays.fill(speech,0f);
                     continue;
                 }
@@ -173,6 +181,7 @@ final class RussianWakeEngine {
                 for (int j=0;j<speech.length;j++)
                     pcm[RATE/4+j]=(short)Math.max(-32768,Math.min(32767,Math.round(speech[j]*32768f)));
                 Arrays.fill(speech,0f);
+                final long segmentMs=speech.length*1000L/RATE;
                 pendingGeneration = generation;
                 pending = worker.submit(() -> {
                     try {
@@ -201,7 +210,7 @@ final class RussianWakeEngine {
                             try{hit=timers.match(free,decode(pcm,timerGrammar));labStage=hit!=null?"TIMER_MATCH":"TIMER_DISAGREE";}
                             catch(Exception|LinkageError err){timerHealthy=false;L.i("TIMER_RULES_DISABLED decode="+err.getClass().getSimpleName());}
                         }
-                        if(mediaLab)L.i("ASR_LAB "+labStage);
+                        if(mediaLab)L.i("ASR_LAB "+labStage+" ms="+segmentMs);
                         L.i("RU_ASR_STATS decodeMs="+(System.nanoTime()-start)/1000000+" matched="+(hit!=null));
                         return hit;
                     } finally { Arrays.fill(pcm,(short)0); }

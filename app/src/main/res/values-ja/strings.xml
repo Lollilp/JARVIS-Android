@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3 Media Lab</string>
+    <string name="app_name">JARVIS 2.3 Acoustic Lab</string>
     <string name="tagline">オフラインのウェイクワードで ChatGPT 音声を起動</string>
     <string name="status_title">状態</string>
     <string name="action_start">開始</string>
@@ -208,4 +208,9 @@
     <string name="timer_duplicate">重複タイマー要求を拒否しました。</string>
     <string name="media_lab_toggle">メディア診断</string>
     <string name="media_lab_help">待機を停止し音楽を再生してテストボタンを押します。REQUESTED は送信のみです。音声テキストは記録しません。</string>
+    <string name="acoustic_title">音響プロファイル</string>
+    <string name="acoustic_help">待機を停止して変更。同じ音量で比較してください。効果は端末に依存します。</string>
+    <string name="acoustic_standard">標準 MIC</string>
+    <string name="acoustic_speech">音声認識入力</string>
+    <string name="acoustic_effects">MIC + 雑音・エコー抑制</string>
 </resources>

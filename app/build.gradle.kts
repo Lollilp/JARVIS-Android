@@ -39,11 +39,11 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.desmond.gptwake.jarvis23medialab"
+        applicationId = "com.desmond.gptwake.jarvis23acousticlab"
         minSdk = 32
         targetSdk = 36
-        versionCode = 27
-        versionName = "2.3-beta1-media-lab"
+        versionCode = 28
+        versionName = "2.3-beta1-acoustic-lab"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += "arm64-v8a"

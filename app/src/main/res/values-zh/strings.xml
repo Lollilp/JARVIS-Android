@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3 Media Lab</string>
+    <string name="app_name">JARVIS 2.3 Acoustic Lab</string>
     <string name="tagline">离线唤醒词 · 呼出 ChatGPT 语音</string>
 
     <string name="status_title">状态</string>
@@ -223,4 +223,9 @@
     <string name="timer_duplicate">已拒绝重复计时器请求。</string>
     <string name="media_lab_toggle">媒体诊断</string>
     <string name="media_lab_help">停止监听，播放音乐，再返回测试按钮。REQUESTED 仅表示已发送。不会记录语音文本。</string>
+    <string name="acoustic_title">声学测试模式</string>
+    <string name="acoustic_help">停止监听再切换。在相同音量下比较。效果依设备而定。</string>
+    <string name="acoustic_standard">标准 MIC</string>
+    <string name="acoustic_speech">语音识别音源</string>
+    <string name="acoustic_effects">MIC + 降噪与回声消除</string>
 </resources>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3 Media Lab</string>
+    <string name="app_name">JARVIS 2.3 Acoustic Lab</string>
     <string name="tagline">Offline wake word · opens ChatGPT voice</string>
 
     <string name="status_title">Status</string>
@@ -223,4 +223,9 @@
     <string name="timer_duplicate">Repeated timer request suppressed.</string>
     <string name="media_lab_toggle">Media diagnostics</string>
     <string name="media_lab_help">Stop listening, start music, return here and tap a test button. REQUESTED is dispatch, not playback confirmation. music true/false is system-wide audio activity. Enable listening to record ASR_LAB stages; no speech text is logged.</string>
+    <string name="acoustic_title">Acoustic test profile</string>
+    <string name="acoustic_help">Stop listening before changing. Compare profiles with the same player and volume. Effects are device-dependent and may not suppress music. No change to command acceptance.</string>
+    <string name="acoustic_standard">Standard MIC</string>
+    <string name="acoustic_speech">Speech recognition source</string>
+    <string name="acoustic_effects">MIC + noise/echo effects</string>
 </resources>

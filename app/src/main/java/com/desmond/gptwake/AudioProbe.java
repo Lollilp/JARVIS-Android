@@ -2,7 +2,6 @@ package com.desmond.gptwake;
 
 import android.media.AudioFormat;
 import android.media.AudioRecord;
-import android.media.MediaRecorder;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -27,6 +26,9 @@ public final class AudioProbe {
     private static final AtomicBoolean FEEDING = new AtomicBoolean(false);
     private static volatile Thread worker;
     private static volatile AudioRecord activeRecord;
+    private static volatile AcousticProfile acousticProfile=AcousticProfile.STANDARD;
+
+    static void configureAcousticProfile(AcousticProfile profile){acousticProfile=profile;}
     private static volatile int audioSessionId = -1;
     private static volatile String lastResult = "none";
     private static volatile KwsEngine engine;
@@ -118,6 +120,8 @@ public final class AudioProbe {
 
     private static void loop(String who) {
         AudioRecord ar = null;
+        AcousticProfile.Effects effects=null;
+        final AcousticProfile profile=acousticProfile;
         final WakeListener captureListener = listener;
         final short[] pcm = new short[FRAME_SAMPLES];
         final float[] frame = new float[FRAME_SAMPLES];
@@ -147,7 +151,7 @@ public final class AudioProbe {
             }
 
             ar = new AudioRecord.Builder()
-                    .setAudioSource(MediaRecorder.AudioSource.MIC)
+                    .setAudioSource(profile.source())
                     .setAudioFormat(new AudioFormat.Builder()
                             .setSampleRate(SAMPLE_RATE)
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -159,13 +163,15 @@ public final class AudioProbe {
             activeRecord = ar;
             audioSessionId = ar.getAudioSessionId();
 
-            L.i("AUDIO_BUILT source=MIC who=" + who + " state=" + ar.getState());
+            L.i("AUDIO_BUILT source="+AudioStateMonitor.sourceName(profile.source())+" who=" + who + " state=" + ar.getState());
             if (ar.getState() != AudioRecord.STATE_INITIALIZED) {
                 lastResult = "INIT_FAIL";
                 L.i("AUDIO_INIT_FAIL state=" + ar.getState() + " who=" + who);
                 return;
             }
 
+            if (!RUNNING.get()) return;
+            if(profile==AcousticProfile.EFFECTS)effects=new AcousticProfile.Effects(audioSessionId);
             if (!RUNNING.get()) return;
             ar.startRecording();
             int rs = ar.getRecordingState();
@@ -321,6 +327,7 @@ public final class AudioProbe {
             lastResult = "EXCEPTION";
             L.e("DIRECT_AUDIORECORD_FAIL who=" + who, t);
         } finally {
+            if(effects!=null)effects.close();
             try {
                 if (ar != null) {
                     if (ar.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) ar.stop();

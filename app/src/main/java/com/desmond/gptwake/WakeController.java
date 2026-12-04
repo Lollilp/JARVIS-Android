@@ -96,6 +96,9 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             KwsEngine.keywordsThreshold = WakeWordStore.threshold(ctx);
             L.i("WAKEWORD phrase=" + WakeWordStore.phrase(ctx));
             AudioStateMonitor.setListener(this);
+            AcousticProfile profile=AcousticProfile.forSession(ctx);
+            AudioProbe.configureAcousticProfile(profile);
+            L.i("ACOUSTIC_PROFILE "+profile.name());
             AudioProbe.bind(kws, this);
             AudioProbe.setFeeding(false);   // capture first, feed after the model is ready
             boolean captureDeferred = hasCommunication();
