@@ -9,6 +9,7 @@ import android.widget.*;
 public final class TdSendReviewActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private String token;
+    private TextView detail;
     private final Runnable poll=new Runnable(){@Override public void run(){
         if(TdHandsFree.inspect(TdSendReviewActivity.this,token)==null){finish();return;}
         ui.postDelayed(this,100);
@@ -20,7 +21,7 @@ public final class TdSendReviewActivity extends Activity {
         ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         int p=(int)(24*getResources().getDisplayMetrics().density);root.setPadding(p,p,p,p);
         TextView title=new TextView(this);title.setText(R.string.td_send_review);root.addView(title);
-        TextView detail=new TextView(this);detail.setText(r.message.title+"\n\n"+r.text);root.addView(detail);
+        detail=new TextView(this);detail.setText(r.message.title+"\n\n"+r.text);root.addView(detail);
         Button send=new Button(this);send.setText(R.string.td_send_now);send.setFilterTouchesWhenObscured(true);root.addView(send);
         send.setOnClickListener(v->{TdHandsFree.Review confirmed=TdHandsFree.consume(this,token);
             if(confirmed!=null)TdAuthorization.INSTANCE.sendHandsFree(confirmed);finish();});
@@ -29,5 +30,5 @@ public final class TdSendReviewActivity extends Activity {
         scroll.addView(root);setContentView(scroll);
     }
     @Override protected void onResume(){super.onResume();ui.post(poll);}
-    @Override protected void onPause(){ui.removeCallbacks(poll);TdHandsFree.cancelIfCurrent(this,token);super.onPause();}
+    @Override protected void onPause(){ui.removeCallbacks(poll);TdHandsFree.cancelIfCurrent(this,token);if(detail!=null)detail.setText("");super.onPause();finish();}
 }

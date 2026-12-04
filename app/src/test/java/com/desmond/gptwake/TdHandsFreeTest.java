@@ -6,6 +6,7 @@ public class TdHandsFreeTest {
         assertEquals(TdHandsFree.CONFIRM,TdHandsFree.match(TdHandsFree.CONFIRM,TdHandsFree.CONFIRM));
         assertNull(TdHandsFree.match("подтверждаю",TdHandsFree.CONFIRM));
         assertNull(TdHandsFree.match(TdHandsFree.CONFIRM,TdHandsFree.CANCEL));
+        assertNull(TdHandsFree.match(TdHandsFree.CONFIRM,null));
     }
     @Test public void revisionBindsRecipient(){
         TdMessages.Snapshot a=new TdMessages.Snapshot(1,2,3,"","",TdMessages.Phase.READY);

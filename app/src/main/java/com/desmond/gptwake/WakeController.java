@@ -207,7 +207,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             }
             lastAcceptedHitMs = now;
             CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);
-            if(!TdHandsFree.command(keyword))TdHandsFree.cancel(ctx);
+            if(TdHandsFree.armed()&&!TdHandsFree.command(keyword))TdHandsFree.cancel(ctx);
+            if(TdHandsFree.armed()&&RussianWakeGate.STANDBY.equals(keyword)){TdHandsFree.end(ctx);TdAuthorization.INSTANCE.disconnect(false);}
             acceptedHits++;
             Measure.event("KWS_HIT", Measure.jstr("keyword", keyword)
                     + "," + Measure.jstr("class", TrialLog.active() ? "TP_USER" : "UNATTRIBUTED")
@@ -847,7 +848,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     }
 
     private void pauseForCommunication() {
-        TdHandsFree.cancel(ctx);
+        if(TdHandsFree.armed())TdHandsFree.cancel(ctx);
         CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);
         set(State.EXTERNAL_COMMUNICATION);
         AudioProbe.setFeeding(false);

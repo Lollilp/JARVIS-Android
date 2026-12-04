@@ -29,9 +29,11 @@ final class RussianWakeEngine {
         java.util.List<String> phrases = new java.util.ArrayList<>(Arrays.asList(PHRASES));
         phrases.addAll(Arrays.asList(RussianWakeGate.DEVICE));
         phrases.addAll(Arrays.asList(RussianWakeGate.GPT_PHRASES));
-        phrases.addAll(Arrays.asList(TdHandsFree.PHRASES));
         return new JSONArray(phrases).toString();
     }
+    private static final String TD_GRAMMAR=tdGrammar();
+    private static String tdGrammar(){JSONArray a=new JSONArray(Arrays.asList(TdHandsFree.PHRASES));a.put("[unk]");return a.toString();}
+    private final Context context;
     private final CommandSnapshot commands;
     private final String customGrammar;
     private final TimerCatalog timers;
@@ -134,15 +136,15 @@ final class RussianWakeEngine {
                     alarms=AlarmCatalog.empty();alarmGrammar=GRAMMAR;L.i("ALARM_RULES_DISABLED setup="+err.getClass().getSimpleName());
                 }
             }
-            RussianWakeEngine engine = new RussianWakeEngine(model, new Vad(assets, cfg),snapshot,customGrammar,timers,timerGrammar,alarms,alarmGrammar);
+            RussianWakeEngine engine = new RussianWakeEngine(context.getApplicationContext(), model, new Vad(assets, cfg),snapshot,customGrammar,timers,timerGrammar,alarms,alarmGrammar);
             ok = true;
             L.i("RU_MODEL_READY");
             return engine;
         } finally { if (!ok) model.close(); }
     }
 
-    private RussianWakeEngine(Model model, Vad vad,CommandSnapshot commands,String customGrammar,TimerCatalog timers,String timerGrammar,AlarmCatalog alarms,String alarmGrammar) {
-        this.model = model; this.vad = vad; this.commands=commands; this.customGrammar=customGrammar;
+    private RussianWakeEngine(Context context,Model model, Vad vad,CommandSnapshot commands,String customGrammar,TimerCatalog timers,String timerGrammar,AlarmCatalog alarms,String alarmGrammar) {
+        this.context=context;this.model = model; this.vad = vad; this.commands=commands; this.customGrammar=customGrammar;
         customHealthy=!commands.phrases().isEmpty();
         this.timers=timers;this.timerGrammar=timerGrammar;timerHealthy=!timers.phrases().isEmpty();
         this.alarms=alarms;this.alarmGrammar=alarmGrammar;alarmHealthy=!alarms.phrases().isEmpty();
@@ -210,7 +212,7 @@ final class RussianWakeEngine {
                         if(tdCapture!=null){
                             boolean ok=false;
                             try{if(tdCapture.equals(TdHandsFree.captureId(context)))ok=TdHandsFree.complete(context,tdCapture,decode(pcm,null));}
-                            catch(Exception|LinkageError ignored){TdHandsFree.cancel(context);}
+                            catch(Exception|LinkageError ignored){TdHandsFree.failCapture(context,tdCapture);}
                             WakeController ctl=WakeService.controller();if(ctl!=null)ctl.tdDraftReady(ok);return null;
                         }
                         if(dictation!=null){
@@ -226,7 +228,7 @@ final class RussianWakeEngine {
                         String free = decode(pcm,null);
                         String hit=null;
                         if(TdHandsFree.armed()&&TdHandsFree.command(free)){
-                            hit=TdHandsFree.match(free,decode(pcm,GRAMMAR));
+                            try{hit=TdHandsFree.match(free,decode(pcm,TD_GRAMMAR));}catch(Exception|LinkageError ignored){hit=null;}
                         }else if(RussianWakeGate.allowed(free)){
                             hit=RussianWakeGate.command(free,decode(pcm,GRAMMAR));
                         }else if(customHealthy&&commands.candidate(free)){

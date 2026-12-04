@@ -52,7 +52,9 @@ public class WakeService extends Service {
         ht.start();
         bg = new Handler(ht.getLooper());
         AudioStateMonitor.install(this);
-        registerReceiver(tdScreenOff,new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF),android.content.Context.RECEIVER_NOT_EXPORTED);
+        android.content.IntentFilter filter=new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF);
+        if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(tdScreenOff,filter,android.content.Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(tdScreenOff,filter);
     }
 
     @Override

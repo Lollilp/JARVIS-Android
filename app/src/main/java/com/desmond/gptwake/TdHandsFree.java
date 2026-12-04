@@ -13,7 +13,6 @@ final class TdHandsFree {
         CANCEL="джарвис отмени сообщение", DISCONNECT="джарвис отключи телеграм";
     static final String[] PHRASES={CHECK,REPLY,REVIEW,CONFIRM,CANCEL,DISCONNECT};
     private static final int NOTIFICATION=7344;
-    private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static volatile boolean armed;
     private static boolean attached;
     private static long handoffUntil,epoch,expires;
@@ -33,7 +32,7 @@ final class TdHandsFree {
         return s!=null&&s.chat!=0&&(s.phase==TdMessages.Phase.READY||s.phase==TdMessages.Phase.SENT||s.phase==TdMessages.Phase.FAILED);
     }
     static synchronized boolean arm(Context c,TdMessages.Snapshot s){
-        if(!unlocked(c)||!CommandStore.editable()||TdVoiceDraft.running()||!ready(s)||TdAuthorization.INSTANCE.state()!=TdAuthorization.State.READY)return false;
+        if(!unlocked(c)||!CommandStore.editable()||TdVoiceDraft.running()||!ready(s)||!same(s,TdAuthorization.INSTANCE.messages())||TdAuthorization.INSTANCE.state()!=TdAuthorization.State.READY)return false;
         end(c);selectedChat=s.chat;armed=true;attached=false;handoffUntil=SystemClock.elapsedRealtime()+60000;return true;
     }
     static synchronized boolean keep(Context c){
@@ -81,6 +80,7 @@ final class TdHandsFree {
             ||!TdMessages.draft(text)||text.length()>200){cancel(c);return false;}
         draft=text.trim();expires=SystemClock.elapsedRealtime()+60000;return true;
     }
+    static synchronized void failCapture(Context c,String id){if(id!=null&&id.equals(capture))cancel(c);}
     static synchronized String ownDraft(Context c){
         maintain(c);return allowed(c)&&capture==null&&!draft.isEmpty()?draft:null;
     }
@@ -90,6 +90,7 @@ final class TdHandsFree {
         try{
             NotificationManager nm=c.getSystemService(NotificationManager.class);
             if(nm==null||!nm.areNotificationsEnabled())return false;
+            if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return false;
             NotificationChannel channel=new NotificationChannel("td_send_review",c.getString(R.string.hf_title),NotificationManager.IMPORTANCE_DEFAULT);
             channel.setShowBadge(false);channel.setLockscreenVisibility(Notification.VISIBILITY_SECRET);nm.createNotificationChannel(channel);
             if(nm.getNotificationChannel("td_send_review").getImportance()==NotificationManager.IMPORTANCE_NONE)return false;
@@ -100,7 +101,7 @@ final class TdHandsFree {
                 .setContentTitle(c.getString(R.string.hf_title)).setContentText(c.getString(R.string.hf_review_notice))
                 .setContentIntent(pending).setVisibility(NotificationCompat.VISIBILITY_SECRET).setLocalOnly(true).setSilent(true)
                 .setAutoCancel(true).setTimeoutAfter(30000).build());
-            String issued=token;Context app=c.getApplicationContext();MAIN.postDelayed(()->cancelIfCurrent(app,issued),30000);
+            String issued=token;Context app=c.getApplicationContext();new Handler(Looper.getMainLooper()).postDelayed(()->cancelIfCurrent(app,issued),30000);
             return true;
         }catch(RuntimeException ex){cancel(c);return false;}
     }

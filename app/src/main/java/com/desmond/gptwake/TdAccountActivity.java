@@ -65,9 +65,10 @@ public final class TdAccountActivity extends Activity {
         button(R.string.td_clear_chat,()->{clearMessages();auth.clearChat();});
         button(R.string.td_refresh_chat,()->auth.refreshMessages());
         button(R.string.hf_enable,()->{
-            if(!hasWindowFocus()||voice!=null||!TdHandsFree.ready(auth.messages())){toast();return;}
+            TdMessages.Snapshot selected=auth.messages();
+            if(!hasWindowFocus()||voice!=null||!TdHandsFree.ready(selected)||displayed==null||!TdHandsFree.same(selected,displayed)){toast();return;}
             new AlertDialog.Builder(this).setMessage(R.string.hf_enable_help).setNegativeButton(R.string.editor_cancel,null)
-                .setPositiveButton(R.string.hf_enable,(d,w)->{if(TdHandsFree.arm(this,auth.messages()))finish();else toast();}).show();
+                .setPositiveButton(R.string.hf_enable,(d,w)->{if(TdHandsFree.arm(this,selected))finish();else toast();}).show();
         });
         chatStatus=label(R.string.td_wait);incoming=new TextView(this);incoming.setTextIsSelectable(false);root.addView(incoming);
         draft=field(R.string.telegram_draft,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);

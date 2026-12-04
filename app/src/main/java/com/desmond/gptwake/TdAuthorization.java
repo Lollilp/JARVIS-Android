@@ -24,12 +24,12 @@ final class TdAuthorization {
     private boolean messageAllowed(){return state==State.READY&&unlocked(ctx)&&((foreground&&CommandStore.editable())||TdHandsFree.keep(ctx));}
     private void messageTask(Throwing task){if(!messageAllowed())return;queue.add(()->{if(!messageAllowed())return;try{task.run();}catch(Exception|LinkageError ex){messages.reset(client);errorCode=-3;}});}
     private interface Throwing {void run()throws Exception;}
-    void selectChat(String name){messageTask(()->messages.select(client,name));}
+    void selectChat(String name){messageTask(()->{if(foreground&&CommandStore.editable())messages.select(client,name);});}
     void refreshMessages(){messageTask(messages::refresh);}
     void messageDisplayed(long id){messageTask(()->{if(foreground&&CommandStore.editable())messages.displayed(id);});}
     void sendHandsFree(TdHandsFree.Review r){messageTask(()->{if(TdHandsFree.validEpoch(ctx,r.epoch)&&!messages.confirm(r.message.chat,r.message.id,r.message.revision,r.text))errorCode=-4;});}
-    void clearChat(){messageTask(()->messages.reset(client));}
-    void sendConfirmed(long chat,long id,long revision,String text){messageTask(()->{if(!messages.confirm(chat,id,revision,text))errorCode=-4;});}
+    void clearChat(){messageTask(()->{if(foreground&&CommandStore.editable())messages.reset(client);});}
+    void sendConfirmed(long chat,long id,long revision,String text){messageTask(()->{if(!foreground||!CommandStore.editable()||!messages.confirm(chat,id,revision,text))errorCode=-4;});}
     private volatile long backgroundAt;
     private Context ctx;
     private int client;
