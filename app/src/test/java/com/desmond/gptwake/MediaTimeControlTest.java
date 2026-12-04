@@ -21,7 +21,7 @@ public class MediaTimeControlTest {
         assertEquals(AlarmClock.ACTION_SET_ALARM,i.getAction());
         assertEquals(7,i.getIntExtra(AlarmClock.EXTRA_HOUR,-1));
         assertEquals(30,i.getIntExtra(AlarmClock.EXTRA_MINUTES,-1));
-        assertFalse(i.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI,true));
+        assertTrue(i.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI,false));
         assertThrows(IllegalArgumentException.class,()->MediaTimeControl.alarmIntent(1440));
         assertEquals(MediaTimeControl.Result.UNAVAILABLE,MediaTimeControl.media(null,CommandRegistry.Action.MEDIA_PLAY));
     }

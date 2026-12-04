@@ -79,7 +79,7 @@ public final class MediaTimeControl {
         return new Intent(AlarmClock.ACTION_SET_ALARM)
             .putExtra(AlarmClock.EXTRA_HOUR,minuteOfDay/60)
             .putExtra(AlarmClock.EXTRA_MINUTES,minuteOfDay%60)
-            .putExtra(AlarmClock.EXTRA_SKIP_UI,false).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            .putExtra(AlarmClock.EXTRA_SKIP_UI,true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
     static synchronized Result alarm(Context c,int minuteOfDay){
         try{
@@ -108,7 +108,7 @@ public final class MediaTimeControl {
             if(!unlocked(c)||!DirectAppLaunch.hasPermission(c)||!alarmEnabled(c)||!WakeService.isForegroundNow()||communicating())return Result.FAILED;
             recentAlarms.put(minuteOfDay,now);
             c.startActivity(intent);
-            L.i("SYSTEM_ALARM_REQUESTED");return Result.REQUESTED;
+            L.i("SYSTEM_ALARM_REQUESTED skipUi=true handler="+selected.activityInfo.packageName);return Result.REQUESTED;
         }catch(Exception e){L.i("SYSTEM_ALARM_FAILED");return Result.FAILED;}
     }
 }

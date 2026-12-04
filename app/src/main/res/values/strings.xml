@@ -145,7 +145,7 @@
     <string name="neural_failed">Voice unavailable or listening active.</string>
     <string name="neural_done">Preview finished; check audio.</string>
     <string name="editor_title">My commands</string>
-    <string name="editor_alpha">BETA 2 · TIME CONTROL</string>
+    <string name="editor_alpha">BETA 2.1 · ALARM FIX</string>
     <string name="editor_count">Rules: %1$d / %2$d</string>
     <string name="editor_empty">No custom rules yet.</string>
     <string name="editor_add">Add</string>
@@ -223,7 +223,7 @@
     <string name="timer_duplicate">Repeated timer request suppressed.</string>
     <string name="media_suspended">Media control is suspended in this build. Saved media rules are retained but inactive.</string>
     <string name="alarm_toggle">Enable voice alarms</string>
-    <string name="alarm_help">Russian fixed phrases: Джарвис, будильник на семь часов тридцать минут. 24-hour time. Clock may set an alarm immediately; check its time and date. Dismiss does not cancel it.</string>
+    <string name="alarm_help">Russian fixed phrases: Джарвис, будильник на семь часов тридцать минут. 24-hour time. Requests direct creation without a confirmation screen. Clock may reuse an existing alarm or remove a one-time alarm after dismissal. Verify time and date in Clock. Dismiss does not cancel it.</string>
     <string name="alarm_conflicts">Alarm phrases conflicting with saved rules: %1$d.</string>
     <string name="alarm_requested">Requesting an alarm for %1$02d:%2$02d. Check Clock, sir.</string>
     <string name="alarm_unavailable">No unambiguous alarm handler available.</string>

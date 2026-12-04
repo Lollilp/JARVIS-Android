@@ -130,7 +130,7 @@
     <string name="neural_failed">音声が利用不可、または待機中。</string>
     <string name="neural_done">試聴完了。音声を確認してください。</string>
     <string name="editor_title">マイコマンド</string>
-    <string name="editor_alpha">BETA 2 · TIME CONTROL</string>
+    <string name="editor_alpha">BETA 2.1 · ALARM FIX</string>
     <string name="editor_count">ルール: %1$d / %2$d</string>
     <string name="editor_empty">カスタムルールはありません。</string>
     <string name="editor_add">追加</string>
@@ -208,7 +208,7 @@
     <string name="timer_duplicate">重複タイマー要求を拒否しました。</string>
     <string name="media_suspended">メディア制御は停止中です。保存ルールは保持されます。</string>
     <string name="alarm_toggle">音声アラームを有効にする</string>
-    <string name="alarm_help">ロシア語の定型句で24時間制の時刻を指定。時計が直ちに設定する場合があります。時刻と日付を確認してください。</string>
+    <string name="alarm_help">ロシア語の定型句で24時間制の時刻を指定。確認画面なしの設定を要求します。既存のアラームを再利用する場合や、一度限りのアラームを終了後に削除する場合があります。時計で確認してください。</string>
     <string name="alarm_conflicts">保存ルールとの競合: %1$d。</string>
     <string name="alarm_requested">%1$02d:%2$02d のアラームを要求しました。時計を確認してください。</string>
     <string name="alarm_unavailable">アラームアプリを特定できません。</string>

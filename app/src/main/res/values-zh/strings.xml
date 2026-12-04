@@ -145,7 +145,7 @@
     <string name="neural_failed">声音不可用或正在监听。</string>
     <string name="neural_done">试听结束，请检查声音。</string>
     <string name="editor_title">我的命令</string>
-    <string name="editor_alpha">BETA 2 · TIME CONTROL</string>
+    <string name="editor_alpha">BETA 2.1 · ALARM FIX</string>
     <string name="editor_count">规则：%1$d / %2$d</string>
     <string name="editor_empty">暂无自定义规则。</string>
     <string name="editor_add">添加</string>
@@ -223,7 +223,7 @@
     <string name="timer_duplicate">已拒绝重复计时器请求。</string>
     <string name="media_suspended">媒体控制暂时停用，保留已保存规则。</string>
     <string name="alarm_toggle">启用语音闹钟</string>
-    <string name="alarm_help">使用俄语固定句式指定24小时制时间。时钟可能立即设置闹钟，请检查时间和日期。取消命令不会取消闹钟。</string>
+    <string name="alarm_help">使用俄语固定句式指定24小时制时间。请求直接设置，无需确认界面。时钟可能重用已有闹钟，或在关闭一次性闹钟后删除它。请核对时间和日期。</string>
     <string name="alarm_conflicts">与已保存规则冲突：%1$d。</string>
     <string name="alarm_requested">请求 %1$02d:%2$02d 的闹钟，请检查时钟。</string>
     <string name="alarm_unavailable">没有明确可用的闹钟应用。</string>
