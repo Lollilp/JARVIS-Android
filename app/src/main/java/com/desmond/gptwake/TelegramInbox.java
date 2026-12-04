@@ -76,7 +76,7 @@ public final class TelegramInbox {
         final String key,pkg,sender,text; final long posted,stamp; final boolean replyable;
         final String fingerprint;
         Message(String k,String p,String s,String t,long at,long stamp,boolean canReply){
-            key=k;pkg=p;sender=s;text=t;posted=at;this.stamp=stamp;replyable=canReply;fingerprint=digest(s+"\\u0000"+t);
+            key=k;pkg=p;sender=s;text=t;posted=at;this.stamp=stamp;replyable=canReply;fingerprint=digest(s.length()+":"+s+t);
         }
         private Message(Message m){key=m.key;pkg=m.pkg;sender="";text="";posted=m.posted;stamp=m.stamp;replyable=m.replyable;fingerprint=m.fingerprint;}
         Message reference(){return new Message(this);}

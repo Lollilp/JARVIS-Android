@@ -11,7 +11,7 @@ import static org.junit.Assert.*;
 public class TelegramInboxTest {
     private StatusBarNotification item(String pkg,int flags,int visibility){
         Notification n=new Notification();n.flags=flags;n.category=Notification.CATEGORY_MESSAGE;n.visibility=visibility;
-        return new StatusBarNotification(pkg,pkg,1,null,10000,0,n,android.os.Process.myUserHandle(),null,1000);
+        return new StatusBarNotification(pkg,pkg,1,null,10000,0,0,n,android.os.Process.myUserHandle(),1000);
     }
     @Test public void onlyTelegramMessageNotifications(){
         assertTrue(TelegramInbox.eligible(item("org.telegram.messenger",0,Notification.VISIBILITY_PRIVATE)));
