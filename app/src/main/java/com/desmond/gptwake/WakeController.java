@@ -443,7 +443,14 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                     if(TdHandsFree.inboxMode()){
                         TdInbox.Snapshot report=TdAuthorization.INSTANCE.inbox();TdInboxReviewActivity.offer(ctx);
                         if(!report.active||!report.connected)tdSpeak(R.string.inbox_sync);
-                        else TdHandsFree.voiceStatus(TdInboxSpeech.speak(ctx,report,()->stopped.get()||hasCommunication()||!TdHandsFree.inboxMode()||!TdHandsFree.allowed(ctx)||TdAuthorization.INSTANCE.inbox()!=report)?"INBOX_SPOKEN":"INBOX_AUDIO_SKIPPED");
+                        else {
+                            TdHandsFree.voiceStatus("INBOX_REPORT");
+                            boolean spoken=TdInboxSpeech.speak(ctx,report,()->stopped.get()||hasCommunication()||!TdHandsFree.inboxMode()||!TdHandsFree.allowed(ctx)||!TdInbox.sameReport(report,TdAuthorization.INSTANCE.inbox()));
+                            if(spoken)TdHandsFree.voiceStatus("INBOX_SPOKEN");
+                            else if(TdHandsFree.allowed(ctx)&&TdHandsFree.inboxMode()){
+                                L.i("INBOX_REPORT_NOT_COMPLETED");tdSpeak(R.string.inbox_open);
+                            }
+                        }
                     }else tdSpeak(TdAuthorization.INSTANCE.messages().id!=0?R.string.hf_has_message:R.string.hf_no_message);break;
                 case TdHandsFree.REPLY:
                     if(TdHandsFree.inboxMode()){tdSpeak(R.string.inbox_reply_manual);break;}
@@ -472,7 +479,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             lastTdAlert=now;set(State.MIC_HANDOFF);
             handoff(()->{
                 if(state!=State.MIC_HANDOFF||stopped.get())return;
-                if(TdHandsFree.allowed(ctx))tdSpeak(R.string.hf_arrival);
+                if(TdHandsFree.allowed(ctx)){if(TdHandsFree.inboxMode())TdInboxReviewActivity.offer(ctx);tdSpeak(R.string.hf_arrival);}
                 if(!stopped.get())reacquire();
             });
         });

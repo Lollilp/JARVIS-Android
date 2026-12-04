@@ -30,6 +30,7 @@ public final class TdInboxReviewActivity extends Activity {
         if(!TdHandsFree.inboxMode()||!TdHandsFree.allowed(TdInboxReviewActivity.this)){text.setText("");finish();return;}
         TdInbox.Snapshot s=TdAuthorization.INSTANCE.inbox();
         if(last!=s){last=s;StringBuilder b=new StringBuilder();
+            if(!s.active||!s.connected)b.append(getString(R.string.inbox_sync)).append("\\n\\n");
             b.append(getString(s.complete?R.string.inbox_counts:R.string.inbox_partial_counts,s.total,s.rows.size())).append("\n\n");
             for(TdInbox.Row row:s.rows)b.append(row.name).append(" — ").append(row.count).append('\n');
             text.setText(b.toString());}

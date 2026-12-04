@@ -17,6 +17,7 @@ public final class TdHandsFree {
     private static final int NOTIFICATION=7344;
     private static volatile boolean armed,smartInbox;
     static boolean inboxMode(){return armed&&smartInbox;}
+    public static boolean inboxAvailable(Context c){return inboxMode()&&allowed(c);}
     private static volatile String lastStatus="IDLE";
     private static volatile String lastVoice="NONE",lastAsr="NONE",vocabulary="NOT_LOADED";
     private static final java.util.concurrent.atomic.AtomicInteger segments=new java.util.concurrent.atomic.AtomicInteger();
@@ -27,7 +28,7 @@ public final class TdHandsFree {
     static void status(String value){if(!value.equals(lastStatus)){lastStatus=value;L.i("HF_STATUS "+value);}}
     static void voiceStatus(String value){lastVoice=value;L.i("HF_VOICE "+value);}
     static synchronized void received(){received++;L.i("HF_INCOMING count="+received);}
-    public static String diagnostics(){WakeController ctl=WakeService.controller();return "TDLib="+TdAuthorization.INSTANCE.state().name()+" | HF="+lastStatus+" | MIC="+(ctl==null?"OFF":ctl.state().name())+" | MODE="+(inboxMode()?"INBOX":"SELECTED")+" | RX="+received+" | ASR="+lastAsr+" | SEG="+segments.get()+" | VOCAB="+vocabulary+" | VOICE="+lastVoice;}
+    public static String diagnostics(){WakeController ctl=WakeService.controller();return "TDLib="+TdAuthorization.INSTANCE.state().name()+" | HF="+lastStatus+" | MIC="+(ctl==null?"OFF":ctl.state().name())+" | MODE="+(inboxMode()?"INBOX":armed?"SELECTED":"OFF")+" | INBOX="+TdAuthorization.INSTANCE.inboxDiagnostic()+" | RX="+received+" | ASR="+lastAsr+" | SEG="+segments.get()+" | VOCAB="+vocabulary+" | VOICE="+lastVoice;}
     private static boolean attached;
     private static long handoffUntil,epoch,expires;
     private static long selectedChat;

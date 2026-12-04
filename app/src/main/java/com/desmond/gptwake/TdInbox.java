@@ -21,6 +21,14 @@ final class TdInbox {
     private static final Snapshot EMPTY=new Snapshot(Collections.emptyList(),0,false,false,false);
     private volatile Snapshot snapshot=EMPTY;
     Snapshot snapshot(){return snapshot;}
+    private volatile String diagnostic="OFF";
+    String diagnostic(){return diagnostic;}
+    static boolean sameReport(Snapshot a,Snapshot b){
+        if(a==b)return true;
+        if(!b.active||!b.connected||a.complete!=b.complete||a.total!=b.total||a.rows.size()!=b.rows.size())return false;
+        for(int i=0;i<a.rows.size();i++){Row x=a.rows.get(i),y=b.rows.get(i);if(x.id!=y.id||x.count!=y.count||!x.name.equals(y.name))return false;}
+        return true;
+    }
     private static final class Entry {
         long user;String title;int count,lists;boolean permitted;
     }
@@ -28,6 +36,7 @@ final class TdInbox {
     private final Map<Long,Boolean> users=new HashMap<>();
     private final Set<Long> known=new HashSet<>();
     private final LinkedHashSet<Long> missing=new LinkedHashSet<>();
+    private final Map<Long,Integer> listHints=new HashMap<>();
     private boolean active,connected,partial,dirty,listed,resolveDirty,baselineReady,alertPending;
     private final Set<Long> userRefs=new HashSet<>();
     boolean takeAlert(){boolean value=alertPending;alertPending=false;return value;}
@@ -59,7 +68,7 @@ final class TdInbox {
     private static JSONObject q(String type)throws JSONException{return new JSONObject().put("@type",type);}
     void reset(){
         active=false;connected=false;partial=false;dirty=false;listed=false;resolveDirty=false;baselineReady=false;alertPending=false;userRefs.clear();client=0;stage=0;pages=0;me=0;requested=0;deadline=0;nextRequest=0;pending="";kind="";
-        chats.clear();users.clear();known.clear();missing.clear();snapshot=EMPTY;
+        chats.clear();users.clear();known.clear();missing.clear();listHints.clear();snapshot=EMPTY;diagnostic="OFF";
     }
     void start(int c,boolean online){
         reset();client=c;active=true;connected=online;dirty=true;publish();
@@ -76,6 +85,7 @@ final class TdInbox {
         Entry x=new Entry();x.user=c.optJSONObject("type").optLong("user_id");x.title=name(c.optString("title",""));
         x.count=Math.max(0,c.optInt("unread_count",0));x.lists=positions(c.optJSONArray("positions"));
         JSONArray lists=c.optJSONArray("chat_lists");if(lists!=null)for(int i=0;i<lists.length();i++)x.lists|=list(lists.optJSONObject(i));
+        Integer hint=listHints.remove(id);if(hint!=null)x.lists|=hint;
         x.permitted=chatAllowed(c);chats.put(id,x);if(userRefs.size()<LIMIT)userRefs.add(x.user);dirty=true;resolveDirty=true;
     }
     private void user(JSONObject u){
@@ -93,7 +103,7 @@ final class TdInbox {
         if("me".equals(kind)){stage=5;listed=true;}
         else if("load".equals(kind)){stage++;pages=0;}
         else if("list".equals(kind)){stage++;pages=0;}
-        else if("chat".equals(kind))missing.remove(requested);
+        else if("chat".equals(kind)){missing.remove(requested);listHints.remove(requested);}
         else if("user".equals(kind))users.put(requested,false);
         pending="";kind="";
     }
@@ -116,6 +126,7 @@ final class TdInbox {
             }
         }
         if(dirty)publish();
+        diagnostic="STAGE:"+stage+",ONLINE:"+(connected?1:0)+",KNOWN:"+known.size()+",PRIVATE:"+chats.size()+",ROWS:"+snapshot.rows.size()+",UNREAD:"+snapshot.total+",COMPLETE:"+(snapshot.complete?1:0)+",PENDING:"+(kind.isEmpty()?"NONE":kind);
     }
     private void publish(){
         List<Row> rows=new ArrayList<>();long count=0;boolean unknown=false;
@@ -149,10 +160,10 @@ final class TdInbox {
                         JSONArray ids=v.optJSONArray("chat_ids");
                         if(!"chats".equals(type)||ids==null){partial=true;break;}
                         if(ids.length()>=LIMIT||v.optInt("total_count",0)>ids.length())partial=true;
-                        for(int i=0;i<ids.length();i++){long id=ids.optLong(i);if(id!=0&&!known.contains(id)){
-                            if(missing.size()+known.size()<LIMIT)missing.add(id);else partial=true;}}
+                        for(int i=0;i<ids.length();i++){long id=ids.optLong(i);if(id!=0&&chats.containsKey(id)){Entry x=chats.get(id);x.lists|=stage==2?1:2;resolveDirty=true;}if(id!=0&&!known.contains(id)){
+                            if(missing.contains(id)||missing.size()+known.size()<LIMIT){missing.add(id);listHints.put(id,listHints.getOrDefault(id,0)|(stage==2?1:2));}else partial=true;}}
                         break;
-                    case "chat":if("chat".equals(type)&&v.optLong("id")==requested)chat(v);else{partial=true;missing.remove(requested);}break;
+                    case "chat":if("chat".equals(type)&&v.optLong("id")==requested)chat(v);else{partial=true;missing.remove(requested);listHints.remove(requested);}break;
                     case "user":if("user".equals(type)&&v.optLong("id")==requested)user(v);else{partial=true;users.put(requested,false);}break;
                     default:break;
                 }

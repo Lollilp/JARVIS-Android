@@ -58,7 +58,7 @@ final class TdInboxSpeech {
             .setAudioAttributes(attrs).setOnAudioFocusChangeListener(v->{if(v<0)lost.set(true);}).build();
         AudioTrack track=null;boolean focused=false;
         try{
-            if(blocked.getAsBoolean())return false;
+            if(blocked.getAsBoolean()){TdHandsFree.voiceStatus("INBOX_AUDIO_BLOCKED");return false;}
             TdInboxSpeech a=new TdInboxSpeech(c);a.fixed("sir");
             if(!s.complete)a.fixed("partial");
             a.fixed("messages");a.number(s.total);a.fixed("chats");a.number(s.rows.size());
@@ -80,11 +80,12 @@ final class TdInboxSpeech {
             track=new AudioTrack.Builder().setAudioAttributes(attrs).setAudioFormat(new AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                 .setBufferSizeInBytes(pcm.length).setTransferMode(AudioTrack.MODE_STATIC).build();
-            if(track.getState()!=AudioTrack.STATE_INITIALIZED||track.write(pcm,0,pcm.length)!=pcm.length||blocked.getAsBoolean())return false;
-            track.play();long end=SystemClock.elapsedRealtime()+pcm.length*1000L/(RATE*2)+500;
+            if(track.getState()==AudioTrack.STATE_UNINITIALIZED||blocked.getAsBoolean()){TdHandsFree.voiceStatus("INBOX_TRACK_INIT_FAIL");return false;}
+            if(track.write(pcm,0,pcm.length)!=pcm.length||track.getState()!=AudioTrack.STATE_INITIALIZED||blocked.getAsBoolean()){TdHandsFree.voiceStatus("INBOX_TRACK_WRITE_FAIL");return false;}
+            track.play();TdHandsFree.voiceStatus("INBOX_PLAYING");long end=SystemClock.elapsedRealtime()+pcm.length*1000L/(RATE*2)+500;
             while(!blocked.getAsBoolean()&&track.getPlaybackHeadPosition()<pcm.length/2&&SystemClock.elapsedRealtime()<end)Thread.sleep(40);
             return !blocked.getAsBoolean()&&track.getPlaybackHeadPosition()>=pcm.length/2;
-        }catch(Exception|LinkageError ex){return false;}
+        }catch(Exception|LinkageError ex){TdHandsFree.voiceStatus("INBOX_AUDIO_ERROR_"+ex.getClass().getSimpleName());return false;}
         finally{if(track!=null){try{track.stop();}catch(RuntimeException ignored){}track.release();}if(focused)am.abandonAudioFocusRequest(focus);}
     }
 }

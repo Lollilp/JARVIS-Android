@@ -32,7 +32,7 @@ public class WakeService extends Service {
     private static final AtomicBoolean FOREGROUND = new AtomicBoolean(false);
     private HandlerThread ht;
     private final android.content.BroadcastReceiver tdScreenOff=new android.content.BroadcastReceiver(){
-        @Override public void onReceive(android.content.Context c,Intent i){if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())&&TdHandsFree.armed()){TdHandsFree.end(c);TdAuthorization.INSTANCE.disconnect(false);}}
+        @Override public void onReceive(android.content.Context c,Intent i){if(Intent.ACTION_SCREEN_OFF.equals(i.getAction()))TdAuthorization.INSTANCE.screenOff(c);}
     };
     private Handler bg;
     private static volatile WakeController controller;

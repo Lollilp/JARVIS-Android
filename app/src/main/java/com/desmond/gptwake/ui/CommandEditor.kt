@@ -214,6 +214,9 @@ internal fun CommandEditor(ui: WakeUiState) {
                 while(true){value=com.desmond.gptwake.TdHandsFree.diagnostics();kotlinx.coroutines.delay(500)}
             }
             Text(hfDiagnostic,style=MaterialTheme.typography.bodySmall)
+            OutlinedButton(enabled=hfDiagnostic.contains("MODE=INBOX")&&com.desmond.gptwake.TdHandsFree.inboxAvailable(context),onClick={
+                context.startActivity(android.content.Intent(context,com.desmond.gptwake.TdInboxReviewActivity::class.java))
+            }){Text(stringResource(R.string.inbox_open))}
             OutlinedButton(enabled=editable,onClick={
                 context.startActivity(android.content.Intent(context,com.desmond.gptwake.TdAccountActivity::class.java))
             }){Text(stringResource(R.string.td_account_title))}

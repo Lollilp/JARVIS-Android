@@ -19,5 +19,13 @@ public class TdInboxTest {
         JSONObject u=new JSONObject().put("@type","user").put("id",8).put("have_access",true).put("type",new JSONObject().put("@type","userTypeRegular"));
         assertTrue(TdInbox.userAllowed(u,9));assertFalse(TdInbox.userAllowed(u,8));u.put("type",new JSONObject().put("@type","userTypeBot"));assertFalse(TdInbox.userAllowed(u,9));
     }
+    @Test public void equivalentReportsDoNotInterruptAudio(){
+        TdInbox.Row r=new TdInbox.Row(7,"Alex",2);
+        TdInbox.Snapshot a=new TdInbox.Snapshot(java.util.Collections.singletonList(r),2,true,true,true);
+        TdInbox.Snapshot b=new TdInbox.Snapshot(java.util.Collections.singletonList(new TdInbox.Row(7,"Alex",2)),2,true,true,true);
+        assertTrue(TdInbox.sameReport(a,b));
+        assertFalse(TdInbox.sameReport(a,new TdInbox.Snapshot(java.util.Collections.emptyList(),0,true,true,true)));
+        assertFalse(TdInbox.sameReport(a,new TdInbox.Snapshot(b.rows,2,true,false,true)));
+    }
     @Test public void safeName(){assertEquals("a b",TdInbox.name("a\nb"));assertEquals("w_430",TdInboxSpeech.key("а"));}
 }
