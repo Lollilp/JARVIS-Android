@@ -36,8 +36,8 @@ public final class CommandRegistry {
     private CommandRegistry(){}
     public static String normalize(String raw){
         if(raw==null || raw.length()>256)throw new Invalid(Error.PHRASE);
-        return raw.strip().toLowerCase(Locale.ROOT).replaceFirst("^джарвис\\s*,\\s*","джарвис ")
-            .replaceAll("\\s+"," ").strip();
+        return raw.trim().toLowerCase(Locale.ROOT).replaceFirst("^джарвис\\s*,\\s*","джарвис ")
+            .replaceAll("\\s+"," ").trim();
     }
     private static String key(String s){return s.replace('ё','е');}
     private static boolean reserved(String s){
@@ -55,7 +55,7 @@ public final class CommandRegistry {
         if(action==null)throw new Invalid(Error.ACTION);
         if(reply==null||reply.length()>MAX_REPLY||reply.codePoints().anyMatch(Character::isISOControl))
             throw new Invalid(Error.REPLY);
-        String r=reply.strip();
+        String r=reply.trim();
         if(!action.customReply&&!r.isEmpty())throw new Invalid(Error.REPLY);
         return new Rule(id,p,action,enabled,r);
     }
