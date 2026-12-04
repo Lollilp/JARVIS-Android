@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3 Time Control</string>
+    <string name="app_name">JARVIS 2.4 Telegram Beta 1</string>
     <string name="tagline">Offline wake word · opens ChatGPT voice</string>
 
     <string name="status_title">Status</string>
@@ -145,7 +145,7 @@
     <string name="neural_failed">Voice unavailable or listening active.</string>
     <string name="neural_done">Preview finished; check audio.</string>
     <string name="editor_title">My commands</string>
-    <string name="editor_alpha">ALPHA · COMMUNICATIONS</string>
+    <string name="editor_alpha">BETA 1 · TELEGRAM</string>
     <string name="editor_count">Rules: %1$d / %2$d</string>
     <string name="editor_empty">No custom rules yet.</string>
     <string name="editor_add">Add</string>
@@ -240,4 +240,15 @@
     <string name="call_pick">Choose a contact number</string>
     <string name="call_pick_failed">Selection unavailable. Enter the number manually.</string>
     <string name="call_transfer">Call numbers are omitted from exports and must be assigned again after import. Voice phrases may contain names.</string>
+    <string name="telegram_title">Telegram</string>
+    <string name="telegram_toggle">Enable Telegram voice chat preparation</string>
+    <string name="telegram_help">Assign a phrase to a public @username or international +phone. Unlock, review the notification, and enter an optional draft. Send manually in Telegram.</string>
+    <string name="telegram_review">Review</string>
+    <string name="telegram_offer">Review the Telegram request in the notification.</string>
+    <string name="telegram_unavailable">Telegram request unavailable or expired.</string>
+    <string name="telegram_confirm">Open Telegram chat for %1$s? Check the recipient and send manually.</string>
+    <string name="telegram_open">Open Telegram</string>
+    <string name="telegram_target">@username or +phone</string>
+    <string name="telegram_draft">Draft (optional)</string>
+    <string name="telegram_transfer">Telegram targets are excluded from exports and must be assigned again after import. Phrases may contain names.</string>
 </resources>

@@ -39,11 +39,11 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.desmond.gptwake.jarvis24alpha"
+        applicationId = "com.desmond.gptwake.jarvis24telegrambeta1"
         minSdk = 32
         targetSdk = 36
-        versionCode = 31
-        versionName = "2.4-communications-alpha"
+        versionCode = 32
+        versionName = "2.4-telegram-beta1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += "arm64-v8a"

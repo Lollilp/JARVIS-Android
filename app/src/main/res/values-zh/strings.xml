@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3 Time Control</string>
+    <string name="app_name">JARVIS 2.4 Telegram Beta 1</string>
     <string name="tagline">离线唤醒词 · 呼出 ChatGPT 语音</string>
 
     <string name="status_title">状态</string>
@@ -145,7 +145,7 @@
     <string name="neural_failed">声音不可用或正在监听。</string>
     <string name="neural_done">试听结束，请检查声音。</string>
     <string name="editor_title">我的命令</string>
-    <string name="editor_alpha">ALPHA · COMMUNICATIONS</string>
+    <string name="editor_alpha">BETA 1 · TELEGRAM</string>
     <string name="editor_count">规则：%1$d / %2$d</string>
     <string name="editor_empty">暂无自定义规则。</string>
     <string name="editor_add">添加</string>
@@ -240,4 +240,15 @@
     <string name="call_pick">选择联系人号码</string>
     <string name="call_pick_failed">选择失败，请手动输入号码。</string>
     <string name="call_transfer">导出不含通话号码，导入后需重新设置。短语可能包含姓名。</string>
+    <string name="telegram_title">Telegram</string>
+    <string name="telegram_toggle">启用 Telegram 语音聊天准备</string>
+    <string name="telegram_help">将短语与公开用户名或国际电话号码关联。解锁后确认通知，输入草稿，并在 Telegram 中手动发送。</string>
+    <string name="telegram_review">查看</string>
+    <string name="telegram_offer">请在通知中确认 Telegram 请求。</string>
+    <string name="telegram_unavailable">Telegram 请求不可用或已过期。</string>
+    <string name="telegram_confirm">打开 %1$s 的 Telegram 聊天？请检查收件人并手动发送。</string>
+    <string name="telegram_open">打开 Telegram</string>
+    <string name="telegram_target">@用户名 或 +电话号码</string>
+    <string name="telegram_draft">草稿（可选）</string>
+    <string name="telegram_transfer">Telegram 收件人不会导出，导入后需重新设置。短语可能包含姓名。</string>
 </resources>

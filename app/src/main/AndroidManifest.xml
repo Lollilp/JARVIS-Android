@@ -17,6 +17,8 @@
         android:required="true" />
 
     <queries>
+        <package android:name="org.telegram.messenger" />
+        <package android:name="org.telegram.messenger.web" />
         <intent><action android:name="android.intent.action.DIAL" /><data android:scheme="tel" /></intent>
         <intent><action android:name="android.intent.action.PICK" /><data android:mimeType="vnd.android.cursor.dir/phone_v2" /></intent>
         <intent><action android:name="android.intent.action.SET_TIMER" /></intent>
@@ -47,6 +49,7 @@
         </activity>
 
 
+        <activity android:name=".TelegramConfirmActivity" android:exported="false" android:excludeFromRecents="true" />
         <activity android:name=".CallConfirmActivity" android:exported="false" android:excludeFromRecents="true" />
         <activity android:name=".AppConfirmActivity" android:exported="false" android:excludeFromRecents="true" />
 

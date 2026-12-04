@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3 Time Control</string>
+    <string name="app_name">JARVIS 2.4 Telegram Beta 1</string>
     <string name="tagline">オフラインのウェイクワードで ChatGPT 音声を起動</string>
     <string name="status_title">状態</string>
     <string name="action_start">開始</string>
@@ -130,7 +130,7 @@
     <string name="neural_failed">音声が利用不可、または待機中。</string>
     <string name="neural_done">試聴完了。音声を確認してください。</string>
     <string name="editor_title">マイコマンド</string>
-    <string name="editor_alpha">ALPHA · COMMUNICATIONS</string>
+    <string name="editor_alpha">BETA 1 · TELEGRAM</string>
     <string name="editor_count">ルール: %1$d / %2$d</string>
     <string name="editor_empty">カスタムルールはありません。</string>
     <string name="editor_add">追加</string>
@@ -225,4 +225,15 @@
     <string name="call_pick">連絡先の番号を選択</string>
     <string name="call_pick_failed">番号を手動で入力してください。</string>
     <string name="call_transfer">番号はエクスポートされません。インポート後に再設定してください。フレーズに名前が含まれることがあります。</string>
+    <string name="telegram_title">Telegram</string>
+    <string name="telegram_toggle">Telegram チャットの音声準備を有効にする</string>
+    <string name="telegram_help">公開ユーザー名または国際電話番号にフレーズを割り当てます。通知を確認して下書きを入力し、Telegram で手動送信します。</string>
+    <string name="telegram_review">確認</string>
+    <string name="telegram_offer">通知で Telegram の要求を確認してください。</string>
+    <string name="telegram_unavailable">Telegram の要求は無効または期限切れです。</string>
+    <string name="telegram_confirm">%1$s の Telegram チャットを開きますか。宛先を確認し手動送信してください。</string>
+    <string name="telegram_open">Telegram を開く</string>
+    <string name="telegram_target">@ユーザー名 または +電話番号</string>
+    <string name="telegram_draft">下書き（任意）</string>
+    <string name="telegram_transfer">Telegram の宛先はエクスポートされません。インポート後に再設定してください。</string>
 </resources>

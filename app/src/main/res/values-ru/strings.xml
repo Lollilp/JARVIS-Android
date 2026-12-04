@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3 Time Control</string>
+    <string name="app_name">JARVIS 2.4 Telegram Beta 1</string>
     <string name="tagline">Локальная активация · голосовой режим ChatGPT</string>
     <string name="status_title">Состояние</string>
     <string name="action_start">Начать</string>
@@ -130,7 +130,7 @@
     <string name="neural_failed">Голос недоступен или прослушивание активно.</string>
     <string name="neural_done">Пробное чтение завершено; проверьте звук.</string>
     <string name="editor_title">Мои команды</string>
-    <string name="editor_alpha">ALPHA · COMMUNICATIONS</string>
+    <string name="editor_alpha">BETA 1 · TELEGRAM</string>
     <string name="editor_count">Команды: %1$d / %2$d</string>
     <string name="editor_empty">Пока нет собственных команд.</string>
     <string name="editor_add">Добавить</string>
@@ -225,4 +225,15 @@
     <string name="call_pick">Выбрать номер из контактов</string>
     <string name="call_pick_failed">Выбор недоступен. Введите номер вручную.</string>
     <string name="call_transfer">Номера звонков исключаются из экспорта и назначаются заново после импорта. Голосовые фразы могут содержать имена.</string>
+    <string name="telegram_title">Telegram</string>
+    <string name="telegram_toggle">Включить голосовую подготовку чатов Telegram</string>
+    <string name="telegram_help">Назначьте фразу для публичного @username или международного +номера. Разблокируйте телефон, подтвердите уведомление и введите черновик. Отправка вручную в Telegram.</string>
+    <string name="telegram_review">Проверить</string>
+    <string name="telegram_offer">Подтвердите запрос Telegram в уведомлении, сэр.</string>
+    <string name="telegram_unavailable">Запрос Telegram недоступен или истёк.</string>
+    <string name="telegram_confirm">Открыть чат Telegram для %1$s? Проверьте получателя и отправьте сообщение вручную.</string>
+    <string name="telegram_open">Открыть Telegram</string>
+    <string name="telegram_target">@username или +номер</string>
+    <string name="telegram_draft">Черновик (необязательно)</string>
+    <string name="telegram_transfer">Получатели Telegram исключаются из экспорта и назначаются заново после импорта. Фразы могут содержать имена.</string>
 </resources>
