@@ -3,7 +3,7 @@ package com.desmond.gptwake;
 import java.util.*;
 import java.util.regex.Pattern;
 
-/** Closed registry for the editor alpha. Not connected to execution. */
+/** Closed, typed command registry. */
 public final class CommandRegistry {
     public static final int MAX_RULES=32, MAX_PHRASE=80, MAX_REPLY=120;
     private static final Pattern PHRASE=Pattern.compile("джарвис(?: [а-яё]+){1,6}");
@@ -15,17 +15,24 @@ public final class CommandRegistry {
         TIME(RussianWakeGate.TIME,false), TORCH_ON(RussianWakeGate.TORCH_ON,true),
         TORCH_OFF(RussianWakeGate.TORCH_OFF,true), QUIETER(RussianWakeGate.QUIETER,true),
         LOUDER(RussianWakeGate.LOUDER,true), DIAGNOSTIC(RussianWakeGate.DIAGNOSTIC,false),
-        READY(RussianWakeGate.READY,true);
+        READY(RussianWakeGate.READY,true),
+        OPEN_APP("@action:open_app",false), BRIGHTNESS_UP("@action:brightness_up",true),
+        BRIGHTNESS_DOWN("@action:brightness_down",true), BRIGHTNESS_LOW("@action:brightness_low",true),
+        BRIGHTNESS_MEDIUM("@action:brightness_medium",true), BRIGHTNESS_HIGH("@action:brightness_high",true);
+        public boolean systemControl(){return canonical.startsWith("@action:");}
         public final String canonical;
         public final boolean customReply;
         Action(String canonical,boolean customReply){this.canonical=canonical;this.customReply=customReply;}
     }
     public static final class Rule {
-        public final String id,phrase,reply;
+        public final String id,phrase,reply,target;
         public final Action action;
         public final boolean enabled;
         public Rule(String id,String phrase,Action action,boolean enabled,String reply){
-            this.id=id;this.phrase=phrase;this.action=action;this.enabled=enabled;this.reply=reply;
+            this(id,phrase,action,enabled,reply,"");
+        }
+        public Rule(String id,String phrase,Action action,boolean enabled,String reply,String target){
+            this.id=id;this.phrase=phrase;this.action=action;this.enabled=enabled;this.reply=reply;this.target=target;
         }
     }
     public enum Error { PHRASE, RESERVED, DUPLICATE, LIMIT, REPLY, ACTION, DATA, ACTIVE, STORAGE }
@@ -48,6 +55,9 @@ public final class CommandRegistry {
         return false;
     }
     public static Rule make(String id,String raw,Action action,boolean enabled,String reply){
+        return make(id,raw,action,enabled,reply,"");
+    }
+    public static Rule make(String id,String raw,Action action,boolean enabled,String reply,String target){
         String p=normalize(raw);
         if(p.length()>MAX_PHRASE||!PHRASE.matcher(p).matches())throw new Invalid(Error.PHRASE);
         if(reserved(p))throw new Invalid(Error.RESERVED);
@@ -57,7 +67,12 @@ public final class CommandRegistry {
             throw new Invalid(Error.REPLY);
         String r=reply.trim();
         if(!action.customReply&&!r.isEmpty())throw new Invalid(Error.REPLY);
-        return new Rule(id,p,action,enabled,r);
+        if(target==null||target.length()>255)throw new Invalid(Error.ACTION);
+        if(action==Action.OPEN_APP){
+            if(target.isEmpty()){if(enabled)throw new Invalid(Error.ACTION);}
+            else if(!target.matches("[a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z][a-zA-Z0-9_]*)+"))throw new Invalid(Error.ACTION);
+        }else if(!target.isEmpty())throw new Invalid(Error.ACTION);
+        return new Rule(id,p,action,enabled,r,target);
     }
     /** Defensive immutable snapshot; disabled rules also reserve their phrases. */
     public static List<Rule> validate(List<Rule> rules){
@@ -67,7 +82,7 @@ public final class CommandRegistry {
         List<Rule> out=new ArrayList<>();
         for(Rule r:rules){
             if(r==null)throw new Invalid(Error.DATA);
-            Rule checked=make(r.id,r.phrase,r.action,r.enabled,r.reply);
+            Rule checked=make(r.id,r.phrase,r.action,r.enabled,r.reply,r.target);
             if(!ids.add(checked.id)||!phrases.add(key(checked.phrase)))throw new Invalid(Error.DUPLICATE);
             out.add(checked);
         }

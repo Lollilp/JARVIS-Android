@@ -14,6 +14,13 @@ public class CommandStoreTest {
         assertEquals(r.id,out.id);assertEquals(r.phrase,out.phrase);assertEquals(r.action,out.action);
         assertEquals(r.reply,out.reply);assertFalse(out.enabled);
     }
+    @Test public void v1MigrationAndV2(){
+        var old=CommandStore.decode("{\"schemaVersion\":1,\"commands\":[{\"id\":\"x\",\"phrase\":\"джарвис время\",\"actionId\":\"TIME\",\"enabled\":true,\"successReply\":\"\"}]}").get(0);
+        assertEquals("",old.target);assertTrue(old.enabled);
+        var app=CommandRegistry.make("a","джарвис открой галерею",CommandRegistry.Action.OPEN_APP,true,"","com.example.gallery");
+        var round=CommandStore.decode(CommandStore.encode(List.of(app))).get(0);
+        assertEquals(app.target,round.target);assertTrue(round.enabled);
+    }
     @Test public void invalidData(){
         for(String data:List.of("bad","{\"schemaVersion\":2,\"commands\":[]}","{\"schemaVersion\":1,\"commands\":[{}]}",
                 "{\"schemaVersion\":1,\"commands\":[{\"id\":\"a\",\"phrase\":\"джарвис дай свет\",\"actionId\":\"SHELL\",\"enabled\":true,\"successReply\":\"\"}]}"))

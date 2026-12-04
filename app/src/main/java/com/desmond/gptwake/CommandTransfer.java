@@ -25,6 +25,15 @@ public final class CommandTransfer {
         }catch(CommandRegistry.Invalid e){throw e;}
         catch(Exception e){throw new CommandRegistry.Invalid(CommandRegistry.Error.DATA);}
     }
+    /** Imported app targets are never armed; owner must choose locally again. */
+    public static List<CommandRegistry.Rule> prepareImport(List<CommandRegistry.Rule> rules){
+        java.util.ArrayList<CommandRegistry.Rule> safe=new java.util.ArrayList<>();
+        for(CommandRegistry.Rule r:CommandRegistry.validate(rules)){
+            safe.add(r.action==CommandRegistry.Action.OPEN_APP
+                ?CommandRegistry.make(r.id,r.phrase,r.action,false,"",""):r);
+        }
+        return CommandRegistry.validate(safe);
+    }
     public static void write(Context context,Uri uri,List<CommandRegistry.Rule> rules){
         byte[] data=CommandStore.encode(rules).getBytes(StandardCharsets.UTF_8);
         if(data.length>CommandStore.MAX_JSON)throw new CommandRegistry.Invalid(CommandRegistry.Error.LIMIT);

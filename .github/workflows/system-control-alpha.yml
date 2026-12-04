@@ -1,0 +1,126 @@
+name: JARVIS 2.3 System Control alpha build
+
+on:
+  push:
+    branches: [jarvis-2.3-system-control-alpha]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify capture and service unchanged from tested 2.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=e1b34b4f22ca8e08e8a9dcbcd2851ed1e2a8c31f
+          for file in WakeService.java GptLauncher.java AudioProbe.java WakeWordStore.java RussianWakeGate.java DeviceActions.java NeuralSpeech.java RussianSpeechText.java RussianWakeEngine.java KwsEngine.java CommandSnapshot.java; do
+            git diff --exit-code "$base" HEAD -- "app/src/main/java/com/desmond/gptwake/$file"
+          done
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" || sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Fetch pinned offline Vosk Russian model
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ru-model" app/src/main/assets/ru-vosk
+          curl --fail --location --retry 3 --max-time 180 https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip -o "$RUNNER_TEMP/ru-model/model.zip"
+          (cd "$RUNNER_TEMP/ru-model" && echo '961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4  model.zip' | sha256sum -c)
+          sha256sum "$RUNNER_TEMP/ru-model/model.zip" | tee model-archive-sha256.txt
+          unzip -q "$RUNNER_TEMP/ru-model/model.zip" -d "$RUNNER_TEMP/ru-model"
+          cp -a "$RUNNER_TEMP/ru-model/vosk-model-small-ru-0.22/." app/src/main/assets/ru-vosk/
+          test -f app/src/main/assets/ru-vosk/am/final.mdl
+          test -f app/src/main/assets/ru-vosk/graph/HCLr.fst
+      - name: Generate local Russian greeting
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng
+          python3 tools/generate-jarvis-greeting.py
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Generate offline clock speech from verified voice
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install piper-tts==1.8.0
+          export CLOCK_VOICE_DIR="$RUNNER_TEMP/clock-voice"
+          mkdir -p "$CLOCK_VOICE_DIR"
+          (cd "$CLOCK_VOICE_DIR" && python -m piper.download_voices ru_RU-dmitri-medium)
+          python tools/generate-clock-voice.py | tee clock-voice-report.txt
+          test "$(find app/src/main/res/raw -name 'clock_*.wav' | wc -l)" -eq 84
+      - name: Run tests and compile unsigned release
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+      - name: Inspect packaged permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find app/build/outputs/apk/release -name '*release-unsigned.apk' -print -quit)"
+          test -n "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump permissions "$apk" | tee permissions.txt
+          if grep -E 'android\.permission\.(BIND_NOTIFICATION_LISTENER_SERVICE|INTERNET|READ_SMS|READ_CONTACTS|RECEIVE_BOOT_COMPLETED|QUERY_ALL_PACKAGES|BIND_ACCESSIBILITY_SERVICE)' permissions.txt; then exit 1; fi
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump xmltree --file AndroidManifest.xml "$apk" > packaged-manifest.txt
+          if grep -E 'VoiceNotificationListener|BIND_NOTIFICATION_LISTENER_SERVICE|BootReceiver|ShimActivity|ControlReceiver' packaged-manifest.txt; then exit 1; fi
+          sha256sum "$apk" > sha256.txt
+      - name: Sign one-time test APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          apk="$(find app/build/outputs/apk/release -name '*release-unsigned.apk' -print -quit)"
+          test -n "$apk"
+          export TEST_KEY_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$TEST_KEY_PASSWORD"
+          ks="$RUNNER_TEMP/jarvis-test.p12"
+          trap 'rm -f "$ks"' EXIT
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$ks" -storepass:env TEST_KEY_PASSWORD -alias jarvis-test -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=JARVIS Android Test Build"
+          "$bt/zipalign" -P 16 -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+          mkdir -p test-apk
+          "$bt/apksigner" sign --ks "$ks" --ks-key-alias jarvis-test --ks-pass env:TEST_KEY_PASSWORD --out test-apk/JARVIS-2.3-System-Control-Alpha.apk "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs test-apk/JARVIS-2.3-System-Control-Alpha.apk | tee test-apk/signature.txt
+          "$bt/zipalign" -c -P 16 4 test-apk/JARVIS-2.3-System-Control-Alpha.apk
+          "$bt/aapt2" dump permissions test-apk/JARVIS-2.3-System-Control-Alpha.apk > test-apk/permissions.txt
+          cmp permissions.txt test-apk/permissions.txt
+          (cd test-apk && sha256sum JARVIS-2.3-System-Control-Alpha.apk > SHA256SUMS.txt)
+      - name: Upload signed test APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: JARVIS-2.3-System-Control-Alpha-APK
+          path: test-apk/
+          if-no-files-found: error
+          retention-days: 3
+      - name: Upload review reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: jarvis-2.3-system-control-alpha-reports
+          if-no-files-found: warn
+          path: |
+            clock-voice-report.txt
+            model-archive-sha256.txt
+            permissions.txt
+            packaged-manifest.txt
+            sha256.txt
+            app/build/reports/lint-results-release.*
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/reports/ui-snapshots/
+            app/build/reports/ui-snapshots/*.png

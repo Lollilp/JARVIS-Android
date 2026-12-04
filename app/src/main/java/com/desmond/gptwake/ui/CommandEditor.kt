@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.desmond.gptwake.CommandTransfer
+import com.desmond.gptwake.SystemControl
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,6 +33,12 @@ private fun actionLabel(a: Action): Int = when(a) {
     Action.LOUDER -> R.string.editor_louder
     Action.DIAGNOSTIC -> R.string.editor_diagnostic
     Action.READY -> R.string.editor_ready
+    Action.OPEN_APP -> R.string.system_app_title
+    Action.BRIGHTNESS_UP -> R.string.system_brightness_up
+    Action.BRIGHTNESS_DOWN -> R.string.system_brightness_down
+    Action.BRIGHTNESS_LOW -> R.string.system_brightness_low
+    Action.BRIGHTNESS_MEDIUM -> R.string.system_brightness_medium
+    Action.BRIGHTNESS_HIGH -> R.string.system_brightness_high
 }
 private fun errorLabel(e: Error): Int = when(e) {
     Error.PHRASE -> R.string.editor_err_phrase
@@ -39,7 +46,7 @@ private fun errorLabel(e: Error): Int = when(e) {
     Error.DUPLICATE -> R.string.editor_err_duplicate
     Error.LIMIT -> R.string.editor_err_limit
     Error.REPLY -> R.string.editor_err_reply
-    Error.ACTION -> R.string.editor_err_data
+    Error.ACTION -> R.string.system_action_error
     Error.DATA -> R.string.editor_err_data
     Error.ACTIVE -> R.string.editor_err_active
     Error.STORAGE -> R.string.editor_err_storage
@@ -58,6 +65,15 @@ internal fun CommandEditor(ui: WakeUiState) {
     var editing by remember { mutableStateOf<Rule?>(null) }
     var deleting by remember { mutableStateOf<Rule?>(null) }
     val scope=rememberCoroutineScope()
+    var canWrite by remember { mutableStateOf(SystemControl.brightnessAllowed(context)) }
+    val owner=androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner){
+        val observer=androidx.lifecycle.LifecycleEventObserver{_,event->
+            if(event==androidx.lifecycle.Lifecycle.Event.ON_RESUME)canWrite=SystemControl.brightnessAllowed(context)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose{owner.lifecycle.removeObserver(observer)}
+    }
     var busy by remember { mutableStateOf(false) }
     var imported by remember { mutableStateOf<List<Rule>?>(null) }
     var exportRules by remember { mutableStateOf<List<Rule>?>(null) }
@@ -111,6 +127,11 @@ internal fun CommandEditor(ui: WakeUiState) {
             Text(stringResource(R.string.editor_title),style=MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.editor_alpha),color=MaterialTheme.colorScheme.primary)
             Text(stringResource(R.string.editor_count,rules.size,CommandRegistry.MAX_RULES))
+            Text(stringResource(if(canWrite)R.string.system_permission_yes else R.string.system_permission_no))
+            OutlinedButton(enabled=editable,onClick={
+                if(!SystemControl.requestBrightness(context))transferStatus=R.string.system_action_error
+            }){Text(stringResource(R.string.system_permission_button))}
+            Text(stringResource(R.string.system_permission_help),style=MaterialTheme.typography.bodySmall)
             if(!editable&&fatal==null&&!busy)Text(stringResource(R.string.editor_err_active))
             fatal?.let { Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error) }
             error?.let { Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error) }
@@ -119,12 +140,13 @@ internal fun CommandEditor(ui: WakeUiState) {
                 HorizontalDivider()
                 Text(rule.phrase,style=MaterialTheme.typography.titleSmall)
                 Text(stringResource(actionLabel(rule.action)))
+                if(rule.action==Action.OPEN_APP)Text(rule.target.ifEmpty{stringResource(R.string.system_select_app)})
                 if(rule.reply.isNotEmpty())Text(rule.reply,style=MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     TextButton(enabled=editable,onClick={error=null;editing=rule}){Text(stringResource(R.string.editor_edit))}
                     TextButton(enabled=editable,onClick={error=null;deleting=rule}){Text(stringResource(R.string.editor_delete))}
-                    Switch(checked=rule.enabled,enabled=editable,onCheckedChange={ value ->
-                        persist { CommandRegistry.upsert(rules,Rule(rule.id,rule.phrase,rule.action,value,rule.reply)) }
+                    Switch(checked=rule.enabled,enabled=editable&&(rule.action!=Action.OPEN_APP||rule.target.isNotEmpty()),onCheckedChange={ value ->
+                        persist { CommandRegistry.upsert(rules,Rule(rule.id,rule.phrase,rule.action,value,rule.reply,rule.target)) }
                     })
                 }
                 Text(stringResource(if(rule.enabled)R.string.editor_enabled else R.string.editor_disabled),style=MaterialTheme.typography.bodySmall)
@@ -154,22 +176,27 @@ internal fun CommandEditor(ui: WakeUiState) {
             text={
                 Column(Modifier.heightIn(max=280.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
                     Text(stringResource(R.string.editor_import_warning,candidate.size))
+                    if(candidate.any{it.action==Action.OPEN_APP})Text(stringResource(R.string.system_import_apps))
                     for(r in candidate){
                         Text(r.phrase,style=MaterialTheme.typography.titleSmall)
                         Text(stringResource(actionLabel(r.action))+" · "+stringResource(if(r.enabled)R.string.editor_enabled else R.string.editor_disabled))
+                        if(r.action==Action.OPEN_APP)Text(r.target)
                         if(r.reply.isNotEmpty())Text(r.reply)
                     }
                 }
             },
             confirmButton={TextButton(enabled=editable,onClick={
-                if(persist{candidate}){imported=null;transferStatus=R.string.editor_import_done}
+                if(persist{CommandTransfer.prepareImport(candidate)}){imported=null;transferStatus=R.string.editor_import_done}
             }){Text(stringResource(R.string.editor_import))}},
             dismissButton={TextButton(onClick={imported=null}){Text(stringResource(R.string.editor_cancel))}})
     }
     editing?.let { rule ->
         key(rule.id) {
-            EditCommandDialog(rule,editable,error,onDismiss={editing=null;error=null},onSave={ p,a,enabled,reply ->
-                if(persist { CommandRegistry.upsert(rules,CommandRegistry.make(rule.id,p,a,enabled,reply)) })editing=null
+            EditCommandDialog(rule,editable,error,onDismiss={editing=null;error=null},onSave={ p,a,enabled,reply,target ->
+                if(persist {
+                    if(a==Action.OPEN_APP&&SystemControl.apps(context).none{it.packageName==target})throw CommandRegistry.Invalid(Error.ACTION)
+                    CommandRegistry.upsert(rules,CommandRegistry.make(rule.id,p,a,enabled,reply,target))
+                })editing=null
             })
         }
     }
@@ -185,12 +212,16 @@ internal fun CommandEditor(ui: WakeUiState) {
 
 @Composable
 private fun EditCommandDialog(rule: Rule,editable: Boolean,error: Error?,onDismiss:()->Unit,
-                              onSave:(String,Action,Boolean,String)->Unit) {
+                              onSave:(String,Action,Boolean,String,String)->Unit) {
     var phrase by remember { mutableStateOf(rule.phrase) }
     var action by remember { mutableStateOf(rule.action) }
     var reply by remember { mutableStateOf(rule.reply) }
     var enabled by remember { mutableStateOf(rule.enabled) }
     var menu by remember { mutableStateOf(false) }
+    val context=LocalContext.current
+    var target by remember { mutableStateOf(rule.target) }
+    var appMenu by remember { mutableStateOf(false) }
+    val apps=remember { SystemControl.apps(context) }
     AlertDialog(onDismissRequest=onDismiss,title={Text(stringResource(R.string.editor_title))},
         text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -201,11 +232,25 @@ private fun EditCommandDialog(rule: Rule,editable: Boolean,error: Error?,onDismi
                     OutlinedButton(enabled=editable,onClick={menu=true}){Text(stringResource(actionLabel(action)))}
                     DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
                         for(a in Action.values())DropdownMenuItem(text={Text(stringResource(actionLabel(a)))},onClick={
+                            if(action!=a)target=""
                             action=a
                             if(!a.customReply)reply=""
                             menu=false
                         })
                     }
+                }
+                if(action==Action.OPEN_APP){
+                    Box {
+                        OutlinedButton(enabled=editable,onClick={appMenu=true}){
+                            Text(apps.firstOrNull{it.packageName==target}?.label?:stringResource(R.string.system_select_app))
+                        }
+                        DropdownMenu(expanded=appMenu,onDismissRequest={appMenu=false}){
+                            for(app in apps)DropdownMenuItem(text={Text(app.label+" ("+app.packageName+")")},onClick={
+                                target=app.packageName;appMenu=false
+                            })
+                        }
+                    }
+                    Text(stringResource(R.string.system_app_offer),style=MaterialTheme.typography.bodySmall)
                 }
                 if(action.customReply)OutlinedTextField(value=reply,onValueChange={reply=it.take(CommandRegistry.MAX_REPLY)},
                     enabled=editable,label={Text(stringResource(R.string.editor_reply))},maxLines=3,modifier=Modifier.fillMaxWidth())
@@ -217,6 +262,6 @@ private fun EditCommandDialog(rule: Rule,editable: Boolean,error: Error?,onDismi
                 error?.let{Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error)}
             }
         },
-        confirmButton={TextButton(enabled=editable,onClick={onSave(phrase,action,enabled,reply)}){Text(stringResource(R.string.editor_save))}},
+        confirmButton={TextButton(enabled=editable&&(action!=Action.OPEN_APP||target.isNotEmpty()),onClick={onSave(phrase,action,enabled,reply,target)}){Text(stringResource(R.string.editor_save))}},
         dismissButton={TextButton(onClick=onDismiss){Text(stringResource(R.string.editor_cancel))}})
 }

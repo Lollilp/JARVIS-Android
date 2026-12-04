@@ -165,6 +165,7 @@ public final class WakeFeedback {
         } catch(Exception e) { L.e("DEVICE_ACTIVITY_OFFER_FAIL",e); return false; }
     }
     void cancelLocalReport() {
+        AppOffer.cancel(ctx);
         try {
             NotificationManager nm=ctx.getSystemService(NotificationManager.class);
             if(nm!=null) nm.cancel(7318);

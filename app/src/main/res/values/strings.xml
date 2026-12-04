@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.2 Beta</string>
+    <string name="app_name">JARVIS 2.3 Alpha</string>
     <string name="tagline">Offline wake word · opens ChatGPT voice</string>
 
     <string name="status_title">Status</string>
@@ -181,4 +181,24 @@
     <string name="editor_export_done">Rules exported.</string>
     <string name="editor_transfer_fail">Transfer failed. Existing rules were not replaced by an invalid import.</string>
     <string name="editor_transfer_busy">Processing file…</string>
+    <string name="system_app_title">Open application</string>
+    <string name="system_app_offer">Application ready to open. Confirm, sir.</string>
+    <string name="system_app_unavailable">Application offer unavailable or expired.</string>
+    <string name="system_app_confirm">Open %1$s?</string>
+    <string name="system_select_app">Choose application</string>
+    <string name="system_import_apps">Imported app rules will be disabled until you choose an app again.</string>
+    <string name="system_action_error">Invalid or unavailable target.</string>
+    <string name="system_brightness_up">Brightness up</string>
+    <string name="system_brightness_down">Brightness down</string>
+    <string name="system_brightness_low">Brightness 20%</string>
+    <string name="system_brightness_medium">Brightness 50%</string>
+    <string name="system_brightness_high">Brightness 80%</string>
+    <string name="system_brightness_ok">Screen brightness setting applied, sir.</string>
+    <string name="system_brightness_locked">Unlock the phone to adjust brightness.</string>
+    <string name="system_brightness_permission">Allow changing system settings first.</string>
+    <string name="system_brightness_auto">Automatic brightness is active. Choose manual mode yourself.</string>
+    <string name="system_permission_yes">Brightness access granted</string>
+    <string name="system_permission_no">Brightness access not granted</string>
+    <string name="system_permission_button">Manage brightness access</string>
+    <string name="system_permission_help">Only manual brightness is changed. App launch requires notification and visible confirmation.</string>
 </resources>

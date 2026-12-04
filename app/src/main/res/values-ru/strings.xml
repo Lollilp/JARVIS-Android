@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.2 Beta</string>
+    <string name="app_name">JARVIS 2.3 Alpha</string>
     <string name="tagline">Локальная активация · голосовой режим ChatGPT</string>
     <string name="status_title">Состояние</string>
     <string name="action_start">Начать</string>
@@ -166,4 +166,24 @@
     <string name="editor_export_done">Команды экспортированы.</string>
     <string name="editor_transfer_fail">Ошибка переноса. Некорректный импорт не заменяет существующие правила.</string>
     <string name="editor_transfer_busy">Обработка файла…</string>
+    <string name="system_app_title">Открыть приложение</string>
+    <string name="system_app_offer">Приложение готово к открытию. Подтвердите, сэр.</string>
+    <string name="system_app_unavailable">Приложение недоступно или предложение истекло.</string>
+    <string name="system_app_confirm">Открыть %1$s?</string>
+    <string name="system_select_app">Выберите приложение</string>
+    <string name="system_import_apps">Импортированные правила запуска приложений будут отключены до повторного выбора приложения.</string>
+    <string name="system_action_error">Недопустимое или недоступное действие.</string>
+    <string name="system_brightness_up">Ярче</string>
+    <string name="system_brightness_down">Темнее</string>
+    <string name="system_brightness_low">Яркость 20%</string>
+    <string name="system_brightness_medium">Яркость 50%</string>
+    <string name="system_brightness_high">Яркость 80%</string>
+    <string name="system_brightness_ok">Настройка яркости применена, сэр.</string>
+    <string name="system_brightness_locked">Разблокируйте телефон для изменения яркости.</string>
+    <string name="system_brightness_permission">Сначала разрешите изменение системных настроек.</string>
+    <string name="system_brightness_auto">Активна автояркость. Выберите ручной режим самостоятельно.</string>
+    <string name="system_permission_yes">Доступ к яркости предоставлен</string>
+    <string name="system_permission_no">Доступ к яркости не предоставлен</string>
+    <string name="system_permission_button">Настроить доступ к яркости</string>
+    <string name="system_permission_help">Изменяется только ручная яркость. Запуск приложения требует уведомления и явного подтверждения.</string>
 </resources>

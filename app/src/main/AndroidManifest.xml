@@ -9,12 +9,14 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FLASHLIGHT" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
 
     <uses-feature
         android:name="android.hardware.microphone"
         android:required="true" />
 
     <queries>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
         <package android:name="com.openai.chatgpt" />
         <package android:name="ru.kost.ruvoice" />
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
@@ -39,6 +41,8 @@
             </intent-filter>
         </activity>
 
+
+        <activity android:name=".AppConfirmActivity" android:exported="false" android:excludeFromRecents="true" />
 
         <service
             android:name=".WakeService"

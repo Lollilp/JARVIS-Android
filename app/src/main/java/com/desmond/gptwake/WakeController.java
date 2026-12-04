@@ -219,6 +219,10 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             }
             boolean russian = WakeWordStore.read(ctx).language == WakeLanguage.RUSSIAN;
             if (russian) {
+                if(rule!=null&&rule.action.systemControl()){
+                    runSystemControl(rule);
+                    return;
+                }
                 if (RussianWakeGate.local(keyword)) {
                     if(rule!=null)L.i("CUSTOM_RULE_ACCEPTED action="+rule.action.name());
                     if (RussianWakeGate.device(keyword)) runDevice(keyword,rule);
@@ -333,6 +337,41 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     public long localCommands() { return localCommands; }
     public String lastLocalReport() { return lastLocalReport; }
+
+    private void runSystemControl(CommandRegistry.Rule rule){
+        localCommands++;
+        L.i("CUSTOM_RULE_ACCEPTED action="+rule.action.name());
+        set(State.MIC_HANDOFF);
+        handoff(()->{
+            if(state!=State.MIC_HANDOFF||stopped.get())return;
+            if(hasCommunication()){pauseForCommunication();return;}
+            boolean ok=false;
+            int report=R.string.device_failed;
+            if(rule.action==CommandRegistry.Action.OPEN_APP){
+                ok=AppOffer.offer(ctx,rule.target);
+                report=ok?R.string.system_app_offer:R.string.system_app_unavailable;
+                if(stopped.get())AppOffer.cancel(ctx);
+            }else{
+                SystemControl.Result result=SystemControl.brightness(ctx,rule.action);
+                ok=result==SystemControl.Result.OK;
+                switch(result){
+                    case OK:report=R.string.system_brightness_ok;break;
+                    case LOCKED:report=R.string.system_brightness_locked;break;
+                    case PERMISSION:report=R.string.system_brightness_permission;break;
+                    case AUTO:report=R.string.system_brightness_auto;break;
+                    default:break;
+                }
+            }
+            lastLocalReport=ctx.getString(report);
+            if(feedback!=null&&!stopped.get()){
+                if(rule.action!=CommandRegistry.Action.OPEN_APP||!ok)feedback.reportLocal(lastLocalReport);
+                boolean spoken=feedback.speakNeural(CommandSnapshot.answer(rule,ok,lastLocalReport),()->stopped.get()||hasCommunication());
+                if(!spoken&&ok)feedback.play(LocalVoicePack.DISMISS,()->stopped.get()||hasCommunication());
+            }
+            L.i("SYSTEM_CONTROL_RESULT action="+rule.action.name()+" ok="+ok);
+            if(!stopped.get())reacquire();
+        });
+    }
 
     private void runDevice(String keyword,CommandRegistry.Rule rule) {
         localCommands++;
@@ -617,6 +656,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     public void stop() {
         if (!stopped.compareAndSet(false, true)) return;
+        AppOffer.cancel(ctx);
         exec.execute(() -> {
             try {
                 AudioProbe.setFeeding(false);
@@ -645,6 +685,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     private void fail(String reason, Throwable error) {
         L.e(reason, error);
+        AppOffer.cancel(ctx);
         if (feedback != null) feedback.cancelNotification();
         AudioProbe.setFeeding(false);
         AudioProbe.stop();
