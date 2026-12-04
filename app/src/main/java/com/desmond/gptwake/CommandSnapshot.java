@@ -29,6 +29,7 @@ final class CommandSnapshot {
     Set<String> phrases(){return tokensByPhrase.keySet();}
     int skipped(){return skipped;}
     boolean candidate(String text){return text!=null&&tokensByPhrase.containsKey(text);}
+    CommandRegistry.Rule candidateRule(String phrase){return rule(tokensByPhrase.get(phrase));}
     String match(String free,String restricted){
         return free!=null&&free.equals(restricted)?tokensByPhrase.get(free):null;
     }

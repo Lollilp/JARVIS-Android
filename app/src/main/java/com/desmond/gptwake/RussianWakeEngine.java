@@ -32,6 +32,7 @@ final class RussianWakeEngine {
         return new JSONArray(phrases).toString();
     }
     private final CommandSnapshot commands;
+    private final boolean mediaLab;
     private final String customGrammar;
     private final TimerCatalog timers;
     private final String timerGrammar;
@@ -110,14 +111,15 @@ final class RussianWakeEngine {
                     timers=TimerCatalog.empty();timerGrammar=GRAMMAR;L.i("TIMER_RULES_DISABLED setup="+err.getClass().getSimpleName());
                 }
             }
-            RussianWakeEngine engine = new RussianWakeEngine(model, new Vad(assets, cfg),snapshot,customGrammar,timers,timerGrammar);
+            RussianWakeEngine engine = new RussianWakeEngine(model, new Vad(assets, cfg),snapshot,customGrammar,timers,timerGrammar,MediaTimeControl.labEnabled(context));
             ok = true;
             L.i("RU_MODEL_READY");
             return engine;
         } finally { if (!ok) model.close(); }
     }
 
-    private RussianWakeEngine(Model model, Vad vad,CommandSnapshot commands,String customGrammar,TimerCatalog timers,String timerGrammar) {
+    private RussianWakeEngine(Model model, Vad vad,CommandSnapshot commands,String customGrammar,TimerCatalog timers,String timerGrammar,boolean mediaLab) {
+        this.mediaLab=mediaLab;
         this.model = model; this.vad = vad; this.commands=commands; this.customGrammar=customGrammar;
         customHealthy=!commands.phrases().isEmpty();
         this.timers=timers;this.timerGrammar=timerGrammar;timerHealthy=!timers.phrases().isEmpty();
@@ -177,19 +179,29 @@ final class RussianWakeEngine {
                         long start = System.nanoTime();
                         String free = decode(pcm,null);
                         String hit=null;
+                        String labStage="NO_CANDIDATE";
                         if(RussianWakeGate.allowed(free)){
                             hit=RussianWakeGate.command(free,decode(pcm,GRAMMAR));
+                            labStage=hit!=null?"BUILTIN_MATCH":"BUILTIN_DISAGREE";
                         }else if(customHealthy&&commands.candidate(free)){
                             try{
                                 hit=commands.match(free,decode(pcm,customGrammar));
+                                if(mediaLab){
+                                    CommandRegistry.Rule candidate=commands.candidateRule(free);
+                                    labStage=candidate!=null&&candidate.action.media()
+                                        ?candidate.action.name()+(hit!=null?" MATCH":" DISAGREE")
+                                        :(hit!=null?"CUSTOM_MATCH":"CUSTOM_DISAGREE");
+                                }
                             }catch(Exception|LinkageError err){
                                 customHealthy=false;
+                                labStage="CUSTOM_DISABLED";
                                 L.i("CUSTOM_RULES_DISABLED decode="+err.getClass().getSimpleName());
                             }
                         }else if(timerHealthy&&timers.candidate(free)){
-                            try{hit=timers.match(free,decode(pcm,timerGrammar));}
+                            try{hit=timers.match(free,decode(pcm,timerGrammar));labStage=hit!=null?"TIMER_MATCH":"TIMER_DISAGREE";}
                             catch(Exception|LinkageError err){timerHealthy=false;L.i("TIMER_RULES_DISABLED decode="+err.getClass().getSimpleName());}
                         }
+                        if(mediaLab)L.i("ASR_LAB "+labStage);
                         L.i("RU_ASR_STATS decodeMs="+(System.nanoTime()-start)/1000000+" matched="+(hit!=null));
                         return hit;
                     } finally { Arrays.fill(pcm,(short)0); }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3 Beta 1</string>
+    <string name="app_name">JARVIS 2.3 Media Lab</string>
     <string name="tagline">离线唤醒词 · 呼出 ChatGPT 语音</string>
 
     <string name="status_title">状态</string>
@@ -221,4 +221,6 @@
     <string name="timer_unavailable">没有明确可用的计时器应用。</string>
     <string name="media_unavailable">媒体服务不可用。</string>
     <string name="timer_duplicate">已拒绝重复计时器请求。</string>
+    <string name="media_lab_toggle">媒体诊断</string>
+    <string name="media_lab_help">停止监听，播放音乐，再返回测试按钮。REQUESTED 仅表示已发送。不会记录语音文本。</string>
 </resources>

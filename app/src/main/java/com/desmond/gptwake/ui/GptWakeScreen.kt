@@ -241,7 +241,7 @@ private fun StatusCard(ui: WakeUiState, phrase: String, compact: Boolean, onTogg
         ) {
             Text("J.A.R.V.I.S.", style = MaterialTheme.typography.headlineMedium,
                 color = scheme.primary)
-            Text("2.3  •  BETA 1", style = MaterialTheme.typography.labelMedium,
+            Text("2.3  •  MEDIA LAB", style = MaterialTheme.typography.labelMedium,
                 color = scheme.onSurfaceVariant)
             ListeningIndicator(mode = mode, amplitude = { level },
                 modifier = Modifier.size(if (compact) 160.dp else 220.dp))

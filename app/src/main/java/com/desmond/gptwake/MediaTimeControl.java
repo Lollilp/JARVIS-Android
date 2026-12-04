@@ -17,7 +17,17 @@ public final class MediaTimeControl {
         if(Looper.myLooper()!=Looper.getMainLooper()||!CommandStore.editable())return false;
         return c.getSharedPreferences(PREF,Context.MODE_PRIVATE).edit().putBoolean(ENABLED,value).commit();
     }
-    enum Result { REQUESTED, LOCKED, PERMISSION, UNAVAILABLE, DUPLICATE, FAILED }
+    public enum Result { REQUESTED, LOCKED, PERMISSION, UNAVAILABLE, DUPLICATE, FAILED }
+    private static final String LAB_PREF="media_lab_v1";
+    public static boolean labEnabled(Context c){return c.getSharedPreferences(LAB_PREF,Context.MODE_PRIVATE).getBoolean("enabled",false);}
+    public static boolean setLabEnabled(Context c,boolean value){
+        if(Looper.myLooper()!=Looper.getMainLooper()||!CommandStore.editable())return false;
+        return c.getSharedPreferences(LAB_PREF,Context.MODE_PRIVATE).edit().putBoolean("enabled",value).commit();
+    }
+    public static boolean musicActive(Context c){
+        AudioManager am=c.getSystemService(AudioManager.class);
+        return am!=null&&am.isMusicActive();
+    }
     private static boolean communicating(){return AudioStateMonitor.isCommunicationMode()||AudioStateMonitor.hasRealCommunicationCapture();}
     private static boolean unlocked(Context c){
         PowerManager p=c.getSystemService(PowerManager.class);
@@ -32,17 +42,30 @@ public final class MediaTimeControl {
             default:throw new IllegalArgumentException("Not media");
         }
     }
-    static Result media(Context c,CommandRegistry.Action action){
+    static Result media(Context c,CommandRegistry.Action action){return dispatch(c,action,false);}
+    /** Explicit user tap in the visible editor with listening stopped. */
+    public static Result manualMedia(android.app.Activity activity,CommandRegistry.Action action){
+        if(activity==null||Looper.myLooper()!=Looper.getMainLooper()||!activity.hasWindowFocus()
+            ||!CommandStore.editable()||!labEnabled(activity))return Result.FAILED;
+        return dispatch(activity,action,true);
+    }
+    private static boolean permitted(Context c,boolean manual){
+        return manual?c instanceof android.app.Activity&&((android.app.Activity)c).hasWindowFocus()
+            &&CommandStore.editable()&&labEnabled(c):WakeService.isForegroundNow();
+    }
+    private static Result dispatch(Context c,CommandRegistry.Action action,boolean manual){
         try{
             if(!unlocked(c))return Result.LOCKED;
-            if(!WakeService.isForegroundNow()||communicating())return Result.FAILED;
+            if(!permitted(c,manual)||communicating())return Result.FAILED;
             AudioManager am=c.getSystemService(AudioManager.class);
             if(am==null)return Result.UNAVAILABLE;
             int key=mediaKey(action);long now=SystemClock.uptimeMillis();
-            if(!unlocked(c)||!WakeService.isForegroundNow()||communicating())return Result.FAILED;
+            if(!unlocked(c)||!permitted(c,manual)||communicating())return Result.FAILED;
             am.dispatchMediaKeyEvent(new KeyEvent(now,now,KeyEvent.ACTION_DOWN,key,0));
             am.dispatchMediaKeyEvent(new KeyEvent(now,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,key,0));
-            L.i("MEDIA_KEY_REQUESTED action="+action.name());return Result.REQUESTED;
+            L.i("MEDIA_KEY_REQUESTED action="+action.name());
+            if(manual)L.i("MEDIA_LAB tap="+action.name()+" sent=true");
+            return Result.REQUESTED;
         }catch(Exception e){L.i("MEDIA_KEY_FAILED");return Result.FAILED;}
     }
     static Intent timerIntent(int seconds){

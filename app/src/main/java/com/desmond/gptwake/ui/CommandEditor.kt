@@ -75,6 +75,9 @@ internal fun CommandEditor(ui: WakeUiState) {
     var canWrite by remember { mutableStateOf(SystemControl.brightnessAllowed(context)) }
     var direct by remember { mutableStateOf(DirectAppLaunch.enabled(context)) }
     var timerEnabled by remember { mutableStateOf(MediaTimeControl.timerEnabled(context)) }
+    var lab by remember { mutableStateOf(MediaTimeControl.labEnabled(context)) }
+    var labResult by remember { mutableStateOf("") }
+    var labBusy by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf(DirectAppLaunch.hasPermission(context)) }
     val owner=androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(owner){
@@ -158,6 +161,41 @@ internal fun CommandEditor(ui: WakeUiState) {
             HorizontalDivider()
             Text(stringResource(R.string.media_time_title),style=MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.media_help),style=MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Switch(checked=lab,enabled=editable&&!labBusy,onCheckedChange={value->
+                    if(MediaTimeControl.setLabEnabled(context,value)){lab=value;labResult=""}
+                })
+                Text(stringResource(R.string.media_lab_toggle))
+            }
+            if(lab){
+                Text(stringResource(R.string.media_lab_help),style=MaterialTheme.typography.bodySmall)
+                val activity=remember(context){
+                    var current:android.content.Context=context
+                    while(current is android.content.ContextWrapper&&current !is android.app.Activity){
+                        val next=current.baseContext
+                        if(next===current)break
+                        current=next
+                    }
+                    current as? android.app.Activity
+                }
+                for(action in listOf(Action.MEDIA_PLAY,Action.MEDIA_PAUSE,Action.MEDIA_NEXT,Action.MEDIA_PREVIOUS)){
+                    OutlinedButton(enabled=editable&&!labBusy&&activity!=null,onClick={
+                        if(activity!=null){
+                            val before=MediaTimeControl.musicActive(context)
+                            val result=MediaTimeControl.manualMedia(activity,action)
+                            labBusy=true
+                            labResult=action.name+" · "+result.name
+                            scope.launch{
+                                kotlinx.coroutines.delay(800)
+                                val after=MediaTimeControl.musicActive(context)
+                                labResult=action.name+" · "+result.name+" · music "+before+" → "+after
+                                labBusy=false
+                            }
+                        }
+                    }){Text(stringResource(actionLabel(action)))}
+                }
+                if(labResult.isNotEmpty())Text(labResult)
+            }
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 Switch(checked=timerEnabled,enabled=editable,onCheckedChange={value->
                     if(MediaTimeControl.setTimerEnabled(context,value))timerEnabled=value

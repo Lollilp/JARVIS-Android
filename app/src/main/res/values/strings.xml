@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3 Beta 1</string>
+    <string name="app_name">JARVIS 2.3 Media Lab</string>
     <string name="tagline">Offline wake word · opens ChatGPT voice</string>
 
     <string name="status_title">Status</string>
@@ -221,4 +221,6 @@
     <string name="timer_unavailable">No unambiguous timer handler available.</string>
     <string name="media_unavailable">Media service unavailable.</string>
     <string name="timer_duplicate">Repeated timer request suppressed.</string>
+    <string name="media_lab_toggle">Media diagnostics</string>
+    <string name="media_lab_help">Stop listening, start music, return here and tap a test button. REQUESTED is dispatch, not playback confirmation. music true/false is system-wide audio activity. Enable listening to record ASR_LAB stages; no speech text is logged.</string>
 </resources>
