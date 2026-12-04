@@ -54,9 +54,11 @@ android {
         noCompress += listOf("onnx", "ort", "txt", "phone")
     }
 
-    sourceSets.getByName("main").java.srcDir(layout.buildDirectory.dir("generated/tdlib/java"))
-    sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/tdlib/jniLibs"))
-    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/tdlib/assets"))
+    // TDLib is built by the pinned native build script before Gradle runs.
+    // AGP requires a concrete File here, not a Provider<Directory>.
+    sourceSets.getByName("main").java.srcDir(layout.buildDirectory.dir("generated/tdlib/java").get().asFile)
+    sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/tdlib/jniLibs").get().asFile)
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/tdlib/assets").get().asFile)
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("tools/fixtures/japanese"))
 
     buildFeatures {
