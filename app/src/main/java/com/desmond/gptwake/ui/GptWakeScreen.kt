@@ -192,6 +192,7 @@ private fun ScreenBody(
 
     // Full width: these lines are long and monospaced.
     MonitorCard(ui)
+    VoiceDiagnosticsEntry(selection.language == WakeLanguage.RUSSIAN)
     var voicePackRevision by remember { mutableIntStateOf(0) }
     WakeFeedbackCard(voicePackRevision)
     LocalCommandsCard(ui) { voicePackRevision++ }

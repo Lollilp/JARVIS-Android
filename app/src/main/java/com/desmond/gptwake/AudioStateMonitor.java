@@ -44,6 +44,35 @@ public final class AudioStateMonitor {
     private static final AtomicBoolean INSTALLED = new AtomicBoolean(false);
     private static final AtomicInteger LAST_MODE = new AtomicInteger(AudioManager.MODE_NORMAL);
     private static volatile AudioManager am;
+    private static final class CaptureStatus {
+        final int sessionId;
+        final VoiceDiagnostics.Capture state;
+
+        CaptureStatus(int sessionId, VoiceDiagnostics.Capture state) {
+            this.sessionId = sessionId;
+            this.state = state;
+        }
+    }
+    private static volatile CaptureStatus capture = new CaptureStatus(-1, VoiceDiagnostics.Capture.UNKNOWN);
+
+    public static VoiceDiagnostics.Capture diagnosticCapture() {
+        if (!AudioProbe.isRunning()) return VoiceDiagnostics.Capture.ABSENT;
+        CaptureStatus status = capture;
+        return status.sessionId == AudioProbe.audioSessionId()
+                ? status.state : VoiceDiagnostics.Capture.UNKNOWN;
+    }
+
+    static VoiceDiagnostics.Capture diagnosticCapture(List<AudioRecordingConfiguration> configs, int sessionId) {
+        if (configs == null) return VoiceDiagnostics.Capture.UNKNOWN;
+        VoiceDiagnostics.Capture result = VoiceDiagnostics.Capture.ABSENT;
+        for (AudioRecordingConfiguration config : configs) {
+            if (isOwnCapture(config, sessionId)) {
+                if (!config.isClientSilenced()) return VoiceDiagnostics.Capture.LIVE;
+                result = VoiceDiagnostics.Capture.SILENCED;
+            }
+        }
+        return result;
+    }
 
     public static String modeName(int m) {
         switch (m) {
@@ -90,6 +119,8 @@ public final class AudioStateMonitor {
                     new AudioManager.AudioRecordingCallback() {
                         @Override
                         public void onRecordingConfigChanged(List<AudioRecordingConfiguration> cfgs) {
+                            int sessionId = AudioProbe.audioSessionId();
+                            capture = new CaptureStatus(sessionId, diagnosticCapture(cfgs, sessionId));
                             logConfigs("callback", cfgs);
                             notifyListener("recordingConfig");
                         }
@@ -143,15 +174,10 @@ public final class AudioStateMonitor {
 
     /** True when our own microphone capture is visible and not silenced. */
     public static boolean hasOwnLiveCapture() {
-        List<AudioRecordingConfiguration> cfgs = configs();
-        if (cfgs == null) return false;
-        for (AudioRecordingConfiguration c : cfgs) {
-            if (isOwnCapture(c)
-                    && !c.isClientSilenced()) {
-                return true;
-            }
-        }
-        return false;
+        int sessionId = AudioProbe.audioSessionId();
+        VoiceDiagnostics.Capture state = diagnosticCapture(configs(), sessionId);
+        capture = new CaptureStatus(sessionId, state);
+        return state == VoiceDiagnostics.Capture.LIVE;
     }
 
     public static boolean hasOwnCaptureConfig() {
@@ -179,8 +205,12 @@ public final class AudioStateMonitor {
     }
 
     private static boolean isOwnCapture(AudioRecordingConfiguration config) {
-        return AudioProbe.audioSessionId() > 0
-                && config.getClientAudioSessionId() == AudioProbe.audioSessionId()
+        return isOwnCapture(config, AudioProbe.audioSessionId());
+    }
+
+    private static boolean isOwnCapture(AudioRecordingConfiguration config, int sessionId) {
+        return sessionId > 0
+                && config.getClientAudioSessionId() == sessionId
                 && (config.getClientAudioSource() == MediaRecorder.AudioSource.VOICE_RECOGNITION
                     || config.getClientAudioSource() == MediaRecorder.AudioSource.MIC);
     }

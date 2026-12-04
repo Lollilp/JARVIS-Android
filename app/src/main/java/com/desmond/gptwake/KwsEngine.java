@@ -36,6 +36,19 @@ public final class KwsEngine {
     private volatile JapaneseWakeEngine japanese;
     private volatile RussianWakeEngine russian;
     private android.content.Context appContext;
+    private VoiceDiagnostics diagnostics;
+
+    void setDiagnostics(VoiceDiagnostics diagnostics) { this.diagnostics = diagnostics; }
+
+    VoiceDiagnostics.Session hitDiagnostics() {
+        RussianWakeEngine engine = russian;
+        return engine == null ? null : engine.hitDiagnostics();
+    }
+
+    public int inboxVocabularySize() {
+        RussianWakeEngine engine = russian;
+        return engine == null ? -1 : engine.inboxVocabularySize;
+    }
 
     synchronized void setAppContext(android.content.Context context) { appContext = context; }
     private WakeWordStore.Selection selection = new WakeWordStore.Selection(
@@ -65,7 +78,7 @@ public final class KwsEngine {
             if (russian != null) return;
             release();
             if (appContext == null) throw new IllegalStateException("Missing Russian model context");
-            russian = RussianWakeEngine.load(appContext, assets);
+            russian = RussianWakeEngine.load(appContext, assets, diagnostics);
             return;
         }
         if (russian != null) release();

@@ -17,6 +17,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
+import static com.desmond.gptwake.VoiceDiagnostics.Event.*;
+import static com.desmond.gptwake.VoiceDiagnostics.finish;
+import static com.desmond.gptwake.VoiceDiagnostics.mark;
+
 /** Explicit local engine and voice. Only renders to a short-lived private cache file.
  * Must be called on a worker. No transcript or rendered speech is retained intentionally. */
 final class NeuralSpeech {
@@ -42,7 +46,7 @@ final class NeuralSpeech {
         return false;
     }
 
-    static boolean render(Context c,String text,File output,BooleanSupplier abort) {
+    static boolean render(Context c,String text,File output,BooleanSupplier abort,VoiceDiagnostics.Operation metrics) {
         if(!available(c) || !validText(text) || abort.getAsBoolean())return false;
         TextToSpeech tts=null;
         long start=SystemClock.elapsedRealtime();
@@ -53,7 +57,10 @@ final class NeuralSpeech {
             tts=new TextToSpeech(c.getApplicationContext(),value->{
                 status.set(value);initialized.countDown();
             },ENGINE);
-            if(!await(initialized,deadline,abort)||status.get()!=TextToSpeech.SUCCESS)return false;
+            if(!await(initialized,deadline,abort)||status.get()!=TextToSpeech.SUCCESS){
+                finish(metrics, SystemClock.elapsedRealtime() >= deadline ? SOUND_RENDER_TIMEOUT : SOUND_RENDER_ERROR);
+                return false;
+            }
             Set<Voice> voices=tts.getVoices();
             Voice chosen=null;
             if(voices!=null) for(Voice v:voices) {
@@ -78,6 +85,8 @@ final class NeuralSpeech {
             if(abort.getAsBoolean())return false;
             if(tts.synthesizeToFile(text,new Bundle(),output,id)!=TextToSpeech.SUCCESS)return false;
             boolean ok=await(done,deadline,abort)&&success.get()&&output.length()>44&&output.length()<8_000_000;
+            if (ok) mark(metrics, SOUND_RENDERED);
+            else if (SystemClock.elapsedRealtime() >= deadline) finish(metrics, SOUND_RENDER_TIMEOUT);
             L.i("NEURAL_RENDER ok="+ok+" elapsedMs="+(SystemClock.elapsedRealtime()-start));
             return ok;
         } catch(InterruptedException e){Thread.currentThread().interrupt();return false;}

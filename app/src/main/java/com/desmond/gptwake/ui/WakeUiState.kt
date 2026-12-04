@@ -12,6 +12,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.desmond.gptwake.AudioProbe
+import com.desmond.gptwake.AudioStateMonitor
+import com.desmond.gptwake.VoiceDiagnostics
 import com.desmond.gptwake.Cfg
 import com.desmond.gptwake.L
 import com.desmond.gptwake.WakeController
@@ -200,3 +202,33 @@ fun evalMode(): Boolean = Cfg.evalMode
 
 private val matchedDecode = Regex("RU_ASR_STATS decodeMs=([0-9]+) matched=true")
 private fun lastMatchedDecode(): Long? = matchedDecode.findAll(L.dump()).lastOrNull()?.groupValues?.get(1)?.toLongOrNull()
+
+internal data class VoiceDiagnosticsUiState(
+    val controllerAvailable: Boolean = false,
+    val capture: VoiceDiagnostics.Capture = VoiceDiagnostics.Capture.UNKNOWN,
+    val vocabulary: Int = -1,
+    val snapshot: VoiceDiagnostics.Snapshot? = null,
+)
+
+@Composable
+internal fun rememberVoiceDiagnostics(): State<VoiceDiagnosticsUiState> {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    return produceState(VoiceDiagnosticsUiState(), lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                while (true) {
+                    val controller = WakeService.controller()
+                    value = VoiceDiagnosticsUiState(
+                        controllerAvailable = controller != null,
+                        capture = AudioStateMonitor.diagnosticCapture(),
+                        vocabulary = controller?.engine()?.inboxVocabularySize() ?: -1,
+                        snapshot = controller?.voiceDiagnostics(),
+                    )
+                    delay(700)
+                }
+            } finally {
+                value = VoiceDiagnosticsUiState()
+            }
+        }
+    }
+}

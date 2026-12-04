@@ -18,6 +18,8 @@ public final class AudioProbe {
 
     public interface WakeListener {
         void onKeyword(String keyword);
+        default void onKeyword(String keyword, VoiceDiagnostics.Session session) { onKeyword(keyword); }
+        default VoiceDiagnostics.Session diagnosticSession() { return null; }
         void onFirstFrame();
         void onCaptureError(String reason);
     }
@@ -71,9 +73,11 @@ public final class AudioProbe {
         }
         RUNNING.set(true);
         RECORDING.set(false);
+        WakeListener captureListener = listener;
+        VoiceDiagnostics.Session session = captureListener == null ? null : captureListener.diagnosticSession();
         worker = new Thread(() -> {
             ThreadCpu.publish("audio-capture");
-            loop(who);
+            loop(who, session);
         }, "kws-capture");
         worker.setPriority(Thread.MAX_PRIORITY - 1);
         worker.start();
@@ -116,7 +120,10 @@ public final class AudioProbe {
         return sorted[i];
     }
 
-    private static void loop(String who) {
+    private static void loop(String who, VoiceDiagnostics.Session session) {
+        VoiceDiagnostics.Operation capture = VoiceDiagnostics.begin(session, VoiceDiagnostics.Event.MIC_START);
+        VoiceDiagnostics.Event outcome = VoiceDiagnostics.Event.MIC_STOP;
+        long started = capture == null ? 0 : System.nanoTime();
         AudioRecord ar = null;
         final WakeListener captureListener = listener;
         final short[] pcm = new short[FRAME_SAMPLES];
@@ -141,6 +148,7 @@ public final class AudioProbe {
             int min = AudioRecord.getMinBufferSize(
                     SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             if (min <= 0) {
+                outcome = VoiceDiagnostics.Event.MIC_MIN_BUFFER;
                 lastResult = "MIN_BUFFER_BAD";
                 L.i("AUDIO_MIN_BUFFER_BAD=" + min + " who=" + who);
                 return;
@@ -161,6 +169,7 @@ public final class AudioProbe {
 
             L.i("AUDIO_BUILT source=MIC who=" + who + " state=" + ar.getState());
             if (ar.getState() != AudioRecord.STATE_INITIALIZED) {
+                outcome = VoiceDiagnostics.Event.MIC_INIT_ERROR;
                 lastResult = "INIT_FAIL";
                 L.i("AUDIO_INIT_FAIL state=" + ar.getState() + " who=" + who);
                 return;
@@ -172,6 +181,7 @@ public final class AudioProbe {
             L.i("AUDIO_STARTRECORDING who=" + who + " recordingState="
                     + (rs == AudioRecord.RECORDSTATE_RECORDING ? "RECORDSTATE_RECORDING" : rs));
             if (rs != AudioRecord.RECORDSTATE_RECORDING) {
+                outcome = VoiceDiagnostics.Event.MIC_START_ERROR;
                 lastResult = "START_FAIL";
                 L.i("AUDIO_START_FAIL recState=" + rs + " who=" + who);
                 return;
@@ -183,6 +193,7 @@ public final class AudioProbe {
                 int want = FRAME_SAMPLES - accLen;
                 int n = ar.read(pcm, 0, want);
                 if (n < 0) {
+                    if (RUNNING.get()) outcome = VoiceDiagnostics.Event.MIC_READ_ERROR;
                     lastResult = "READ_ERR" + n;
                     L.i("AUDIO_READ_ERR n=" + n + " who=" + who);
                     break;
@@ -229,6 +240,8 @@ public final class AudioProbe {
 
                 if (!firstFrameSent) {
                     firstFrameSent = true;
+                    if (capture != null) capture.event(VoiceDiagnostics.Event.MIC_FIRST_FRAME,
+                            (System.nanoTime() - started) / 1_000_000L);
                     RECORDING.set(true);
                     L.i("KWS_AUDIO_FIRST_FRAME rms=" + String.format(Locale.ROOT, "%.1f", rms) + " who=" + who);
                     WakeListener l = captureListener;
@@ -238,7 +251,12 @@ public final class AudioProbe {
                 KwsEngine e = engine;
                 if (e != null && e.isLoaded() && FEEDING.get() && !Cfg.micOnly) {
                     long d0 = System.nanoTime();
-                    String hit = e.accept(frame, SAMPLE_RATE);
+                    String hit;
+                    VoiceDiagnostics.Session hitSession;
+                    synchronized (e) {
+                        hit = e.accept(frame, SAMPLE_RATE);
+                        hitSession = hit == null ? null : e.hitDiagnostics();
+                    }
                     double ms = (System.nanoTime() - d0) / 1e6;
                     decodes++;
                     decodeSum += ms;
@@ -251,7 +269,7 @@ public final class AudioProbe {
                                 + " rms=" + String.format(Locale.ROOT, "%.1f", rms));
                         FEEDING.set(false);         // stop feeding immediately
                         WakeListener l = captureListener;
-                        if (l != null) l.onKeyword(hit);
+                        if (l != null) l.onKeyword(hit, hitSession);
                     }
                 }
 
@@ -315,9 +333,11 @@ public final class AudioProbe {
                 lastResult = "RECORDING rms=" + String.format(Locale.ROOT, "%.1f", rms);
             }
         } catch (SecurityException se) {
+            outcome = VoiceDiagnostics.Event.MIC_PERMISSION;
             lastResult = "SECURITY_EXCEPTION";
             L.e("AUDIO_SECURITY_EXCEPTION who=" + who, se);
         } catch (Throwable t) {
+            outcome = VoiceDiagnostics.Event.MIC_ERROR;
             lastResult = "EXCEPTION";
             L.e("DIRECT_AUDIORECORD_FAIL who=" + who, t);
         } finally {
@@ -330,6 +350,7 @@ public final class AudioProbe {
             } catch (Throwable error) {
                 L.e("AUDIO_RELEASE_FAIL", error);
             }
+            VoiceDiagnostics.finish(capture, outcome);
             activeRecord = null;
             boolean failed = RUNNING.getAndSet(false);
             RECORDING.set(false);

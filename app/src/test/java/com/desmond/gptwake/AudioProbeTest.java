@@ -1,8 +1,12 @@
 package com.desmond.gptwake;
 
 import static org.junit.Assert.*;
+import static org.mockito.Mockito.*;
 
 import android.media.AudioRecord;
+import android.media.AudioRecordingConfiguration;
+import android.media.MediaRecorder;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -27,9 +31,12 @@ public class AudioProbeTest {
     public void failedCaptureNotifiesControllerWithoutClaimingToRecord() throws Exception {
         var failed = new CountDownLatch(1);
         var firstFrame = new AtomicBoolean();
+        var diagnostics = new VoiceDiagnostics();
+        diagnostics.setEnabled(true);
         AudioProbe.bind(null, new AudioProbe.WakeListener() {
             public void onKeyword(String keyword) { fail("No engine was bound"); }
             public void onFirstFrame() { firstFrame.set(true); }
+            public VoiceDiagnostics.Session diagnosticSession() { return diagnostics.session(); }
             public void onCaptureError(String reason) { failed.countDown(); }
         });
         ShadowAudioRecord.setSource(new ShadowAudioRecord.AudioRecordSource() {
@@ -42,6 +49,22 @@ public class AudioProbeTest {
         assertFalse(firstFrame.get());
         assertFalse(AudioProbe.isRunning());
         assertEquals("READ_ERR" + AudioRecord.ERROR_DEAD_OBJECT, AudioProbe.lastResult());
+        assertEquals(1, diagnostics.snapshot().count(VoiceDiagnostics.Event.MIC_START));
+        assertEquals(0, diagnostics.snapshot().count(VoiceDiagnostics.Event.MIC_FIRST_FRAME));
+        assertEquals(1, diagnostics.snapshot().count(VoiceDiagnostics.Event.MIC_READ_ERROR));
+    }
+
+    @Test
+    public void captureStatusDistinguishesMutedCaptureAndAnOlderAudioSession() {
+        var config = mock(AudioRecordingConfiguration.class);
+        when(config.getClientAudioSessionId()).thenReturn(17);
+        when(config.getClientAudioSource()).thenReturn(MediaRecorder.AudioSource.MIC);
+        when(config.isClientSilenced()).thenReturn(true);
+        assertEquals(VoiceDiagnostics.Capture.UNKNOWN, AudioStateMonitor.diagnosticCapture(null, 17));
+        assertEquals(VoiceDiagnostics.Capture.ABSENT, AudioStateMonitor.diagnosticCapture(List.of(config), 18));
+        assertEquals(VoiceDiagnostics.Capture.SILENCED, AudioStateMonitor.diagnosticCapture(List.of(config), 17));
+        when(config.isClientSilenced()).thenReturn(false);
+        assertEquals(VoiceDiagnostics.Capture.LIVE, AudioStateMonitor.diagnosticCapture(List.of(config), 17));
     }
 
     @Test

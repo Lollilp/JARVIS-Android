@@ -12,3 +12,7 @@ Owner reported 10/11 checks passed in 5.0.1; only voice check failed. Add exact 
 
 ## Beta 5.0.3 speech quality repair
 Owner reports Beta 5.0.2 successfully plays a voice report, but eSpeak audio is mechanical and spelling makes it hard to understand. Replace eSpeak report assets with fixed generic Russian Dmitri/Piper recordings built from the already pinned clock voice. No Telegram data is used to generate assets; at runtime only deterministic selection and playback occur. Pre-render grammatically inflected count phrases 0–100, common names from a static generic catalog, and explicit fallback for unavailable names. No letters or digit-by-digit reading. Exact larger counts and unknown/full names remain in the private screen; max 3 voiced rows unchanged. Existing wake recognition, inbox logic, secure review and lock teardown are unchanged. This is an interim audio quality improvement, not full dynamic name synthesis. Voice quality and user acceptance remain unverified.
+
+## Beta 5.0.4 Voice Diagnostics
+
+Сбор счётчиков выключен по умолчанию. Точки измерения, сборку и проверку на смартфоне описывает [инструкция Voice Diagnostics](voice-diagnostics-beta504.md).

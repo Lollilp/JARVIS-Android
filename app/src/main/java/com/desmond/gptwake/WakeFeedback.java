@@ -14,13 +14,43 @@ import android.net.Uri;
 import android.os.SystemClock;
 import androidx.core.app.NotificationCompat;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+
+import static com.desmond.gptwake.VoiceDiagnostics.*;
+import static com.desmond.gptwake.VoiceDiagnostics.Event.*;
 
 /** Local greeting only: approved private WAV or bundled fallback. No network TTS. */
 public final class WakeFeedback {
     private static final int ID = 7317;
     private static final String CHANNEL = "wake_confirmation";
     private final Context ctx;
+    private VoiceDiagnostics diagnostics;
+
+    void setDiagnostics(VoiceDiagnostics diagnostics) { this.diagnostics = diagnostics; }
+
+    private Session diagnosticSession() { return diagnostics == null ? null : diagnostics.session(); }
+
+    private static AtomicReference<Event> observePlayback(MediaPlayer player, Operation metrics) {
+        if (metrics == null || !metrics.active()) return null;
+        AtomicReference<Event> result = new AtomicReference<>();
+        player.setOnCompletionListener(ignored -> result.compareAndSet(null, SOUND_DONE));
+        player.setOnErrorListener((ignored, what, extra) -> {
+            result.compareAndSet(null, SOUND_ERROR);
+            return false;
+        });
+        return result;
+    }
+
+    private static void recordPlaybackEnd(Operation metrics, AtomicReference<Event> result,
+                                          boolean aborted, boolean focusLost, boolean timedOut) {
+        if (metrics == null) return;
+        Event observed = result == null ? null : result.get();
+        if (aborted) finish(metrics, SOUND_INTERRUPTED);
+        else if (focusLost) finish(metrics, SOUND_FOCUS_LOST);
+        else if (observed != null) finish(metrics, observed);
+        else finish(metrics, timedOut ? SOUND_TIMEOUT : SOUND_UNKNOWN);
+    }
     WakeFeedback(Context ctx) { this.ctx = ctx.getApplicationContext(); }
 
     public static boolean enabled(Context c) {
@@ -43,13 +73,19 @@ public final class WakeFeedback {
     // A disabled/silent/aborted request is handled silently, never via a louder fallback.
     // false means rendering unavailable; callers may use the existing recorded fallback.
     boolean speakNeural(String text,BooleanSupplier abort) {
-        if(!neuralEnabled(ctx))return false;
-        if(!enabled(ctx)||abort.getAsBoolean())return true;
+        return speakNeural(text,abort,diagnosticSession());
+    }
+
+    boolean speakNeural(String text,BooleanSupplier abort,Session session) {
+        Operation metrics = begin(session, SOUND_NEURAL);
+        if(!neuralEnabled(ctx)){finish(metrics,SOUND_DISABLED);return false;}
+        if(!enabled(ctx)){finish(metrics,SOUND_DISABLED);return true;}
+        if(abort.getAsBoolean()){finish(metrics,SOUND_INTERRUPTED);return true;}
         AudioManager am=ctx.getSystemService(AudioManager.class);
         NotificationManager nm=ctx.getSystemService(NotificationManager.class);
         if(am==null||nm==null||am.getRingerMode()!=AudioManager.RINGER_MODE_NORMAL
             ||nm.getCurrentInterruptionFilter()!=NotificationManager.INTERRUPTION_FILTER_ALL
-            ||am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)==0)return true;
+            ||am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)==0){finish(metrics,SOUND_SILENT);return true;}
         java.io.File wav=null;
         MediaPlayer player=null;
         boolean focused=false,started=false;
@@ -59,27 +95,37 @@ public final class WakeFeedback {
         AudioFocusRequest focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(attrs).setOnAudioFocusChangeListener(change->{if(change<0)lost.set(true);}).build();
         try {
-            if(!NeuralSpeech.available(ctx)) { L.i("NEURAL_UNAVAILABLE");return false; }
+            if(!NeuralSpeech.available(ctx)) { finish(metrics,SOUND_UNAVAILABLE);L.i("NEURAL_UNAVAILABLE");return false; }
             wav=java.io.File.createTempFile("jarvis-neural-",".wav",ctx.getCacheDir());
-            if(!NeuralSpeech.render(ctx,text,wav,abort))return abort.getAsBoolean();
-            if(abort.getAsBoolean() || am.getRingerMode()!=AudioManager.RINGER_MODE_NORMAL
+            if(!NeuralSpeech.render(ctx,text,wav,abort,metrics)){
+                boolean aborted=abort.getAsBoolean();
+                finish(metrics,aborted ? SOUND_INTERRUPTED : SOUND_RENDER_ERROR);return aborted;
+            }
+            if(abort.getAsBoolean()){finish(metrics,SOUND_INTERRUPTED);return true;}
+            if(am.getRingerMode()!=AudioManager.RINGER_MODE_NORMAL
                 ||nm.getCurrentInterruptionFilter()!=NotificationManager.INTERRUPTION_FILTER_ALL
-                ||am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)==0)return true;
+                ||am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)==0){finish(metrics,SOUND_SILENT);return true;}
             focused=am.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-            if(!focused||lost.get()||abort.getAsBoolean())return true;
+            if(!focused){finish(metrics,SOUND_FOCUS_DENIED);return true;}
+            if(lost.get()){finish(metrics,SOUND_FOCUS_LOST);return true;}
+            if(abort.getAsBoolean()){finish(metrics,SOUND_INTERRUPTED);return true;}
             player=new MediaPlayer();
             player.setAudioAttributes(attrs);
             try(java.io.FileInputStream in=new java.io.FileInputStream(wav)){player.setDataSource(in.getFD());}
             player.prepare();
-            if(abort.getAsBoolean()||lost.get())return true;
-            player.start();started=true;
+            if(abort.getAsBoolean()){finish(metrics,SOUND_INTERRUPTED);return true;}
+            if(lost.get()){finish(metrics,SOUND_FOCUS_LOST);return true;}
+            AtomicReference<Event> playback = observePlayback(player, metrics);
+            player.start();started=true;mark(metrics,SOUND_STARTED);
             L.i("NEURAL_PLAY_STARTED voice=eugene-ru");
             long deadline=SystemClock.elapsedRealtime()+20000;
-            while(!abort.getAsBoolean()&&!lost.get()&&player.isPlaying()&&SystemClock.elapsedRealtime()<deadline)Thread.sleep(40);
+            boolean aborted, focusLost = false;
+            while(!(aborted=abort.getAsBoolean())&&!(focusLost=lost.get())&&player.isPlaying()&&SystemClock.elapsedRealtime()<deadline)Thread.sleep(40);
+            recordPlaybackEnd(metrics, playback, aborted, focusLost, SystemClock.elapsedRealtime()>=deadline);
             L.i("NEURAL_PLAY_END");
             return true;
-        } catch(InterruptedException e){Thread.currentThread().interrupt();return true;}
-        catch(Exception e){L.i("NEURAL_PLAY_ERROR "+e.getClass().getSimpleName());return started||abort.getAsBoolean();}
+        } catch(InterruptedException e){finish(metrics,SOUND_INTERRUPTED);Thread.currentThread().interrupt();return true;}
+        catch(Exception e){finish(metrics,SOUND_ERROR);L.i("NEURAL_PLAY_ERROR "+e.getClass().getSimpleName());return started||abort.getAsBoolean();}
         finally{
             if(player!=null)player.release();
             if(focused)am.abandonAudioFocusRequest(focus);
@@ -177,14 +223,15 @@ public final class WakeFeedback {
         } catch(Exception e) { L.e("LOCAL_REPORT_CANCEL_FAIL",e); }
     }
     /** Two pre-rendered neural voice segments, selected using one local clock snapshot. */
-    void playTime(int hour,int minute,BooleanSupplier abort) {
+    void playTime(int hour,int minute,BooleanSupplier abort,Session session) {
         if(!enabled(ctx) || abort.getAsBoolean())return;
-        if(speakNeural(RussianSpeechText.time(hour,minute),abort))return;
+        if(speakNeural(RussianSpeechText.time(hour,minute),abort,session))return;
+        Operation metrics = begin(session, SOUND_CLIP);
         AudioManager am=ctx.getSystemService(AudioManager.class);
         NotificationManager nm=ctx.getSystemService(NotificationManager.class);
         if(am==null || nm==null || am.getRingerMode()!=AudioManager.RINGER_MODE_NORMAL
             || nm.getCurrentInterruptionFilter()!=NotificationManager.INTERRUPTION_FILTER_ALL
-            || am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)==0)return;
+            || am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)==0){finish(metrics,SOUND_SILENT);return;}
         AudioAttributes attrs=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
         AtomicBoolean lost=new AtomicBoolean();
@@ -193,32 +240,51 @@ public final class WakeFeedback {
         boolean focused=false;
         try {
             focused=am.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-            if(!focused)return;
+            if(!focused){finish(metrics,SOUND_FOCUS_DENIED);return;}
             long deadline=SystemClock.elapsedRealtime()+10000;
+            int completed = 0;
+            boolean started = false;
+            Event outcome = SOUND_UNKNOWN;
             for(int id:new int[]{ClockClips.HOURS[hour],ClockClips.MINUTES[minute]}) {
-                if(abort.getAsBoolean() || lost.get() || SystemClock.elapsedRealtime()>=deadline)break;
+                if(abort.getAsBoolean()){outcome=SOUND_INTERRUPTED;break;}
+                if(lost.get()){outcome=SOUND_FOCUS_LOST;break;}
+                if(SystemClock.elapsedRealtime()>=deadline){outcome=SOUND_TIMEOUT;break;}
                 MediaPlayer p=MediaPlayer.create(ctx,id,attrs,0);
-                if(p==null)break;
+                if(p==null){outcome=SOUND_ASSET_ERROR;break;}
                 try {
+                    AtomicReference<Event> playback = observePlayback(p, metrics);
                     p.start();
-                    while(!abort.getAsBoolean() && !lost.get() && p.isPlaying() && SystemClock.elapsedRealtime()<deadline)Thread.sleep(40);
+                    if (!started) mark(metrics,SOUND_STARTED);
+                    started = true;
+                    boolean aborted, focusLost = false;
+                    while(!(aborted=abort.getAsBoolean()) && !(focusLost=lost.get()) && p.isPlaying() && SystemClock.elapsedRealtime()<deadline)Thread.sleep(40);
+                    if (aborted) outcome = SOUND_INTERRUPTED;
+                    else if (focusLost) outcome = SOUND_FOCUS_LOST;
+                    else if (SystemClock.elapsedRealtime()>=deadline) outcome = SOUND_TIMEOUT;
+                    else if (playback != null && playback.get() == SOUND_ERROR) outcome = SOUND_ERROR;
+                    else if (playback != null && playback.get() == SOUND_DONE) completed++;
                 } finally {p.release();}
             }
-        } catch(InterruptedException e){Thread.currentThread().interrupt();}
-        catch(Exception e){L.e("CLOCK_PLAY_FAIL",e);}
+            finish(metrics,completed == 2 ? SOUND_DONE : outcome);
+        } catch(InterruptedException e){finish(metrics,SOUND_INTERRUPTED);Thread.currentThread().interrupt();}
+        catch(Exception e){finish(metrics,SOUND_ERROR);L.e("CLOCK_PLAY_FAIL",e);}
         finally {if(focused)am.abandonAudioFocusRequest(focus);}
     }
     /** Runs on the existing serialized state worker with the microphone already released.
      * A bounded playback interval avoids delaying launch indefinitely. */
     void play(BooleanSupplier abort) { play(LocalVoicePack.GREETING, abort); }
-    void play(String clip, BooleanSupplier abort) {
-        if (!enabled(ctx) || abort.getAsBoolean()) return;
+    void play(String clip, BooleanSupplier abort) { play(clip, abort, diagnosticSession()); }
+
+    void play(String clip, BooleanSupplier abort, Session session) {
+        Operation metrics = begin(session, SOUND_CLIP);
+        if (!enabled(ctx)) { finish(metrics, SOUND_DISABLED); return; }
+        if (abort.getAsBoolean()) { finish(metrics, SOUND_INTERRUPTED); return; }
         AudioManager am = ctx.getSystemService(AudioManager.class);
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
         if (am == null || nm == null || am.getRingerMode() != AudioManager.RINGER_MODE_NORMAL
                 || nm.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL
                 || am.getStreamVolume(AudioManager.STREAM_NOTIFICATION) == 0) {
-            L.i("WAKE_SOUND_SKIPPED_SILENT"); return;
+            finish(metrics,SOUND_SILENT);L.i("WAKE_SOUND_SKIPPED_SILENT"); return;
         }
         AudioAttributes attrs = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_NOTIFICATION)
@@ -232,7 +298,8 @@ public final class WakeFeedback {
         boolean focused = false;
         try {
             focused = am.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-            if (!focused || abort.getAsBoolean()) return;
+            if (!focused) { finish(metrics,SOUND_FOCUS_DENIED); return; }
+            if (abort.getAsBoolean()) { finish(metrics,SOUND_INTERRUPTED); return; }
             if (LocalVoicePack.available(ctx,clip)) {
                 try (java.io.FileInputStream in = new java.io.FileInputStream(LocalVoicePack.file(ctx,clip))) {
                     player = new MediaPlayer();
@@ -250,15 +317,18 @@ public final class WakeFeedback {
                 player = MediaPlayer.create(ctx, R.raw.jarvis_greeting, attrs, 0);
                 L.i("WAKE_SOUND_SOURCE fallback");
             }
-            if (player == null) { L.i("WAKE_SOUND_UNAVAILABLE"); return; }
-            player.start();
+            if (player == null) { finish(metrics,SOUND_ASSET_ERROR);L.i("WAKE_SOUND_UNAVAILABLE"); return; }
+            AtomicReference<Event> playback = observePlayback(player, metrics);
+            player.start();mark(metrics,SOUND_STARTED);
             L.i("WAKE_SOUND_STARTED");
             long deadline = SystemClock.elapsedRealtime() + 3500;
-            while (!abort.getAsBoolean() && !lost.get() && player.isPlaying()
+            boolean aborted, focusLost = false;
+            while (!(aborted=abort.getAsBoolean()) && !(focusLost=lost.get()) && player.isPlaying()
                     && SystemClock.elapsedRealtime() < deadline) Thread.sleep(40);
+            recordPlaybackEnd(metrics, playback, aborted, focusLost, SystemClock.elapsedRealtime()>=deadline);
             L.i("WAKE_SOUND_FINISHED");
-        } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        catch (Exception e) { L.e("WAKE_SOUND_FAIL", e); }
+        } catch (InterruptedException e) { finish(metrics,SOUND_INTERRUPTED);Thread.currentThread().interrupt(); }
+        catch (Exception e) { finish(metrics,SOUND_ERROR);L.e("WAKE_SOUND_FAIL", e); }
         finally {
             if (player != null) player.release();
             if (focused) am.abandonAudioFocusRequest(focus);

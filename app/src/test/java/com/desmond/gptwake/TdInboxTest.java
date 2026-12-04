@@ -1,5 +1,16 @@
 package com.desmond.gptwake;
+import android.app.NotificationManager;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.res.AssetManager;
+import android.media.AudioManager;
+import android.media.AudioTrack;
+import java.io.ByteArrayInputStream;
+import java.util.Collections;
 import org.json.*;
+import static com.desmond.gptwake.VoiceDiagnostics.Event.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -35,5 +46,76 @@ public class TdInboxTest {
         assertNull(TdInboxSpeech.firstNameKey("A. Иванов"));
         assertNull(TdInboxSpeech.firstNameKey("123"));
     }
+    @Test public void reportWritesStaticPcmBeforePlayingAndFinishesOnce() throws Exception {
+        var diagnostics = new VoiceDiagnostics();
+        diagnostics.setEnabled(true);
+        Context context = playbackContext(AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
+        var track = mock(AudioTrack.class);
+        when(track.getState()).thenReturn(AudioTrack.STATE_NO_STATIC_DATA, AudioTrack.STATE_INITIALIZED);
+        when(track.write(any(byte[].class), eq(0), anyInt())).thenAnswer(call -> call.getArgument(2));
+        when(track.getPlaybackHeadPosition()).thenReturn(4);
+        try (var construction = mockConstruction(AudioTrack.Builder.class, (builder, call) -> {
+            when(builder.setAudioAttributes(any())).thenReturn(builder);
+            when(builder.setAudioFormat(any())).thenReturn(builder);
+            when(builder.setBufferSizeInBytes(anyInt())).thenReturn(builder);
+            when(builder.setTransferMode(AudioTrack.MODE_STATIC)).thenReturn(builder);
+            when(builder.build()).thenReturn(track);
+        })) {
+            var report = new TdInbox.Snapshot(Collections.emptyList(), 0, true, true, true);
+            assertTrue(TdInboxSpeech.speak(context, report, () -> null, diagnostics.session()));
+            assertEquals(1, construction.constructed().size());
+        }
+        var order = inOrder(track);
+        order.verify(track).getState();
+        order.verify(track).write(any(byte[].class), eq(0), eq(8));
+        order.verify(track).getState();
+        order.verify(track).play();
+        assertEquals(1, diagnostics.snapshot().count(SOUND_INBOX));
+        assertEquals(1, diagnostics.snapshot().count(SOUND_STARTED));
+        assertEquals(1, diagnostics.snapshot().count(SOUND_DONE));
+    }
+
+    @Test public void changedReportAbortsBeforeAccessingAudio() {
+        var diagnostics = new VoiceDiagnostics();
+        diagnostics.setEnabled(true);
+        var report = new TdInbox.Snapshot(Collections.emptyList(), 0, true, true, true);
+        assertFalse(TdInboxSpeech.speak(null, report, () -> SOUND_REPORT_CHANGED, diagnostics.session()));
+        assertEquals(1, diagnostics.snapshot().count(SOUND_REPORT_CHANGED));
+        assertEquals(0, diagnostics.snapshot().count(SOUND_STARTED));
+    }
+
+    @Test public void deniedFocusFinishesWithoutStartingAudioTrack() throws Exception {
+        var diagnostics = new VoiceDiagnostics();
+        diagnostics.setEnabled(true);
+        var report = new TdInbox.Snapshot(Collections.emptyList(), 0, true, true, true);
+        var context = playbackContext(AudioManager.AUDIOFOCUS_REQUEST_FAILED);
+        try (var construction = mockConstruction(AudioTrack.Builder.class)) {
+            assertFalse(TdInboxSpeech.speak(context, report, () -> null, diagnostics.session()));
+            assertTrue(construction.constructed().isEmpty());
+        }
+        assertEquals(1, diagnostics.snapshot().count(SOUND_FOCUS_DENIED));
+        assertEquals(0, diagnostics.snapshot().count(SOUND_STARTED));
+    }
+
+    private Context playbackContext(int focusResponse) throws Exception {
+        Context context = mock(Context.class);
+        SharedPreferences prefs = mock(SharedPreferences.class);
+        when(context.getSharedPreferences("wake_feedback", Context.MODE_PRIVATE)).thenReturn(prefs);
+        when(prefs.getBoolean("sound", true)).thenReturn(true);
+        var audio = mock(AudioManager.class);
+        var notifications = mock(NotificationManager.class);
+        var assets = mock(AssetManager.class);
+        when(context.getSystemService(AudioManager.class)).thenReturn(audio);
+        when(context.getSystemService(NotificationManager.class)).thenReturn(notifications);
+        when(context.getAssets()).thenReturn(assets);
+        when(audio.getRingerMode()).thenReturn(AudioManager.RINGER_MODE_NORMAL);
+        when(audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION)).thenReturn(1);
+        when(audio.requestAudioFocus(any(android.media.AudioFocusRequest.class)))
+                .thenReturn(focusResponse);
+        when(notifications.getCurrentInterruptionFilter()).thenReturn(NotificationManager.INTERRUPTION_FILTER_ALL);
+        when(assets.open(anyString())).thenAnswer(call -> new ByteArrayInputStream(new byte[4]));
+        return context;
+    }
+
     @Test public void safeName(){assertEquals("a b",TdInbox.name("a\nb"));assertEquals("w_430",TdInboxSpeech.key("а"));}
 }

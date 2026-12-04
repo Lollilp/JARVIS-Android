@@ -109,9 +109,19 @@ public final class TdHandsFree {
         end(c);status("SERVICE_STOPPED_OR_TIMEOUT");return false;
     }
     static boolean allowed(Context c){
+        return allowed(c, null);
+    }
+    static boolean allowed(Context c, VoiceDiagnostics.Session diagnostics) {
         WakeController ctl=WakeService.controller();
-        return armed&&unlocked(c)&&WakeService.isForegroundNow()&&ctl!=null&&ctl.callsAllowed()
-            &&TdAuthorization.INSTANCE.state()==TdAuthorization.State.READY;
+        VoiceDiagnostics.Event outcome;
+        if (!armed) outcome = VoiceDiagnostics.Event.INBOX_DISABLED;
+        else if (!unlocked(c)) outcome = VoiceDiagnostics.Event.INBOX_LOCKED;
+        else if (!WakeService.isForegroundNow() || ctl == null) outcome = VoiceDiagnostics.Event.INBOX_SERVICE;
+        else if (!ctl.callsAllowed()) outcome = VoiceDiagnostics.Event.INBOX_CONTROLLER;
+        else if (TdAuthorization.INSTANCE.state() != TdAuthorization.State.READY) outcome = VoiceDiagnostics.Event.INBOX_TDLIB;
+        else outcome = VoiceDiagnostics.Event.INBOX_ALLOWED;
+        VoiceDiagnostics.record(diagnostics, outcome);
+        return outcome == VoiceDiagnostics.Event.INBOX_ALLOWED;
     }
     static synchronized boolean same(TdMessages.Snapshot a,TdMessages.Snapshot b){
         return a!=null&&b!=null&&a.chat!=0&&a.chat==b.chat&&a.id==b.id&&a.revision==b.revision;

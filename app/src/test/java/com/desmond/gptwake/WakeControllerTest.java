@@ -86,7 +86,7 @@ public class WakeControllerTest {
         monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
         controller.onKeyword(RussianWakeGate.TARGET);
         delayed.get(delayed.size()-1).run();
-        verify(feedback).play(eq(LocalVoicePack.GREETING), any());
+        verify(feedback).play(eq(LocalVoicePack.GREETING), any(), isNull());
         verify(feedback, never()).notifyLocked();
         launcher.verifyNoInteractions();
         assertEquals(WakeController.State.KWS_LISTENING, controller.state());
@@ -100,7 +100,7 @@ public class WakeControllerTest {
         monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
         controller.onKeyword(RussianWakeGate.GPT_PHRASES[0]);
         delayed.get(delayed.size()-1).run();
-        verify(feedback).play(eq(LocalVoicePack.DISMISS), any());
+        verify(feedback).play(eq(LocalVoicePack.DISMISS), any(), isNull());
         verify(feedback).notifyLocked();
         launcher.verifyNoInteractions();
         assertEquals(WakeController.State.KWS_LISTENING, controller.state());
@@ -227,6 +227,35 @@ public class WakeControllerTest {
         assertEquals(WakeController.State.KWS_LISTENING, controller.state());
         audio.verify(() -> AudioProbe.start("REACQUIRE"));
         verify(engine).newStream();
+    }
+
+    @Test
+    public void callEndingRecordsOneSuccessfulReacquisitionAndStopClearsIt() {
+        listen();
+        assertNull(controller.voiceDiagnostics());
+        controller.setVoiceDiagnostics(true);
+        assertNotNull(controller.voiceDiagnostics());
+        monitor.when(AudioStateMonitor::isCommunicationMode).thenReturn(true);
+        controller.onAudioStateChanged("call started");
+        monitor.when(AudioStateMonitor::isCommunicationMode).thenReturn(false);
+        monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
+        controller.onAudioStateChanged("call ended");
+        assertEquals(1, controller.voiceDiagnostics().count(VoiceDiagnostics.Event.RETURN_START));
+        assertEquals(1, controller.voiceDiagnostics().count(VoiceDiagnostics.Event.RETURN_OK));
+        controller.stop();
+        assertNull(controller.voiceDiagnostics());
+    }
+
+    @Test
+    public void lateKeywordUsesTheOriginalDiagnosticSession() {
+        listen();
+        controller.setVoiceDiagnostics(true);
+        VoiceDiagnostics.Session stale = controller.diagnosticSession();
+        assertNotNull(stale);
+        controller.resetVoiceDiagnostics();
+        controller.onKeyword(RussianWakeGate.TARGET, stale);
+        assertEquals(1, controller.acceptedHits());
+        assertEquals(0, controller.voiceDiagnostics().count(VoiceDiagnostics.Event.HIT_ACCEPTED));
     }
 
     @Test

@@ -34,6 +34,15 @@ public class TdHandsFreeTest {
         assertNull(TdHandsFree.inboxReadMatch("джарвис сообщения",null));
         assertNull(TdHandsFree.match("джарвис подтверждаю",TdHandsFree.CONFIRM));
     }
+    @Test public void inactiveGuardReturnsTheSameDecisionWithCollectionEnabled(){
+        var diagnostics = new VoiceDiagnostics();
+        diagnostics.setEnabled(true);
+        assertFalse(TdHandsFree.armed());
+        assertFalse(TdHandsFree.allowed(null));
+        assertFalse(TdHandsFree.allowed(null, diagnostics.session()));
+        assertEquals(1, diagnostics.snapshot().count(VoiceDiagnostics.Event.INBOX_DISABLED));
+    }
+
     @Test public void revisionBindsRecipient(){
         TdMessages.Snapshot a=new TdMessages.Snapshot(1,2,3,"","",TdMessages.Phase.READY);
         assertTrue(TdHandsFree.same(a,a));assertFalse(TdHandsFree.same(a,new TdMessages.Snapshot(2,2,3,"","",TdMessages.Phase.READY)));

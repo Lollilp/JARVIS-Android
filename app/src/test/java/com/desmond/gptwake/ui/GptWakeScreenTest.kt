@@ -76,6 +76,29 @@ class GptWakeScreenTest {
     }
 
     @Test
+    @Config(qualifiers = "ru-rRU-w360dp-h740dp-mdpi")
+    fun voiceDiagnosticsSwitchIsAvailableInRussianAtLargeFontScale() {
+        var requested = false
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+                GptWakeTheme {
+                    VoiceDiagnosticsPanel(
+                        ui = VoiceDiagnosticsUiState(controllerAvailable = true),
+                        russian = true,
+                        onToggle = { requested = it },
+                        onReset = {},
+                        onClose = {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Диагностика голоса").assertIsDisplayed()
+        compose.onNodeWithText("Обнулить").assertIsNotEnabled()
+        compose.onNodeWithTag("voiceDiagnosticsToggle").performClick()
+        compose.runOnIdle { assertEquals(true, requested) }
+    }
+
+    @Test
     fun japanesePhraseCanBeAppliedAndResetWithCorrectRecognitionControls() {
         val context = RuntimeEnvironment.getApplication()
         val tokenizer = WakeWordTokenizer().also { it.load(context.assets) }

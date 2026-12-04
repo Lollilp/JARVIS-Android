@@ -15,6 +15,9 @@ import org.vosk.Recognizer;
 import org.vosk.LibVosk;
 import org.vosk.LogLevel;
 
+import static com.desmond.gptwake.VoiceDiagnostics.*;
+import static com.desmond.gptwake.VoiceDiagnostics.Event.*;
+
 /** Local, bounded speech-segment detection. No audio files, transcript logs, or network. */
 final class RussianWakeEngine {
     private static final int RATE = 16000, WINDOW = 512;
@@ -47,16 +50,23 @@ final class RussianWakeEngine {
     private volatile boolean timerHealthy;
     private volatile boolean customHealthy;
     private final Model model;
+    private final Decoder commandDecoder = this::decode;
     private final Vad vad;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "russian-asr"));
     private final float[] window = new float[WINDOW];
     private int length;
     private long generation, pendingGeneration;
     private Future<String> pending;
+    private final VoiceDiagnostics diagnostics;
+    final int inboxVocabularySize;
+    private Operation pendingMetrics;
+    private Session pendingSession, hitSession;
+
+    Session hitDiagnostics() { return hitSession; }
     private boolean active, closed;
     private String lastDictation;
 
-    static RussianWakeEngine load(Context context, AssetManager assets) throws Exception {
+    static RussianWakeEngine load(Context context, AssetManager assets, VoiceDiagnostics diagnostics) throws Exception {
         File dir = new File(context.getFilesDir(), "vosk-ru-022-beta");
         File ready = new File(dir, ".ready");
         if (!ready.isFile()) {
@@ -140,22 +150,25 @@ final class RussianWakeEngine {
                 }
             }
             java.util.Set<String> tdPhrases=java.util.Collections.emptySet();String tdGrammar=GRAMMAR;
+            boolean vocabularyFailed = false;
             try{
                 com.sun.jna.Function find=com.sun.jna.NativeLibrary.getInstance("vosk").getFunction("vosk_model_find_word");
                 tdPhrases=TdHandsFree.supported(word->find.invokeInt(new Object[]{model.getPointer(),terminatedUtf8(word)})>0);
                 tdGrammar=tdGrammar(tdPhrases);
                 if(!tdPhrases.isEmpty())try(Recognizer probe=new Recognizer(model,RATE,tdGrammar)){}
-            }catch(Exception|LinkageError err){tdPhrases=java.util.Collections.emptySet();tdGrammar=GRAMMAR;TdHandsFree.asrStatus("VOCABULARY_SETUP_FAILED");}
+            }catch(Exception|LinkageError err){tdPhrases=java.util.Collections.emptySet();tdGrammar=GRAMMAR;vocabularyFailed=true;TdHandsFree.asrStatus("VOCABULARY_SETUP_FAILED");}
             int checks=0,replies=0;for(String phrase:tdPhrases){String action=TdHandsFree.canonical(phrase);if(TdHandsFree.CHECK.equals(action))checks++;if(TdHandsFree.REPLY.equals(action))replies++;}
             TdHandsFree.vocabularyStatus(checks,replies,tdPhrases.size());
-            RussianWakeEngine engine = new RussianWakeEngine(context.getApplicationContext(), model, new Vad(assets, cfg),snapshot,customGrammar,timers,timerGrammar,alarms,alarmGrammar,tdPhrases,tdGrammar);
+            RussianWakeEngine engine = new RussianWakeEngine(context.getApplicationContext(), model, new Vad(assets, cfg),snapshot,customGrammar,timers,timerGrammar,alarms,alarmGrammar,tdPhrases,tdGrammar,diagnostics,vocabularyFailed ? -2 : checks);
             ok = true;
             L.i("RU_MODEL_READY");
             return engine;
         } finally { if (!ok) model.close(); }
     }
 
-    private RussianWakeEngine(Context context,Model model, Vad vad,CommandSnapshot commands,String customGrammar,TimerCatalog timers,String timerGrammar,AlarmCatalog alarms,String alarmGrammar,java.util.Set<String> tdPhrases,String tdGrammar) {
+    private RussianWakeEngine(Context context,Model model, Vad vad,CommandSnapshot commands,String customGrammar,TimerCatalog timers,String timerGrammar,AlarmCatalog alarms,String alarmGrammar,java.util.Set<String> tdPhrases,String tdGrammar, VoiceDiagnostics diagnostics, int inboxVocabularySize) {
+        this.diagnostics = diagnostics;
+        this.inboxVocabularySize = inboxVocabularySize;
         this.tdPhrases=tdPhrases;this.tdGrammar=tdGrammar;
         this.context=context;this.model = model; this.vad = vad; this.commands=commands; this.customGrammar=customGrammar;
         customHealthy=!commands.phrases().isEmpty();
@@ -179,39 +192,65 @@ final class RussianWakeEngine {
     }
 
     void releaseStream() {
+        finish(pendingMetrics, ASR_STALE);
         active = false; generation++; length = 0; lastDictation=null;
         Arrays.fill(window, 0f);
         if (!closed) vad.reset();
     }
 
     String accept(float[] samples, int rate) {
+        hitSession = null;
         if (!active || closed) return null;
         if (rate != RATE) throw new IllegalArgumentException("Expected 16 kHz audio");
         final String tdCapture=TdHandsFree.captureId(context);
         final String dictation=tdCapture!=null?tdCapture:TelegramOffer.captureId();
         // Start with a fresh VAD window; never reinterpret an older command or buffered segment.
         if(!java.util.Objects.equals(lastDictation,dictation)){
+            finish(pendingMetrics, ASR_STALE);
             lastDictation=dictation;generation++;length=0;Arrays.fill(window,0f);vad.reset();
         }
         if (pending != null && pending.isDone()) {
             String hit;
             try { hit = pending.get(); }
-            catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(e); }
-            catch (ExecutionException e) { throw new IllegalStateException(e.getCause()); }
+            catch (InterruptedException e) {
+                finish(pendingMetrics, ASR_ERROR);
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+            catch (ExecutionException e) {
+                finish(pendingMetrics, ASR_ERROR);
+                throw new IllegalStateException(e.getCause());
+            }
             pending = null;
-            if (hit != null && pendingGeneration == generation) return hit;
+            finish(pendingMetrics, pendingGeneration == generation ? ASR_DONE : ASR_STALE);
+            pendingMetrics = null;
+            if (hit != null && pendingGeneration == generation) {
+                hitSession = pendingSession;
+                pendingSession = null;
+                return hit;
+            }
+            pendingSession = null;
         }
         for (int i = 0; i < samples.length;) {
             int n = Math.min(WINDOW-length, samples.length-i);
             System.arraycopy(samples,i,window,length,n);
             i += n; length += n;
             if (length < WINDOW) continue;
-            length = 0; vad.acceptWaveform(window);
+            length = 0;
+            Session session = diagnostics == null ? null : diagnostics.session();
+            try {
+                vad.acceptWaveform(window);
+            } catch (RuntimeException | LinkageError error) {
+                record(session, VAD_ERROR);
+                throw error;
+            }
             while (!vad.empty()) {
                 float[] speech = vad.front().getSamples();
                 vad.pop();
                 // Drop overloaded or long segments rather than queue ambient audio.
-                if (pending != null || speech.length < RATE/4 || speech.length >= RATE*7.9) {
+                Event disposition = segmentDisposition(pending != null, speech.length);
+                record(session, disposition, speech.length * 1000L / RATE);
+                if (disposition != VAD_ACCEPTED) {
                     Arrays.fill(speech,0f);
                     continue;
                 }
@@ -220,13 +259,17 @@ final class RussianWakeEngine {
                     pcm[RATE/4+j]=(short)Math.max(-32768,Math.min(32767,Math.round(speech[j]*32768f)));
                 Arrays.fill(speech,0f);
                 pendingGeneration = generation;
+                pendingSession = session;
+                Operation metrics = begin(session, ASR_SUBMITTED);
+                pendingMetrics = metrics;
                 pending = worker.submit(() -> {
+                    mark(metrics, ASR_RUNNING);
                     try {
                         if(tdCapture!=null){
                             boolean ok=false;
                             try{if(tdCapture.equals(TdHandsFree.captureId(context)))ok=TdHandsFree.complete(context,tdCapture,decode(pcm,null));}
                             catch(Exception|LinkageError ignored){TdHandsFree.failCapture(context,tdCapture);}
-                            WakeController ctl=WakeService.controller();if(ctl!=null)ctl.tdDraftReady(ok);return null;
+                            WakeController ctl=WakeService.controller();if(ctl!=null)ctl.tdDraftReady(ok, session);return null;
                         }
                         if(dictation!=null){
                             try{
@@ -238,7 +281,7 @@ final class RussianWakeEngine {
                             return null;
                         }
                         long start = System.nanoTime();
-                        String free = decode(pcm,null);
+                        String free = decodeCommand(pcm, null, metrics);
                         String hit=null;
                         boolean hf=TdHandsFree.armed();
                         if(hf)TdHandsFree.segment();
@@ -246,39 +289,60 @@ final class RussianWakeEngine {
                         boolean customConflict=TdHandsFree.alias(free)&&otherCandidate;
                         boolean inbox=hf&&TdHandsFree.inboxMode()&&TdHandsFree.allowed(context);
                         boolean inboxAttempt=false;
+                        if (metrics != null && customConflict && TdHandsFree.CHECK.equals(TdHandsFree.canonical(free))) {
+                            recordCurrent(metrics, INBOX_CONFLICT);
+                        }
                         if(tdPhrases.contains(free)&&(!TdHandsFree.alias(free)||hf)&&!customConflict){
                             TdHandsFree.asrStatus("CANDIDATE");
                             try{
-                                String restricted=decode(pcm,tdGrammar);hit=TdHandsFree.match(free,restricted);
+                                String restricted=decodeCommand(pcm,tdGrammar,metrics);hit=TdHandsFree.match(free,restricted);
+                                if (TdHandsFree.CHECK.equals(hit)) recordCurrent(metrics, INBOX_EXACT);
                                 if(hit==null&&inbox&&TdHandsFree.CHECK.equals(TdHandsFree.canonical(free))){
                                     inboxAttempt=true;
                                     if(!otherCommand(restricted))hit=TdHandsFree.inboxReadMatch(free,restricted);
+                                    recordCurrent(metrics, hit == null ? INBOX_REJECTED : INBOX_FALLBACK);
+                                }
+                                if (hit == null && !inboxAttempt && TdHandsFree.CHECK.equals(TdHandsFree.canonical(free))) {
+                                    recordCurrent(metrics, INBOX_REJECTED);
                                 }
                                 TdHandsFree.asrStatus(hit==null?"REJECTED":inboxAttempt?"INBOX_CHECK_MATCHED":"MATCHED");
-                            }catch(Exception|LinkageError ignored){hit=null;TdHandsFree.asrStatus("GRAMMAR_ERROR");}
+                            }catch(Exception|LinkageError ignored){
+                                hit=null;
+                                if (TdHandsFree.CHECK.equals(TdHandsFree.canonical(free))) recordCurrent(metrics, INBOX_REJECTED);
+                                TdHandsFree.asrStatus("GRAMMAR_ERROR");
+                            }
                         }else if(RussianWakeGate.allowed(free)){
-                            hit=RussianWakeGate.command(free,decode(pcm,GRAMMAR));
+                            recordCurrent(metrics, GATE_CANDIDATE);
+                            hit=RussianWakeGate.command(free,decodeCommand(pcm,GRAMMAR,metrics));
+                            recordCurrent(metrics, hit == null ? GATE_MISMATCH : GATE_MATCH);
                         }else if(customHealthy&&commands.candidate(free)){
                             try{
-                                hit=commands.match(free,decode(pcm,customGrammar));
+                                hit=commands.match(free,decodeCommand(pcm,customGrammar,metrics));
                             }catch(Exception|LinkageError err){
                                 customHealthy=false;
                                 L.i("CUSTOM_RULES_DISABLED decode="+err.getClass().getSimpleName());
                             }
                         }else if(timerHealthy&&timers.candidate(free)){
-                            try{hit=timers.match(free,decode(pcm,timerGrammar));}
+                            try{hit=timers.match(free,decodeCommand(pcm,timerGrammar,metrics));}
                             catch(Exception|LinkageError err){timerHealthy=false;L.i("TIMER_RULES_DISABLED decode="+err.getClass().getSimpleName());}
                         }else if(alarmHealthy&&alarms.candidate(free)){
-                            try{hit=alarms.match(free,decode(pcm,alarmGrammar));}
+                            try{hit=alarms.match(free,decodeCommand(pcm,alarmGrammar,metrics));}
                             catch(Exception|LinkageError err){alarmHealthy=false;L.i("ALARM_RULES_DISABLED decode="+err.getClass().getSimpleName());}
                         }
                         if(hit==null&&inbox&&!otherCandidate&&!RussianWakeGate.allowed(free)&&!tdPhrases.contains(free)&&TdHandsFree.inboxReadCandidate(free)){
                             inboxAttempt=true;TdHandsFree.asrStatus("INBOX_CHECK_CANDIDATE");
                             try{
-                                String restricted=decode(pcm,tdGrammar);
+                                String restricted=decodeCommand(pcm,tdGrammar,metrics);
                                 if(tdPhrases.contains(restricted)&&!otherCommand(restricted)&&TdHandsFree.inboxMode()&&TdHandsFree.allowed(context))hit=TdHandsFree.inboxReadMatch(free,restricted);
+                                recordCurrent(metrics, hit == null ? INBOX_REJECTED : INBOX_FALLBACK);
                                 TdHandsFree.asrStatus(hit==null?"INBOX_CHECK_REJECTED":"INBOX_CHECK_MATCHED");
-                            }catch(Exception|LinkageError ignored){TdHandsFree.asrStatus("INBOX_CHECK_GRAMMAR_ERROR");}
+                            }catch(Exception|LinkageError ignored){
+                                recordCurrent(metrics, INBOX_REJECTED);
+                                TdHandsFree.asrStatus("INBOX_CHECK_GRAMMAR_ERROR");
+                            }
+                        }
+                        if (metrics != null && hit == null && !free.isEmpty() && !RussianWakeGate.allowed(free)) {
+                            recordCurrent(metrics, GATE_NO_RULE);
                         }
                         if(hf&&hit==null&&!inboxAttempt&&!tdPhrases.contains(free)&&free.startsWith("джарвис "))TdHandsFree.asrStatus("NO_SUPPORTED_PHRASE");
                         L.i("RU_ASR_STATS decodeMs="+(System.nanoTime()-start)/1000000+" matched="+(hit!=null));
@@ -288,6 +352,44 @@ final class RussianWakeEngine {
             }
         }
         return null;
+    }
+
+    static Event segmentDisposition(boolean busy, int samples) {
+        if (busy) return VAD_BUSY;
+        if (samples < RATE / 4) return VAD_SHORT;
+        if (samples >= RATE * 7.9) return VAD_LONG;
+        return VAD_ACCEPTED;
+    }
+
+    private static void recordCurrent(Operation operation, Event event) {
+        if (operation != null) operation.recordRelated(event);
+    }
+
+    @FunctionalInterface
+    interface Decoder {
+        String decode(short[] pcm, String grammar) throws Exception;
+    }
+
+    private String decodeCommand(short[] pcm, String grammar, Operation metrics) throws Exception {
+        return observeDecode(commandDecoder, pcm, grammar, metrics);
+    }
+
+    static String observeDecode(Decoder decoder, short[] pcm, String grammar, Operation metrics)
+            throws Exception {
+        if (metrics == null || !metrics.active()) return decoder.decode(pcm, grammar);
+        boolean free = grammar == null;
+        metrics.event(free ? FREE_START : GRAMMAR_START);
+        long start = System.nanoTime();
+        try {
+            String result = decoder.decode(pcm, grammar);
+            Event outcome = free ? (result.isEmpty() ? FREE_EMPTY : FREE_TEXT)
+                                 : (result.isEmpty() ? GRAMMAR_EMPTY : GRAMMAR_TEXT);
+            metrics.event(outcome, (System.nanoTime() - start) / 1_000_000L);
+            return result;
+        } catch (Exception | LinkageError error) {
+            metrics.event(free ? FREE_ERROR : GRAMMAR_ERROR, (System.nanoTime() - start) / 1_000_000L);
+            throw error;
+        }
     }
 
     private boolean otherCommand(String phrase){
