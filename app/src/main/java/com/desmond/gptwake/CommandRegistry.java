@@ -20,7 +20,7 @@ public final class CommandRegistry {
         BRIGHTNESS_DOWN("@action:brightness_down",true), BRIGHTNESS_LOW("@action:brightness_low",true),
         BRIGHTNESS_MEDIUM("@action:brightness_medium",true), BRIGHTNESS_HIGH("@action:brightness_high",true),
         MEDIA_PLAY("@action:media_play",false),MEDIA_PAUSE("@action:media_pause",false),
-        MEDIA_NEXT("@action:media_next",false),MEDIA_PREVIOUS("@action:media_previous",false);
+        MEDIA_NEXT("@action:media_next",false),MEDIA_PREVIOUS("@action:media_previous",false), CALL_CONTACT("@action:call_contact",false);
         public boolean media(){return this==MEDIA_PLAY||this==MEDIA_PAUSE||this==MEDIA_NEXT||this==MEDIA_PREVIOUS;}
         public boolean systemControl(){return canonical.startsWith("@action:");}
         public final String canonical;
@@ -74,6 +74,9 @@ public final class CommandRegistry {
         if(action==Action.OPEN_APP){
             if(target.isEmpty()){if(enabled)throw new Invalid(Error.ACTION);}
             else if(!target.matches("[a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z][a-zA-Z0-9_]*)+"))throw new Invalid(Error.ACTION);
+        }else if(action==Action.CALL_CONTACT){
+            if(target.isEmpty()){if(enabled)throw new Invalid(Error.ACTION);}
+            else if(!CallTargets.valid(target))throw new Invalid(Error.ACTION);
         }else if(!target.isEmpty())throw new Invalid(Error.ACTION);
         return new Rule(id,p,action,enabled,r,target);
     }

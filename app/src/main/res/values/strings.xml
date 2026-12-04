@@ -145,7 +145,7 @@
     <string name="neural_failed">Voice unavailable or listening active.</string>
     <string name="neural_done">Preview finished; check audio.</string>
     <string name="editor_title">My commands</string>
-    <string name="editor_alpha">BETA 2.1 · ALARM FIX</string>
+    <string name="editor_alpha">ALPHA · COMMUNICATIONS</string>
     <string name="editor_count">Rules: %1$d / %2$d</string>
     <string name="editor_empty">No custom rules yet.</string>
     <string name="editor_add">Add</string>
@@ -228,4 +228,16 @@
     <string name="alarm_requested">Requesting an alarm for %1$02d:%2$02d. Check Clock, sir.</string>
     <string name="alarm_unavailable">No unambiguous alarm handler available.</string>
     <string name="alarm_duplicate">Repeated alarm request suppressed.</string>
+    <string name="call_title">Calls</string>
+    <string name="call_toggle">Enable voice call preparation</string>
+    <string name="call_help">Assign a phrase to a selected number. Unlock the device and confirm the notification, then press call in the phone app. No automatic calls.</string>
+    <string name="call_review">Review</string>
+    <string name="call_offer">Confirm the call request in the notification.</string>
+    <string name="call_unavailable">Call request unavailable or expired.</string>
+    <string name="call_confirm">Open the dialer for %1$s? You must press Call in the phone app.</string>
+    <string name="call_dial">Open dialer</string>
+    <string name="call_number">Phone number</string>
+    <string name="call_pick">Choose a contact number</string>
+    <string name="call_pick_failed">Selection unavailable. Enter the number manually.</string>
+    <string name="call_transfer">Call numbers are omitted from exports and must be assigned again after import. Voice phrases may contain names.</string>
 </resources>

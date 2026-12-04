@@ -81,7 +81,7 @@ final class RussianWakeEngine {
                 java.util.List<CommandRegistry.Rule> rules=CommandStore.load(context);
                 long suspendedMedia=rules.stream().filter(r->r.enabled&&r.action.media()).count();
                 java.util.List<CommandRegistry.Rule> activeRules=new java.util.ArrayList<>();
-                for(CommandRegistry.Rule r:rules)if(!r.action.media())activeRules.add(r);
+                for(CommandRegistry.Rule r:rules)if(!r.action.media()&&(r.action!=CommandRegistry.Action.CALL_CONTACT||CallTargets.enabled(context)))activeRules.add(r);
                 L.i("MEDIA_RULES_SUSPENDED count="+suspendedMedia);
                 if(activeRules.stream().anyMatch(r->r.enabled)){
                     com.sun.jna.Function find=com.sun.jna.NativeLibrary.getInstance("vosk").getFunction("vosk_model_find_word");

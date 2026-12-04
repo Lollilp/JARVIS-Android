@@ -130,7 +130,7 @@
     <string name="neural_failed">音声が利用不可、または待機中。</string>
     <string name="neural_done">試聴完了。音声を確認してください。</string>
     <string name="editor_title">マイコマンド</string>
-    <string name="editor_alpha">BETA 2.1 · ALARM FIX</string>
+    <string name="editor_alpha">ALPHA · COMMUNICATIONS</string>
     <string name="editor_count">ルール: %1$d / %2$d</string>
     <string name="editor_empty">カスタムルールはありません。</string>
     <string name="editor_add">追加</string>
@@ -213,4 +213,16 @@
     <string name="alarm_requested">%1$02d:%2$02d のアラームを要求しました。時計を確認してください。</string>
     <string name="alarm_unavailable">アラームアプリを特定できません。</string>
     <string name="alarm_duplicate">重複アラーム要求を拒否しました。</string>
+    <string name="call_title">通話</string>
+    <string name="call_toggle">音声通話準備を有効にする</string>
+    <string name="call_help">番号とフレーズを設定し、通知で確認して電話アプリで発信してください。自動発信は行いません。</string>
+    <string name="call_review">確認</string>
+    <string name="call_offer">通知で通話要求を確認してください。</string>
+    <string name="call_unavailable">通話要求は無効または期限切れです。</string>
+    <string name="call_confirm">%1$s のダイヤル画面を開きますか。電話アプリで発信してください。</string>
+    <string name="call_dial">ダイヤル画面を開く</string>
+    <string name="call_number">電話番号</string>
+    <string name="call_pick">連絡先の番号を選択</string>
+    <string name="call_pick_failed">番号を手動で入力してください。</string>
+    <string name="call_transfer">番号はエクスポートされません。インポート後に再設定してください。フレーズに名前が含まれることがあります。</string>
 </resources>

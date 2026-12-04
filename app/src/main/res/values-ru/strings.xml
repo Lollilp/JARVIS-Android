@@ -130,7 +130,7 @@
     <string name="neural_failed">Голос недоступен или прослушивание активно.</string>
     <string name="neural_done">Пробное чтение завершено; проверьте звук.</string>
     <string name="editor_title">Мои команды</string>
-    <string name="editor_alpha">BETA 2.1 · ALARM FIX</string>
+    <string name="editor_alpha">ALPHA · COMMUNICATIONS</string>
     <string name="editor_count">Команды: %1$d / %2$d</string>
     <string name="editor_empty">Пока нет собственных команд.</string>
     <string name="editor_add">Добавить</string>
@@ -213,4 +213,16 @@
     <string name="alarm_requested">Передаю запрос на будильник: %1$02d:%2$02d. Проверьте Часы, сэр.</string>
     <string name="alarm_unavailable">Нет однозначно доступного приложения будильника.</string>
     <string name="alarm_duplicate">Повторный запрос будильника отклонён.</string>
+    <string name="call_title">Звонки</string>
+    <string name="call_toggle">Включить голосовую подготовку звонков</string>
+    <string name="call_help">Назначьте фразу выбранному номеру. Разблокируйте устройство, подтвердите запрос в уведомлении и нажмите вызов в приложении Телефон. Автоматических звонков нет.</string>
+    <string name="call_review">Проверить</string>
+    <string name="call_offer">Подтвердите запрос звонка в уведомлении, сэр.</string>
+    <string name="call_unavailable">Запрос звонка недоступен или истёк.</string>
+    <string name="call_confirm">Открыть номеронабиратель для %1$s? Для звонка нажмите вызов в приложении Телефон.</string>
+    <string name="call_dial">Открыть номеронабиратель</string>
+    <string name="call_number">Номер телефона</string>
+    <string name="call_pick">Выбрать номер из контактов</string>
+    <string name="call_pick_failed">Выбор недоступен. Введите номер вручную.</string>
+    <string name="call_transfer">Номера звонков исключаются из экспорта и назначаются заново после импорта. Голосовые фразы могут содержать имена.</string>
 </resources>

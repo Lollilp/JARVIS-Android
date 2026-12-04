@@ -11,6 +11,7 @@ import com.desmond.gptwake.DirectAppLaunch
 import com.desmond.gptwake.MediaTimeControl
 import com.desmond.gptwake.TimerCatalog
 import com.desmond.gptwake.AlarmCatalog
+import com.desmond.gptwake.CallTargets
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -47,6 +48,7 @@ private fun actionLabel(a: Action): Int = when(a) {
     Action.MEDIA_PAUSE -> R.string.media_pause
     Action.MEDIA_NEXT -> R.string.media_next
     Action.MEDIA_PREVIOUS -> R.string.media_previous
+    Action.CALL_CONTACT -> R.string.call_title
 }
 private fun errorLabel(e: Error): Int = when(e) {
     Error.PHRASE -> R.string.editor_err_phrase
@@ -77,6 +79,7 @@ internal fun CommandEditor(ui: WakeUiState) {
     var direct by remember { mutableStateOf(DirectAppLaunch.enabled(context)) }
     var timerEnabled by remember { mutableStateOf(MediaTimeControl.timerEnabled(context)) }
     var alarmEnabled by remember { mutableStateOf(MediaTimeControl.alarmEnabled(context)) }
+    var callsEnabled by remember { mutableStateOf(CallTargets.enabled(context)) }
     var overlay by remember { mutableStateOf(DirectAppLaunch.hasPermission(context)) }
     val owner=androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(owner){
@@ -181,6 +184,16 @@ internal fun CommandEditor(ui: WakeUiState) {
             if(alarmConflicts>0)Text(stringResource(R.string.alarm_conflicts,alarmConflicts),color=MaterialTheme.colorScheme.error)
             val conflicts=TimerCatalog.conflictCount(rules)
             if(conflicts>0)Text(stringResource(R.string.timer_conflicts,conflicts),color=MaterialTheme.colorScheme.error)
+            HorizontalDivider()
+            Text(stringResource(R.string.call_title),style=MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Switch(checked=callsEnabled,enabled=editable,onCheckedChange={value->
+                    if(CallTargets.setEnabled(context,value))callsEnabled=value
+                    else transferStatus=R.string.system_action_error
+                })
+                Text(stringResource(R.string.call_toggle))
+            }
+            Text(stringResource(R.string.call_help),style=MaterialTheme.typography.bodySmall)
             if(!editable&&fatal==null&&!busy)Text(stringResource(R.string.editor_err_active))
             fatal?.let { Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error) }
             error?.let { Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error) }
@@ -191,11 +204,12 @@ internal fun CommandEditor(ui: WakeUiState) {
                 Text(stringResource(actionLabel(rule.action)))
                 if(rule.action.media())Text(stringResource(R.string.media_suspended),color=MaterialTheme.colorScheme.error)
                 if(rule.action==Action.OPEN_APP)Text(if(rule.target.isEmpty())stringResource(R.string.system_select_app) else rule.target)
+                if(rule.action==Action.CALL_CONTACT)Text(if(rule.target.isEmpty())stringResource(R.string.call_number) else "•••• "+rule.target.takeLast(4))
                 if(rule.reply.isNotEmpty())Text(rule.reply,style=MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     TextButton(enabled=editable,onClick={error=null;editing=rule}){Text(stringResource(R.string.editor_edit))}
                     TextButton(enabled=editable,onClick={error=null;deleting=rule}){Text(stringResource(R.string.editor_delete))}
-                    Switch(checked=rule.enabled&&!rule.action.media(),enabled=editable&&!rule.action.media()&&(rule.action!=Action.OPEN_APP||rule.target.isNotEmpty()),onCheckedChange={ value ->
+                    Switch(checked=rule.enabled&&!rule.action.media(),enabled=editable&&!rule.action.media()&&((rule.action!=Action.OPEN_APP&&rule.action!=Action.CALL_CONTACT)||rule.target.isNotEmpty()),onCheckedChange={ value ->
                         persist { CommandRegistry.upsert(rules,Rule(rule.id,rule.phrase,rule.action,value,rule.reply,rule.target)) }
                     })
                 }
@@ -216,7 +230,7 @@ internal fun CommandEditor(ui: WakeUiState) {
         }
     }
     if(exportConfirm)AlertDialog(onDismissRequest={exportConfirm=false},title={Text(stringResource(R.string.editor_export))},
-        text={Text(stringResource(R.string.editor_export_warning))},
+        text={Column{Text(stringResource(R.string.editor_export_warning));Text(stringResource(R.string.call_transfer))}},
         confirmButton={TextButton(enabled=editable,onClick={
             exportConfirm=false;exportRules=rules.toList();writer.launch("JARVIS-commands.json")
         }){Text(stringResource(R.string.editor_export))}},
@@ -227,6 +241,7 @@ internal fun CommandEditor(ui: WakeUiState) {
                 Column(Modifier.heightIn(max=280.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
                     Text(stringResource(R.string.editor_import_warning,candidate.size))
                     if(candidate.any{it.action==Action.OPEN_APP})Text(stringResource(R.string.system_import_apps))
+                    if(candidate.any{it.action==Action.CALL_CONTACT})Text(stringResource(R.string.call_transfer))
                     for(r in candidate){
                         Text(r.phrase,style=MaterialTheme.typography.titleSmall)
                         Text(stringResource(actionLabel(r.action))+" · "+stringResource(if(r.enabled)R.string.editor_enabled else R.string.editor_disabled))
@@ -272,6 +287,13 @@ private fun EditCommandDialog(rule: Rule,editable: Boolean,error: Error?,onDismi
     var target by remember { mutableStateOf(rule.target) }
     var appMenu by remember { mutableStateOf(false) }
     val apps=remember { SystemControl.apps(context) }
+    var pickFailed by remember { mutableStateOf(false) }
+    val contactPicker=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){ result ->
+        if(result.resultCode==android.app.Activity.RESULT_OK&&editable&&CommandStore.editable()&&action==Action.CALL_CONTACT){
+            val number=CallTargets.selected(context,result.data?.data)
+            if(number.isNotEmpty()){target=number;pickFailed=false}else pickFailed=true
+        }
+    }
     AlertDialog(onDismissRequest=onDismiss,title={Text(stringResource(R.string.editor_title))},
         text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -302,6 +324,12 @@ private fun EditCommandDialog(rule: Rule,editable: Boolean,error: Error?,onDismi
                     }
                     Text(stringResource(R.string.system_direct_help),style=MaterialTheme.typography.bodySmall)
                 }
+                if(action==Action.CALL_CONTACT){
+                    OutlinedButton(enabled=editable,onClick={try{contactPicker.launch(CallTargets.picker())}catch(e:Exception){pickFailed=true}}){Text(stringResource(R.string.call_pick))}
+                    OutlinedTextField(value=target,onValueChange={target=it.take(64)},enabled=editable,singleLine=true,label={Text(stringResource(R.string.call_number))},modifier=Modifier.fillMaxWidth())
+                    if(pickFailed)Text(stringResource(R.string.call_pick_failed),color=MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.call_help),style=MaterialTheme.typography.bodySmall)
+                }
                 if(action.customReply)OutlinedTextField(value=reply,onValueChange={reply=it.take(CommandRegistry.MAX_REPLY)},
                     enabled=editable,label={Text(stringResource(R.string.editor_reply))},maxLines=3,modifier=Modifier.fillMaxWidth())
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -312,6 +340,6 @@ private fun EditCommandDialog(rule: Rule,editable: Boolean,error: Error?,onDismi
                 error?.let{Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error)}
             }
         },
-        confirmButton={TextButton(enabled=editable&&(action!=Action.OPEN_APP||target.isNotEmpty()),onClick={onSave(phrase,action,enabled,reply,target)}){Text(stringResource(R.string.editor_save))}},
+        confirmButton={TextButton(enabled=editable&&(action!=Action.OPEN_APP||target.isNotEmpty())&&(action!=Action.CALL_CONTACT||CallTargets.normalize(target).isNotEmpty()),onClick={onSave(phrase,action,enabled,reply,if(action==Action.CALL_CONTACT)CallTargets.normalize(target) else target)}){Text(stringResource(R.string.editor_save))}},
         dismissButton={TextButton(onClick=onDismiss){Text(stringResource(R.string.editor_cancel))}})
 }

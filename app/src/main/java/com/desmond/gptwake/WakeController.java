@@ -68,6 +68,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         this.exec = exec;
     }
 
+    boolean callsAllowed(){return !stopped.get()&&!standby&&state!=State.ERROR&&state!=State.STOPPED&&!hasCommunication();}
+
     public State state() {
         return state;
     }
@@ -180,6 +182,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 L.i("ALARM_TOKEN_REJECTED");resumeListening(false);return;
             }
             final String keyword=alarm!=null?"@action:alarm":timer!=null?"@action:timer":rule==null?hit:rule.action.canonical;
+            if(RussianWakeGate.DISMISS.equals(keyword)||RussianWakeGate.STANDBY.equals(keyword))CallOffer.cancel(ctx);
             if (standby && !RussianWakeGate.standbyAllows(keyword)) {
                 L.i("STANDBY_IGNORED");
                 resumeListening(false);
@@ -203,6 +206,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 return;
             }
             lastAcceptedHitMs = now;
+            CallOffer.cancel(ctx);
             acceptedHits++;
             Measure.event("KWS_HIT", Measure.jstr("keyword", keyword)
                     + "," + Measure.jstr("class", TrialLog.active() ? "TP_USER" : "UNATTRIBUTED")
@@ -230,6 +234,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 if(timer!=null){runMediaTime(null,timer);return;}
                 if(alarm!=null){runAlarm(alarm);return;}
                 if(rule!=null&&rule.action.media()){L.i("MEDIA_SUSPENDED");resumeListening(false);return;}
+                if(rule!=null&&rule.action==CommandRegistry.Action.CALL_CONTACT){runCall(rule);return;}
                 if(rule!=null&&rule.action.systemControl()){
                     runSystemControl(rule);
                     return;
@@ -397,6 +402,21 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 feedback.speakNeural(lastLocalReport,()->stopped.get()||hasCommunication());
             }
             L.i("MEDIA_TIME_RESULT type="+(timer?"TIMER":"MEDIA")+" result="+result.name());
+            if(!stopped.get())reacquire();
+        });
+    }
+
+    private void runCall(CommandRegistry.Rule rule){
+        localCommands++;
+        set(State.MIC_HANDOFF);
+        handoff(()->{
+            if(state!=State.MIC_HANDOFF||stopped.get())return;
+            if(hasCommunication()){pauseForCommunication();return;}
+            boolean ok=CallOffer.offer(ctx,rule.target);
+            if(stopped.get())CallOffer.cancel(ctx);
+            lastLocalReport=ctx.getString(ok?R.string.call_offer:R.string.call_unavailable);
+            if(feedback!=null&&!stopped.get())feedback.speakNeural(lastLocalReport,()->stopped.get()||hasCommunication());
+            L.i("CALL_RESULT offered="+ok);
             if(!stopped.get())reacquire();
         });
     }
@@ -732,6 +752,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     public void stop() {
         if (!stopped.compareAndSet(false, true)) return;
+        CallOffer.cancel(ctx);
         AppOffer.cancel(ctx);
         exec.execute(() -> {
             try {
@@ -753,6 +774,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     }
 
     private void pauseForCommunication() {
+        CallOffer.cancel(ctx);
         set(State.EXTERNAL_COMMUNICATION);
         AudioProbe.setFeeding(false);
         AudioProbe.stop();
@@ -761,6 +783,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     private void fail(String reason, Throwable error) {
         L.e(reason, error);
+        CallOffer.cancel(ctx);
         AppOffer.cancel(ctx);
         if (feedback != null) feedback.cancelNotification();
         AudioProbe.setFeeding(false);

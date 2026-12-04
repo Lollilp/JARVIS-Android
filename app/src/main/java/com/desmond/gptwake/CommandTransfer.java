@@ -21,7 +21,7 @@ public final class CommandTransfer {
             }
             String json=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(data.toByteArray())).toString();
-            return CommandStore.decode(json);
+            return prepareImport(CommandStore.decode(json));
         }catch(CommandRegistry.Invalid e){throw e;}
         catch(Exception e){throw new CommandRegistry.Invalid(CommandRegistry.Error.DATA);}
     }
@@ -29,13 +29,19 @@ public final class CommandTransfer {
     public static List<CommandRegistry.Rule> prepareImport(List<CommandRegistry.Rule> rules){
         java.util.ArrayList<CommandRegistry.Rule> safe=new java.util.ArrayList<>();
         for(CommandRegistry.Rule r:CommandRegistry.validate(rules)){
-            safe.add(r.action==CommandRegistry.Action.OPEN_APP
+            safe.add((r.action==CommandRegistry.Action.OPEN_APP||r.action==CommandRegistry.Action.CALL_CONTACT)
                 ?CommandRegistry.make(r.id,r.phrase,r.action,false,"",""):r);
         }
         return CommandRegistry.validate(safe);
     }
+    public static List<CommandRegistry.Rule> prepareExport(List<CommandRegistry.Rule> rules){
+        java.util.ArrayList<CommandRegistry.Rule> safe=new java.util.ArrayList<>();
+        for(CommandRegistry.Rule r:CommandRegistry.validate(rules))safe.add(r.action==CommandRegistry.Action.CALL_CONTACT
+            ?CommandRegistry.make(r.id,r.phrase,r.action,false,"",""):r);
+        return CommandRegistry.validate(safe);
+    }
     public static void write(Context context,Uri uri,List<CommandRegistry.Rule> rules){
-        byte[] data=CommandStore.encode(rules).getBytes(StandardCharsets.UTF_8);
+        byte[] data=CommandStore.encode(prepareExport(rules)).getBytes(StandardCharsets.UTF_8);
         if(data.length>CommandStore.MAX_JSON)throw new CommandRegistry.Invalid(CommandRegistry.Error.LIMIT);
         try(OutputStream out=context.getContentResolver().openOutputStream(uri,"wt")){
             if(out==null)throw new IOException("Output");

@@ -145,7 +145,7 @@
     <string name="neural_failed">声音不可用或正在监听。</string>
     <string name="neural_done">试听结束，请检查声音。</string>
     <string name="editor_title">我的命令</string>
-    <string name="editor_alpha">BETA 2.1 · ALARM FIX</string>
+    <string name="editor_alpha">ALPHA · COMMUNICATIONS</string>
     <string name="editor_count">规则：%1$d / %2$d</string>
     <string name="editor_empty">暂无自定义规则。</string>
     <string name="editor_add">添加</string>
@@ -228,4 +228,16 @@
     <string name="alarm_requested">请求 %1$02d:%2$02d 的闹钟，请检查时钟。</string>
     <string name="alarm_unavailable">没有明确可用的闹钟应用。</string>
     <string name="alarm_duplicate">已拒绝重复闹钟请求。</string>
+    <string name="call_title">通话</string>
+    <string name="call_toggle">启用语音通话准备</string>
+    <string name="call_help">将短语与号码关联，解锁并确认通知，然后在电话应用中拨号。不会自动拨号。</string>
+    <string name="call_review">查看</string>
+    <string name="call_offer">请在通知中确认通话请求。</string>
+    <string name="call_unavailable">通话请求不可用或已过期。</string>
+    <string name="call_confirm">打开 %1$s 的拨号界面？请在电话应用中按拨号。</string>
+    <string name="call_dial">打开拨号界面</string>
+    <string name="call_number">电话号码</string>
+    <string name="call_pick">选择联系人号码</string>
+    <string name="call_pick_failed">选择失败，请手动输入号码。</string>
+    <string name="call_transfer">导出不含通话号码，导入后需重新设置。短语可能包含姓名。</string>
 </resources>
