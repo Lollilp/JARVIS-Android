@@ -33,6 +33,9 @@ final class RussianWakeEngine {
     }
     private final CommandSnapshot commands;
     private final String customGrammar;
+    private final TimerCatalog timers;
+    private final String timerGrammar;
+    private volatile boolean timerHealthy;
     private volatile boolean customHealthy;
     private final Model model;
     private final Vad vad;
@@ -92,22 +95,40 @@ final class RussianWakeEngine {
                 snapshot=CommandSnapshot.empty();customGrammar=GRAMMAR;
                 L.i("CUSTOM_RULES_DISABLED setup="+err.getClass().getSimpleName());
             }
-            RussianWakeEngine engine = new RussianWakeEngine(model, new Vad(assets, cfg),snapshot,customGrammar);
+            TimerCatalog timers=TimerCatalog.empty();String timerGrammar=GRAMMAR;
+            if(MediaTimeControl.timerEnabled(context)){
+                try{
+                    java.util.List<CommandRegistry.Rule> rules=CommandStore.load(context);
+                    com.sun.jna.Function find=com.sun.jna.NativeLibrary.getInstance("vosk").getFunction("vosk_model_find_word");
+                    timers=new TimerCatalog(rules,word->find.invokeInt(new Object[]{model.getPointer(),terminatedUtf8(word)})>0);
+                    JSONArray extended=new JSONArray(GRAMMAR);
+                    for(String phrase:timers.phrases())extended.put(phrase);
+                    timerGrammar=extended.toString();
+                    if(!timers.phrases().isEmpty())try(Recognizer probe=new Recognizer(model,RATE,timerGrammar)){}
+                    L.i("TIMER_RULES active="+timers.phrases().size()+" skippedVocabulary="+timers.skipped+" conflicts="+timers.conflicts);
+                }catch(Exception|LinkageError err){
+                    timers=TimerCatalog.empty();timerGrammar=GRAMMAR;L.i("TIMER_RULES_DISABLED setup="+err.getClass().getSimpleName());
+                }
+            }
+            RussianWakeEngine engine = new RussianWakeEngine(model, new Vad(assets, cfg),snapshot,customGrammar,timers,timerGrammar);
             ok = true;
             L.i("RU_MODEL_READY");
             return engine;
         } finally { if (!ok) model.close(); }
     }
 
-    private RussianWakeEngine(Model model, Vad vad,CommandSnapshot commands,String customGrammar) {
+    private RussianWakeEngine(Model model, Vad vad,CommandSnapshot commands,String customGrammar,TimerCatalog timers,String timerGrammar) {
         this.model = model; this.vad = vad; this.commands=commands; this.customGrammar=customGrammar;
         customHealthy=!commands.phrases().isEmpty();
+        this.timers=timers;this.timerGrammar=timerGrammar;timerHealthy=!timers.phrases().isEmpty();
     }
     private static byte[] terminatedUtf8(String word){
         byte[] bytes=word.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         return Arrays.copyOf(bytes,bytes.length+1);
     }
     CommandRegistry.Rule customRule(String token){return customHealthy?commands.rule(token):null;}
+
+    Integer timerValue(String token){return timerHealthy?timers.value(token):null;}
 
     void newStream() {
         releaseStream();
@@ -165,6 +186,9 @@ final class RussianWakeEngine {
                                 customHealthy=false;
                                 L.i("CUSTOM_RULES_DISABLED decode="+err.getClass().getSimpleName());
                             }
+                        }else if(timerHealthy&&timers.candidate(free)){
+                            try{hit=timers.match(free,decode(pcm,timerGrammar));}
+                            catch(Exception|LinkageError err){timerHealthy=false;L.i("TIMER_RULES_DISABLED decode="+err.getClass().getSimpleName());}
                         }
                         L.i("RU_ASR_STATS decodeMs="+(System.nanoTime()-start)/1000000+" matched="+(hit!=null));
                         return hit;

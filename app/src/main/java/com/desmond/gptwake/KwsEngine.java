@@ -205,6 +205,8 @@ public final class KwsEngine {
         return russian==null?null:russian.customRule(token);
     }
 
+    synchronized Integer timerValue(String token){return russian==null?null:russian.timerValue(token);}
+
     public synchronized void release() {
         releaseStream();
         RussianWakeEngine ru = russian;

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3.1 Direct</string>
+    <string name="app_name">JARVIS 2.3 Beta 1</string>
     <string name="tagline">离线唤醒词 · 呼出 ChatGPT 语音</string>
 
     <string name="status_title">状态</string>
@@ -145,7 +145,7 @@
     <string name="neural_failed">声音不可用或正在监听。</string>
     <string name="neural_done">试听结束，请检查声音。</string>
     <string name="editor_title">我的命令</string>
-    <string name="editor_alpha">DIRECT：编辑后重新启动监听。语句取决于 Vosk 词汇；请语音验证。日志 CUSTOM_RULES。</string>
+    <string name="editor_alpha">BETA 1：编辑后重新启动监听。语句取决于 Vosk 词汇；请语音验证。日志 CUSTOM_RULES。</string>
     <string name="editor_count">规则：%1$d / %2$d</string>
     <string name="editor_empty">暂无自定义规则。</string>
     <string name="editor_add">添加</string>
@@ -206,4 +206,19 @@
     <string name="system_direct_requested">已请求打开应用。</string>
     <string name="system_direct_locked">请解锁手机后打开应用。</string>
     <string name="system_direct_permission">请先在设置部分允许显示在其他应用上层。</string>
+    <string name="media_time_title">媒体与计时器</string>
+    <string name="media_play">继续播放</string>
+    <string name="media_pause">暂停</string>
+    <string name="media_next">下一首</string>
+    <string name="media_previous">上一首</string>
+    <string name="media_help">Android 转发媒体键。成功发送时不播报，避免打断音乐。</string>
+    <string name="timer_toggle">启用语音计时器</string>
+    <string name="timer_help">使用俄语固定句式，1至60整秒或整分钟。时钟可能立即启动计时器，请检查时钟。取消命令不会取消系统计时器。</string>
+    <string name="timer_conflicts">与已保存规则冲突：%1$d。已保存规则优先，包括禁用规则。</string>
+    <string name="timer_requested">请求 %1$d 秒计时器，请检查时钟。</string>
+    <string name="media_requested">媒体请求已发送。</string>
+    <string name="media_time_locked">请点亮屏幕并解锁。</string>
+    <string name="timer_unavailable">没有明确可用的计时器应用。</string>
+    <string name="media_unavailable">媒体服务不可用。</string>
+    <string name="timer_duplicate">已拒绝重复计时器请求。</string>
 </resources>

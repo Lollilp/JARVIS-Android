@@ -171,7 +171,11 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 resumeListening(false);
                 return;
             }
-            final String keyword=rule==null?hit:rule.action.canonical;
+            final Integer timer=TimerCatalog.isToken(hit)?kws.timerValue(hit):null;
+            if(TimerCatalog.isToken(hit)&&(timer==null||!TimerCatalog.validSeconds(timer))){
+                L.i("TIMER_TOKEN_REJECTED");resumeListening(false);return;
+            }
+            final String keyword=timer!=null?"@action:timer":rule==null?hit:rule.action.canonical;
             if (standby && !RussianWakeGate.standbyAllows(keyword)) {
                 L.i("STANDBY_IGNORED");
                 resumeListening(false);
@@ -219,6 +223,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             }
             boolean russian = WakeWordStore.read(ctx).language == WakeLanguage.RUSSIAN;
             if (russian) {
+                if(timer!=null){runMediaTime(null,timer);return;}
+                if(rule!=null&&rule.action.media()){runMediaTime(rule,null);return;}
                 if(rule!=null&&rule.action.systemControl()){
                     runSystemControl(rule);
                     return;
@@ -236,6 +242,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                     return;
                 }
             }
+            if(timer!=null||rule!=null){resumeListening(false);return;}
             set(State.MIC_HANDOFF);
             handoff(() -> launchChatGpt(russian));
         });
@@ -337,6 +344,34 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     public long localCommands() { return localCommands; }
     public String lastLocalReport() { return lastLocalReport; }
+
+    private void runMediaTime(CommandRegistry.Rule rule,Integer seconds){
+        localCommands++;
+        set(State.MIC_HANDOFF);
+        handoff(()->{
+            if(state!=State.MIC_HANDOFF||stopped.get())return;
+            if(hasCommunication()){pauseForCommunication();return;}
+            boolean timer=seconds!=null;
+            MediaTimeControl.Result result=timer?MediaTimeControl.timer(ctx,seconds):MediaTimeControl.media(ctx,rule.action);
+            boolean requested=result==MediaTimeControl.Result.REQUESTED;
+            int report=R.string.device_failed;
+            switch(result){
+                case REQUESTED:report=timer?R.string.timer_requested:R.string.media_requested;break;
+                case LOCKED:report=R.string.media_time_locked;break;
+                case PERMISSION:report=R.string.system_direct_permission;break;
+                case UNAVAILABLE:report=timer?R.string.timer_unavailable:R.string.media_unavailable;break;
+                case DUPLICATE:report=R.string.timer_duplicate;break;
+                default:break;
+            }
+            lastLocalReport=timer&&requested?ctx.getString(report,seconds):ctx.getString(report);
+            // Successful media commands must not take audio focus or publish a notification.
+            if(feedback!=null&&!stopped.get()&&(timer||!requested)){
+                feedback.speakNeural(lastLocalReport,()->stopped.get()||hasCommunication());
+            }
+            L.i("MEDIA_TIME_RESULT type="+(timer?"TIMER":"MEDIA")+" result="+result.name());
+            if(!stopped.get())reacquire();
+        });
+    }
 
     private void runSystemControl(CommandRegistry.Rule rule){
         localCommands++;

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3.1 Direct</string>
+    <string name="app_name">JARVIS 2.3 Beta 1</string>
     <string name="tagline">オフラインのウェイクワードで ChatGPT 音声を起動</string>
     <string name="status_title">状態</string>
     <string name="action_start">開始</string>
@@ -130,7 +130,7 @@
     <string name="neural_failed">音声が利用不可、または待機中。</string>
     <string name="neural_done">試聴完了。音声を確認してください。</string>
     <string name="editor_title">マイコマンド</string>
-    <string name="editor_alpha">DIRECT: 編集後に待機を再開してください。Vosk の語彙に依存します。ログ CUSTOM_RULES を確認。</string>
+    <string name="editor_alpha">BETA 1: 編集後に待機を再開してください。Vosk の語彙に依存します。ログ CUSTOM_RULES を確認。</string>
     <string name="editor_count">ルール: %1$d / %2$d</string>
     <string name="editor_empty">カスタムルールはありません。</string>
     <string name="editor_add">追加</string>
@@ -191,4 +191,19 @@
     <string name="system_direct_requested">アプリの起動を要求しました。</string>
     <string name="system_direct_locked">端末のロックを解除してください。</string>
     <string name="system_direct_permission">設定で他のアプリの上に表示する権限を許可してください。</string>
+    <string name="media_time_title">メディアとタイマー</string>
+    <string name="media_play">再生</string>
+    <string name="media_pause">一時停止</string>
+    <string name="media_next">次の曲</string>
+    <string name="media_previous">前の曲</string>
+    <string name="media_help">Android がメディアキーを転送します。音楽を中断しないよう成功時は無音です。</string>
+    <string name="timer_toggle">音声タイマーを有効にする</string>
+    <string name="timer_help">ロシア語の定型句で1〜60秒または分を指定。時計が直ちに開始する場合があります。時計で確認してください。停止命令は時計のタイマーを解除しません。</string>
+    <string name="timer_conflicts">保存ルールとの競合: %1$d。無効なルールも優先されます。</string>
+    <string name="timer_requested">%1$d 秒のタイマーを要求しました。時計を確認してください。</string>
+    <string name="media_requested">メディア要求を送信しました。</string>
+    <string name="media_time_locked">画面を点灯してロック解除してください。</string>
+    <string name="timer_unavailable">タイマーアプリを特定できません。</string>
+    <string name="media_unavailable">メディアサービスを利用できません。</string>
+    <string name="timer_duplicate">重複タイマー要求を拒否しました。</string>
 </resources>

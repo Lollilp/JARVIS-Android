@@ -18,7 +18,10 @@ public final class CommandRegistry {
         READY(RussianWakeGate.READY,true),
         OPEN_APP("@action:open_app",false), BRIGHTNESS_UP("@action:brightness_up",true),
         BRIGHTNESS_DOWN("@action:brightness_down",true), BRIGHTNESS_LOW("@action:brightness_low",true),
-        BRIGHTNESS_MEDIUM("@action:brightness_medium",true), BRIGHTNESS_HIGH("@action:brightness_high",true);
+        BRIGHTNESS_MEDIUM("@action:brightness_medium",true), BRIGHTNESS_HIGH("@action:brightness_high",true),
+        MEDIA_PLAY("@action:media_play",false),MEDIA_PAUSE("@action:media_pause",false),
+        MEDIA_NEXT("@action:media_next",false),MEDIA_PREVIOUS("@action:media_previous",false);
+        public boolean media(){return this==MEDIA_PLAY||this==MEDIA_PAUSE||this==MEDIA_NEXT||this==MEDIA_PREVIOUS;}
         public boolean systemControl(){return canonical.startsWith("@action:");}
         public final String canonical;
         public final boolean customReply;

@@ -8,6 +8,8 @@ import kotlinx.coroutines.withContext
 import com.desmond.gptwake.CommandTransfer
 import com.desmond.gptwake.SystemControl
 import com.desmond.gptwake.DirectAppLaunch
+import com.desmond.gptwake.MediaTimeControl
+import com.desmond.gptwake.TimerCatalog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -40,6 +42,10 @@ private fun actionLabel(a: Action): Int = when(a) {
     Action.BRIGHTNESS_LOW -> R.string.system_brightness_low
     Action.BRIGHTNESS_MEDIUM -> R.string.system_brightness_medium
     Action.BRIGHTNESS_HIGH -> R.string.system_brightness_high
+    Action.MEDIA_PLAY -> R.string.media_play
+    Action.MEDIA_PAUSE -> R.string.media_pause
+    Action.MEDIA_NEXT -> R.string.media_next
+    Action.MEDIA_PREVIOUS -> R.string.media_previous
 }
 private fun errorLabel(e: Error): Int = when(e) {
     Error.PHRASE -> R.string.editor_err_phrase
@@ -68,6 +74,7 @@ internal fun CommandEditor(ui: WakeUiState) {
     val scope=rememberCoroutineScope()
     var canWrite by remember { mutableStateOf(SystemControl.brightnessAllowed(context)) }
     var direct by remember { mutableStateOf(DirectAppLaunch.enabled(context)) }
+    var timerEnabled by remember { mutableStateOf(MediaTimeControl.timerEnabled(context)) }
     var overlay by remember { mutableStateOf(DirectAppLaunch.hasPermission(context)) }
     val owner=androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(owner){
@@ -148,6 +155,20 @@ internal fun CommandEditor(ui: WakeUiState) {
             }
             Text(stringResource(R.string.system_direct_help),style=MaterialTheme.typography.bodySmall)
             if(direct&&!overlay)Text(stringResource(R.string.system_direct_permission),color=MaterialTheme.colorScheme.error)
+            HorizontalDivider()
+            Text(stringResource(R.string.media_time_title),style=MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.media_help),style=MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Switch(checked=timerEnabled,enabled=editable,onCheckedChange={value->
+                    if(MediaTimeControl.setTimerEnabled(context,value))timerEnabled=value
+                    else transferStatus=R.string.system_action_error
+                })
+                Text(stringResource(R.string.timer_toggle))
+            }
+            Text(stringResource(R.string.timer_help),style=MaterialTheme.typography.bodySmall)
+            if(timerEnabled&&!overlay)Text(stringResource(R.string.system_direct_permission),color=MaterialTheme.colorScheme.error)
+            val conflicts=TimerCatalog.conflictCount(rules)
+            if(conflicts>0)Text(stringResource(R.string.timer_conflicts,conflicts),color=MaterialTheme.colorScheme.error)
             if(!editable&&fatal==null&&!busy)Text(stringResource(R.string.editor_err_active))
             fatal?.let { Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error) }
             error?.let { Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error) }

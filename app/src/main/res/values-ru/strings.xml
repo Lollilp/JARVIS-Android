@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3.1 Direct</string>
+    <string name="app_name">JARVIS 2.3 Beta 1</string>
     <string name="tagline">Локальная активация · голосовой режим ChatGPT</string>
     <string name="status_title">Состояние</string>
     <string name="action_start">Начать</string>
@@ -130,7 +130,7 @@
     <string name="neural_failed">Голос недоступен или прослушивание активно.</string>
     <string name="neural_done">Пробное чтение завершено; проверьте звук.</string>
     <string name="editor_title">Мои команды</string>
-    <string name="editor_alpha">DIRECT: после изменений запустите прослушивание заново. Фразы зависят от словаря Vosk; проверьте голосом. В журнале — CUSTOM_RULES.</string>
+    <string name="editor_alpha">BETA 1: после изменений запустите прослушивание заново. Фразы зависят от словаря Vosk; проверьте голосом. В журнале — CUSTOM_RULES.</string>
     <string name="editor_count">Команды: %1$d / %2$d</string>
     <string name="editor_empty">Пока нет собственных команд.</string>
     <string name="editor_add">Добавить</string>
@@ -191,4 +191,19 @@
     <string name="system_direct_requested">Открываю приложение, сэр.</string>
     <string name="system_direct_locked">Разблокируйте смартфон для открытия приложения.</string>
     <string name="system_direct_permission">Сначала разрешите отображение поверх других приложений в разделе настройки.</string>
+    <string name="media_time_title">Мультимедиа и таймеры</string>
+    <string name="media_play">Продолжить воспроизведение</string>
+    <string name="media_pause">Пауза</string>
+    <string name="media_next">Следующий трек</string>
+    <string name="media_previous">Предыдущий трек</string>
+    <string name="media_help">Android направляет медиакоманды плееру. Успешная отправка без озвучивания, чтобы не прерывать музыку.</string>
+    <string name="timer_toggle">Включить голосовые таймеры</string>
+    <string name="timer_help">Скажите: Джарвис, поставь таймер на пять минут. Целые числа от 1 до 60 секунд или минут. Часы могут сразу запустить таймер и показать интерфейс. Проверьте Часы. Отбой не отменяет системный таймер.</string>
+    <string name="timer_conflicts">Конфликтов таймера с сохранёнными фразами: %1$d. Приоритет у сохранённых правил, включая отключённые.</string>
+    <string name="timer_requested">Передаю запрос на таймер: %1$d секунд. Проверьте Часы, сэр.</string>
+    <string name="media_requested">Медиакоманда отправлена.</string>
+    <string name="media_time_locked">Разблокируйте смартфон и включите экран.</string>
+    <string name="timer_unavailable">Нет однозначно доступного приложения таймера.</string>
+    <string name="media_unavailable">Медиасервис недоступен.</string>
+    <string name="timer_duplicate">Повторный запрос таймера отклонён.</string>
 </resources>

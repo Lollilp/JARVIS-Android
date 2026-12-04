@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.3.1 Direct</string>
+    <string name="app_name">JARVIS 2.3 Beta 1</string>
     <string name="tagline">Offline wake word · opens ChatGPT voice</string>
 
     <string name="status_title">Status</string>
@@ -145,7 +145,7 @@
     <string name="neural_failed">Voice unavailable or listening active.</string>
     <string name="neural_done">Preview finished; check audio.</string>
     <string name="editor_title">My commands</string>
-    <string name="editor_alpha">DIRECT: restart listening after editing. Phrases depend on the Vosk vocabulary; verify by voice. See CUSTOM_RULES in the log.</string>
+    <string name="editor_alpha">BETA 1: restart listening after editing. Phrases depend on the Vosk vocabulary; verify by voice. See CUSTOM_RULES in the log.</string>
     <string name="editor_count">Rules: %1$d / %2$d</string>
     <string name="editor_empty">No custom rules yet.</string>
     <string name="editor_add">Add</string>
@@ -206,4 +206,19 @@
     <string name="system_direct_requested">Opening requested, sir.</string>
     <string name="system_direct_locked">Unlock the phone to open an app.</string>
     <string name="system_direct_permission">Allow display over other apps in the setup section first.</string>
+    <string name="media_time_title">Media &amp; timer control</string>
+    <string name="media_play">Play media</string>
+    <string name="media_pause">Pause media</string>
+    <string name="media_next">Next track</string>
+    <string name="media_previous">Previous track</string>
+    <string name="media_help">Media keys are routed by Android; successful requests are silent to avoid interrupting music.</string>
+    <string name="timer_toggle">Enable voice timers</string>
+    <string name="timer_help">Say: Джарвис, поставь таймер на пять минут. Whole numbers 1–60 seconds or minutes. Clock may start a timer immediately and show its UI. Check the clock; dismiss does not cancel a system timer.</string>
+    <string name="timer_conflicts">Timer phrases conflicting with saved rules: %1$d. Saved rules take priority, including disabled ones.</string>
+    <string name="timer_requested">Requesting a timer for %1$d seconds. Check the clock, sir.</string>
+    <string name="media_requested">Media request sent.</string>
+    <string name="media_time_locked">Unlock the phone and turn on the screen first.</string>
+    <string name="timer_unavailable">No unambiguous timer handler available.</string>
+    <string name="media_unavailable">Media service unavailable.</string>
+    <string name="timer_duplicate">Repeated timer request suppressed.</string>
 </resources>
