@@ -127,7 +127,7 @@ final class TdMessages {
             JSONObject u=event.optJSONObject("user");
             if(u!=null&&u.optLong("id")==user&&(!regularUser(u)||u.optLong("paid_message_star_count",-1)!=0||!activeUsername(u,selectedUsername)||(u.has("restriction_info")&&!u.isNull("restriction_info"))))reset(client);
         }else if("updateChatTitle".equals(type)&&event.optLong("chat_id")==chat){
-            reset(client);
+            if(!candidateTitle.equals(event.optString("title","")))reset(client);
         }else if("updateChatMessageAutoDeleteTime".equals(type)&&event.optLong("chat_id")==chat&&event.optInt("message_auto_delete_time",-1)!=0){
             reset(client);
         }else if("updateNewMessage".equals(type)){

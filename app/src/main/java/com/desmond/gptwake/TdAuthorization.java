@@ -72,8 +72,8 @@ final class TdAuthorization {
                         handle(event);
                         if(messageAllowed()){
                             TdMessages.Snapshot before=messages.snapshot();messages.event(event);TdMessages.Snapshot after=messages.snapshot();
-                            if(TdHandsFree.allowed(ctx)&&"updateNewMessage".equals(event.optString("@type"))&&after.chat==before.chat&&after.id!=0&&after.id!=before.id){
-                                WakeController ctl=WakeService.controller();if(ctl!=null)ctl.tdArrival();
+                            if(TdHandsFree.armed()&&"updateNewMessage".equals(event.optString("@type"))&&after.chat==before.chat&&after.id!=0&&after.id!=before.id){
+                                TdHandsFree.received();WakeController ctl=WakeService.controller();if(ctl!=null)ctl.tdArrival();
                             }
                         }
                     }
@@ -127,7 +127,7 @@ final class TdAuthorization {
             .put("use_file_database",false).put("use_chat_info_database",false).put("use_message_database",false)
             .put("use_secret_chats",false).put("api_id",credentials.id).put("api_hash",credentials.hash)
             .put("system_language_code","ru").put("device_model","JARVIS Android")
-            .put("system_version",android.os.Build.VERSION.RELEASE).put("application_version","2.4 TDLib Beta 4"));
+            .put("system_version",android.os.Build.VERSION.RELEASE).put("application_version","2.4 TDLib Beta 4.1"));
     }
     private void handle(JSONObject event)throws Exception{
         String type=event.optString("@type");
@@ -152,7 +152,7 @@ final class TdAuthorization {
             case "authorizationStateWaitPassword":state=State.PASSWORD;break;
             case "authorizationStateWaitEmailAddress":state=State.EMAIL;break;
             case "authorizationStateWaitEmailCode":state=State.EMAIL_CODE;break;
-            case "authorizationStateReady":state=State.READY;break;
+            case "authorizationStateReady":state=State.READY;L.i("TD_AUTH_READY");break;
             case "authorizationStateLoggingOut":case "authorizationStateClosing":state=State.CLOSING;break;
             default:state=State.UNSUPPORTED;break;
         }

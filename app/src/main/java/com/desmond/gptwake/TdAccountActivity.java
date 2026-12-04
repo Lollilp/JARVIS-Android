@@ -23,9 +23,20 @@ public final class TdAccountActivity extends Activity {
     private boolean confirming;
     private AlertDialog confirmation;
     private TdAuthorization.State shown;
-    private boolean shownVault;
+    private boolean shownVault,startingHandsFree;
+    private long startDeadline;
     private final Runnable tick=new Runnable(){public void run(){
         if(root==null||!TdAuthorization.unlocked(TdAccountActivity.this)){clear();clearMessages();finish();return;}
+        if(startingHandsFree){
+            WakeController ctl=WakeService.controller();
+            if(TdHandsFree.armed()&&WakeService.isForegroundNow()&&ctl!=null&&ctl.state()==WakeController.State.KWS_LISTENING){
+                startingHandsFree=false;finish();return;
+            }
+            if(!TdHandsFree.armed()||SystemClock.elapsedRealtime()>=startDeadline||(ctl!=null&&ctl.state()==WakeController.State.ERROR)){
+                abortHandsFree();Toast.makeText(TdAccountActivity.this,R.string.hf_start_failed,Toast.LENGTH_LONG).show();finish();return;
+            }
+            handler.postDelayed(this,250);return;
+        }
         TdAuthorization.State state=auth.state();
         boolean vault=TdVault.exists(TdAccountActivity.this);
         if(state!=shown||vault!=shownVault)render();
@@ -43,7 +54,16 @@ public final class TdAccountActivity extends Activity {
         scroll.addView(root);setContentView(scroll);render();
     }
     @Override public void onResume(){super.onResume();if(root==null)return;auth.visible(true);handler.removeCallbacks(tick);handler.post(tick);}
-    @Override public void onPause(){handler.removeCallbacks(tick);clear();clearMessages();auth.visible(false);super.onPause();}
+    @Override public void onPause(){handler.removeCallbacks(tick);if(startingHandsFree)abortHandsFree();clear();clearMessages();auth.visible(false);super.onPause();}
+    private void abortHandsFree(){startingHandsFree=false;TdHandsFree.end(this);auth.disconnect(false);stopService(new android.content.Intent(this,WakeService.class));}
+    private void startHandsFree(TdMessages.Snapshot selected){
+        if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED||WakeWordStore.read(this).language!=WakeLanguage.RUSSIAN||Cfg.evalMode){Toast.makeText(this,R.string.hf_requirements,Toast.LENGTH_LONG).show();return;}
+        if(!TdHandsFree.arm(this,selected)){toast();return;}
+        startingHandsFree=true;startDeadline=SystemClock.elapsedRealtime()+55000;
+        clearMessages();root.removeAllViews();label(R.string.hf_starting);button(R.string.editor_cancel,()->{abortHandsFree();finish();});
+        try{startForegroundService(new android.content.Intent(this,WakeService.class));}
+        catch(RuntimeException ex){abortHandsFree();Toast.makeText(this,R.string.hf_start_failed,Toast.LENGTH_LONG).show();finish();}
+    }
     private void clear(){for(EditText x:new EditText[]{id,hash,input})if(x!=null)x.setText("");}
     private TextView label(int res){TextView v=new TextView(this);v.setText(res);root.addView(v);return v;}
     private EditText field(int hint,int type){
@@ -68,7 +88,7 @@ public final class TdAccountActivity extends Activity {
             TdMessages.Snapshot selected=auth.messages();
             if(!hasWindowFocus()||voice!=null||!TdHandsFree.ready(selected)||displayed==null||!TdHandsFree.same(selected,displayed)){toast();return;}
             new AlertDialog.Builder(this).setMessage(R.string.hf_enable_help).setNegativeButton(R.string.editor_cancel,null)
-                .setPositiveButton(R.string.hf_enable,(d,w)->{if(TdHandsFree.arm(this,selected))finish();else toast();}).show();
+                .setPositiveButton(R.string.hf_enable,(d,w)->{startHandsFree(selected);}).show();
         });
         chatStatus=label(R.string.td_wait);incoming=new TextView(this);incoming.setTextIsSelectable(false);root.addView(incoming);
         draft=field(R.string.telegram_draft,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);

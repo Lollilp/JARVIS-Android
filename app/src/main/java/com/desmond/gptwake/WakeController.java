@@ -233,7 +233,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             }
             boolean russian = WakeWordStore.read(ctx).language == WakeLanguage.RUSSIAN;
             if (russian) {
-                if(TdHandsFree.command(keyword)&&TdHandsFree.armed()){runTdHandsFree(keyword);return;}
+                if(TdHandsFree.command(keyword)){runTdHandsFree(keyword);return;}
                 if(timer!=null){runMediaTime(null,timer);return;}
                 if(alarm!=null){runAlarm(alarm);return;}
                 if(rule!=null&&rule.action.media()){L.i("MEDIA_SUSPENDED");resumeListening(false);return;}
@@ -426,14 +426,17 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     }
 
     private void tdSpeak(int res){
-        if(feedback!=null&&!stopped.get())feedback.speakNeural(ctx.getString(res),()->stopped.get()||hasCommunication()||!TdHandsFree.unlocked(ctx));
+        if(feedback!=null&&!stopped.get()){
+            boolean ok=feedback.speakNeural(ctx.getString(res),()->stopped.get()||hasCommunication()||!TdHandsFree.unlocked(ctx));
+            TdHandsFree.voiceStatus(ok?"TTS_HANDLED":"TTS_UNAVAILABLE");
+        }
     }
     private void runTdHandsFree(String keyword){
         localCommands++;set(State.MIC_HANDOFF);
         handoff(()->{
             if(state!=State.MIC_HANDOFF||stopped.get())return;
             if(hasCommunication()){pauseForCommunication();return;}
-            if(!TdHandsFree.allowed(ctx)){TdHandsFree.cancel(ctx);reacquire();return;}
+            if(!TdHandsFree.allowed(ctx)){TdHandsFree.cancel(ctx);tdSpeak(R.string.hf_inactive);reacquire();return;}
             switch(keyword){
                 case TdHandsFree.CHECK:
                     tdSpeak(TdAuthorization.INSTANCE.messages().id!=0?R.string.hf_has_message:R.string.hf_no_message);break;
@@ -459,7 +462,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     void tdArrival(){
         post(()->{
             long now=SystemClock.elapsedRealtime();
-            if(state!=State.KWS_LISTENING||!TdHandsFree.allowed(ctx)||TdHandsFree.busy()||now-lastTdAlert<10000)return;
+            if(state!=State.KWS_LISTENING||!TdHandsFree.allowed(ctx)||TdHandsFree.busy()||(lastTdAlert!=0&&now-lastTdAlert<10000)){TdHandsFree.voiceStatus("ALERT_SKIPPED");return;}
             lastTdAlert=now;set(State.MIC_HANDOFF);
             handoff(()->{
                 if(state!=State.MIC_HANDOFF||stopped.get())return;

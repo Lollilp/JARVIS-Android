@@ -7,13 +7,20 @@ import androidx.core.app.NotificationCompat;
 import java.util.UUID;
 
 /** Session-only opt-in. Voice recognition is not speaker authentication. No voice-only sends. */
-final class TdHandsFree {
+public final class TdHandsFree {
     static final String CHECK="джарвис проверь сообщения", REPLY="джарвис ответь в телеграм",
         REVIEW="джарвис прочитай черновик", CONFIRM="джарвис подтверждаю отправку",
         CANCEL="джарвис отмени сообщение", DISCONNECT="джарвис отключи телеграм";
     static final String[] PHRASES={CHECK,REPLY,REVIEW,CONFIRM,CANCEL,DISCONNECT};
     private static final int NOTIFICATION=7344;
     private static volatile boolean armed;
+    private static volatile String lastStatus="IDLE";
+    private static volatile String lastVoice="NONE";
+    private static volatile int received;
+    static void status(String value){if(!value.equals(lastStatus)){lastStatus=value;L.i("HF_STATUS "+value);}}
+    static void voiceStatus(String value){lastVoice=value;L.i("HF_VOICE "+value);}
+    static synchronized void received(){received++;L.i("HF_INCOMING count="+received);}
+    public static String diagnostics(){WakeController ctl=WakeService.controller();return "TDLib="+TdAuthorization.INSTANCE.state().name()+" | HF="+lastStatus+" | MIC="+(ctl==null?"OFF":ctl.state().name())+" | RX="+received+" | VOICE="+lastVoice;}
     private static boolean attached;
     private static long handoffUntil,epoch,expires;
     private static long selectedChat;
@@ -33,14 +40,14 @@ final class TdHandsFree {
     }
     static synchronized boolean arm(Context c,TdMessages.Snapshot s){
         if(!unlocked(c)||!CommandStore.editable()||TdVoiceDraft.running()||!ready(s)||!same(s,TdAuthorization.INSTANCE.messages())||TdAuthorization.INSTANCE.state()!=TdAuthorization.State.READY)return false;
-        end(c);selectedChat=s.chat;armed=true;attached=false;handoffUntil=SystemClock.elapsedRealtime()+60000;return true;
+        end(c);received=0;lastVoice="NONE";selectedChat=s.chat;armed=true;attached=false;handoffUntil=SystemClock.elapsedRealtime()+60000;status("STARTING");return true;
     }
     static synchronized boolean keep(Context c){
         if(!armed)return false;
-        if(!unlocked(c)){end(c);return false;}
-        if(WakeService.isForegroundNow()){attached=true;return true;}
+        if(!unlocked(c)){end(c);status("LOCKED");return false;}
+        if(WakeService.isForegroundNow()){attached=true;WakeController ctl=WakeService.controller();if(ctl!=null&&ctl.state()==WakeController.State.KWS_LISTENING)status("ACTIVE");return true;}
         if(!attached&&SystemClock.elapsedRealtime()<handoffUntil)return true;
-        end(c);return false;
+        end(c);status("SERVICE_STOPPED_OR_TIMEOUT");return false;
     }
     static boolean allowed(Context c){
         WakeController ctl=WakeService.controller();
@@ -53,10 +60,10 @@ final class TdHandsFree {
     static synchronized void maintain(Context c){
         if(!armed)return;
         TdMessages.Snapshot s=TdAuthorization.INSTANCE.messages();
-        if(s.chat!=selectedChat){end(c);return;}
+        if(s.chat!=selectedChat){end(c);status("CHAT_INVALIDATED");return;}
         if(bound!=null&&(!allowed(c)||SystemClock.elapsedRealtime()>=expires||!same(bound,s)))cancel(c);
     }
-    static synchronized void end(Context c){armed=false;attached=false;selectedChat=0;handoffUntil=0;cancel(c);}
+    static synchronized void end(Context c){if(armed)status("DISCONNECTED");armed=false;attached=false;selectedChat=0;handoffUntil=0;cancel(c);}
     static synchronized void cancel(Context c){
         epoch++;capture=null;draft="";bound=null;token=null;expires=0;
         if(pending!=null){pending.cancel();pending=null;}

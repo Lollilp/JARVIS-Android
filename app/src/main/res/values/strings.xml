@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 TDLib Beta 4</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 4.1</string>
     <string name="tagline">Offline wake word · opens ChatGPT voice</string>
 
     <string name="status_title">Status</string>
@@ -291,7 +291,7 @@
     <string name="td_send_now">Confirm send</string>
     <string name="hf_title">Telegram Hands-Free</string>
     <string name="hf_enable">Enable background voice mode</string>
-    <string name="hf_enable_help">Keep this selected chat connected while JARVIS listening is active. Start listening within 60 seconds. Generic spoken alerts only; voice confirmation creates a private review notification and a touch is required to send. Locking the screen or stopping listening ends this mode.</string>
+    <string name="hf_enable_help">Start the existing JARVIS listening service automatically after your confirmation. Keep the screen open until it is ready. Generic alerts only; sending requires a final tap. Locking the screen or stopping listening disconnects Telegram.</string>
     <string name="hf_has_message">A message is available in the selected Telegram chat.</string>
     <string name="hf_no_message">No message is available.</string>
     <string name="hf_dictate">Speak your reply after listening resumes.</string>
@@ -301,4 +301,8 @@
     <string name="hf_disconnected">Telegram disconnected.</string>
     <string name="hf_arrival">New Telegram message, sir.</string>
     <string name="hf_draft_ready">Draft ready. Ask to read the draft or confirm the send.</string>
+    <string name="hf_starting">Starting the existing listening service. Keep this screen open until ready.</string>
+    <string name="hf_start_failed">Voice mode could not start. Check the diagnostics in the command editor.</string>
+    <string name="hf_requirements">Select Russian recognition, allow microphone access and disable evaluation mode first.</string>
+    <string name="hf_inactive">Telegram background mode is not active.</string>
 </resources>

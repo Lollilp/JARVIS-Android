@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 TDLib Beta 4</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 4.1</string>
     <string name="tagline">Локальная активация · голосовой режим ChatGPT</string>
     <string name="status_title">Состояние</string>
     <string name="action_start">Начать</string>
@@ -276,7 +276,7 @@
     <string name="td_send_now">Подтвердить отправку</string>
     <string name="hf_title">Telegram Hands-Free</string>
     <string name="hf_enable">Включить фоновый голосовой режим</string>
-    <string name="hf_enable_help">Сохранить связь с выбранным чатом во время прослушивания JARVIS. Запустите прослушивание в течение 60 секунд. Голосовые оповещения без текста и имени; голосовое подтверждение создаёт закрытое уведомление, отправка только после нажатия. Блокировка экрана или остановка прослушивания отключает режим.</string>
+    <string name="hf_enable_help">После подтверждения автоматически запустится существующая служба прослушивания JARVIS. Не закрывайте экран до готовности. Оповещения без текста и имени, отправка только после нажатия. Блокировка экрана или остановка службы отключает Telegram.</string>
     <string name="hf_has_message">В выбранном чате Telegram есть сообщение.</string>
     <string name="hf_no_message">Сообщение недоступно.</string>
     <string name="hf_dictate">Произнесите ответ после возобновления прослушивания.</string>
@@ -286,4 +286,8 @@
     <string name="hf_disconnected">Telegram отключён.</string>
     <string name="hf_arrival">Сэр, новое сообщение в Telegram.</string>
     <string name="hf_draft_ready">Черновик готов. Попросите прочитать черновик или подтвердите отправку.</string>
+    <string name="hf_starting">Запускаю службу прослушивания. Не закрывайте экран до готовности.</string>
+    <string name="hf_start_failed">Не удалось запустить голосовой режим. Проверьте диагностику в редакторе команд.</string>
+    <string name="hf_requirements">Сначала выберите русский язык распознавания, разрешите микрофон и отключите режим оценки.</string>
+    <string name="hf_inactive">Фоновый режим Telegram не активен.</string>
 </resources>

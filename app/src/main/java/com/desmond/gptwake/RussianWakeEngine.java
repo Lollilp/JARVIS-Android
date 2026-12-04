@@ -227,8 +227,9 @@ final class RussianWakeEngine {
                         long start = System.nanoTime();
                         String free = decode(pcm,null);
                         String hit=null;
-                        if(TdHandsFree.armed()&&TdHandsFree.command(free)){
-                            try{hit=TdHandsFree.match(free,decode(pcm,TD_GRAMMAR));}catch(Exception|LinkageError ignored){hit=null;}
+                        if(TdHandsFree.command(free)){
+                            TdHandsFree.voiceStatus("COMMAND_CANDIDATE");
+                            try{hit=TdHandsFree.match(free,decode(pcm,TD_GRAMMAR));TdHandsFree.voiceStatus(hit==null?"COMMAND_REJECTED":"COMMAND_MATCHED");}catch(Exception|LinkageError ignored){hit=null;TdHandsFree.voiceStatus("GRAMMAR_ERROR");}
                         }else if(RussianWakeGate.allowed(free)){
                             hit=RussianWakeGate.command(free,decode(pcm,GRAMMAR));
                         }else if(customHealthy&&commands.candidate(free)){

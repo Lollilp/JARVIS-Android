@@ -210,6 +210,10 @@ internal fun CommandEditor(ui: WakeUiState) {
             HorizontalDivider()
             Text(stringResource(R.string.td_account_title),style=MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.td_account_help),style=MaterialTheme.typography.bodySmall)
+            val hfDiagnostic by produceState(com.desmond.gptwake.TdHandsFree.diagnostics()) {
+                while(true){value=com.desmond.gptwake.TdHandsFree.diagnostics();kotlinx.coroutines.delay(500)}
+            }
+            Text(hfDiagnostic,style=MaterialTheme.typography.bodySmall)
             OutlinedButton(enabled=editable,onClick={
                 context.startActivity(android.content.Intent(context,com.desmond.gptwake.TdAccountActivity::class.java))
             }){Text(stringResource(R.string.td_account_title))}

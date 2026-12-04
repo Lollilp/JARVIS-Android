@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 TDLib Beta 4</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 4.1</string>
     <string name="tagline">オフラインのウェイクワードで ChatGPT 音声を起動</string>
     <string name="status_title">状態</string>
     <string name="action_start">開始</string>
@@ -276,7 +276,7 @@
     <string name="td_send_now">送信を確認</string>
     <string name="hf_title">Telegram ハンズフリー</string>
     <string name="hf_enable">バックグラウンド音声モードを有効にする</string>
-    <string name="hf_enable_help">選択したチャットのみ接続します。60 秒以内に音声待機を開始してください。通知は本文を含まず、送信には画面上の確認が必要です。ロックまたは停止で切断します。</string>
+    <string name="hf_enable_help">確認後に既存の音声待機サービスを起動します。準備完了まで画面を開いてください。送信には画面上の確認が必要です。ロックまたは停止で切断します。</string>
     <string name="hf_has_message">選択したチャットにメッセージがあります。</string>
     <string name="hf_no_message">メッセージがありません。</string>
     <string name="hf_dictate">音声待機再開後に返信を話してください。</string>
@@ -286,4 +286,8 @@
     <string name="hf_disconnected">Telegram を切断しました。</string>
     <string name="hf_arrival">Telegram に新着メッセージがあります。</string>
     <string name="hf_draft_ready">下書きができました。確認してください。</string>
+    <string name="hf_starting">音声待機を開始しています。準備完了まで画面を開いたままにしてください。</string>
+    <string name="hf_start_failed">音声モードを開始できません。診断を確認してください。</string>
+    <string name="hf_requirements">ロシア語認識とマイク権限を有効にし、評価モードを無効にしてください。</string>
+    <string name="hf_inactive">Telegram バックグラウンドモードは無効です。</string>
 </resources>
