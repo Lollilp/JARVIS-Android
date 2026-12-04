@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 TDLib Beta 5.0.2</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 5.0.3</string>
     <string name="tagline">Offline wake word · opens ChatGPT voice</string>
 
     <string name="status_title">Status</string>
@@ -308,7 +308,7 @@
     <string name="inbox_title">Smart Telegram Inbox</string>
     <string name="inbox_help">Automatically discover unread personal chats without a username. This is a read-only report; the previous selected-chat reply mode remains available.</string>
     <string name="inbox_enable">Enable Smart Inbox</string>
-    <string name="inbox_consent">Load main and archived personal chats and speak unread counts and names on request while unlocked. Names use fixed offline clips, uncommon names may be spelled. No text or names in automatic alerts. This mode cannot send replies. Lock or stop ends it.</string>
+    <string name="inbox_consent">Load main and archived personal chats and speak unread counts and names on request while unlocked. Common names use fixed natural-voice recordings. Unknown names and counts over 100 are available exactly in the private list, not spelled aloud. No text or names in automatic alerts. This mode cannot send replies. Lock or stop ends it.</string>
     <string name="inbox_open">Open private unread report</string>
     <string name="inbox_counts">Unread messages: %1$d · Chats: %2$d</string>
     <string name="inbox_partial_counts">Partial report: %1$d messages · %2$d chats</string>

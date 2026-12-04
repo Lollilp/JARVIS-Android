@@ -9,7 +9,7 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
-/** Concatenates fixed, prebuilt eSpeak clips. No AI or external TTS receives Telegram data. */
+/** Selects generic prebuilt natural-voice phrases; no runtime synthesis or external TTS of Telegram data. */
 final class TdInboxSpeech {
     private static final int RATE=22050, MAX_BYTES=RATE*2*35;
     private final Context c;
@@ -21,30 +21,26 @@ final class TdInboxSpeech {
     }
     private boolean clip(String key)throws IOException{
         try(InputStream in=c.getAssets().open("inbox-voice/"+key+".pcm")){
-            ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(b.size()+n>RATE*2*5)throw new IOException();b.write(buf,0,n);}
+            ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(b.size()+n>RATE*2*8)throw new IOException();b.write(buf,0,n);}
             byte[] data=b.toByteArray();if(data.length==0||data.length%2!=0)throw new IOException();
             if(audio.size()+data.length>MAX_BYTES-RATE*4)return false;audio.write(data);return true;
         }catch(FileNotFoundException e){return false;}
     }
     private void fixed(String k)throws IOException{if(!clip(k))throw new IOException();}
-    private void number(long n)throws IOException{
-        if(n<=100){fixed("n"+n);return;}
-        for(char d:Long.toString(n).toCharArray())fixed("n"+d);
+    static String countKey(long n,boolean chats){
+        if(n<0)throw new IllegalArgumentException();
+        return n<=100?(chats?"c":"m")+n:(chats?"chats_over":"messages_over");
+    }
+    static String firstNameKey(String label){
+        if(label==null)return null;
+        String[] words=label.toLowerCase(Locale.ROOT).trim().split("\\s+");
+        if(words.length==0||!words[0].matches("[а-яё]{1,24}"))return null;
+        return key(words[0]);
     }
     private void sender(String label)throws IOException{
-        String s=label.toLowerCase(Locale.ROOT).trim();
-        String[] words=s.split("\\s+");int used=0;
-        // Common names are spoken normally; unknown names are spelled, without runtime synthesis.
-        for(String word:words){
-            if(used>=2){fixed("more_name");break;}
-            if(word.matches("[а-яёa-z]+")&&word.length()<=12){
-                if(!clip(key(word))){
-                    fixed("spell");
-                    for(int cp:word.codePoints().toArray())if(!clip("l"+Integer.toHexString(cp)))throw new IOException();
-                }
-                used++;
-            }else{fixed("more_name");break;}
-        }
+        String k=firstNameKey(label);
+        if(k==null||!clip(k))fixed("sender_unknown");
+        // Never spell or guess unknown names. The exact full title remains in the protected list.
     }
     static boolean speak(Context c,TdInbox.Snapshot s,BooleanSupplier abort){
         if(!s.active||abort.getAsBoolean()||!WakeFeedback.enabled(c))return false;
@@ -61,13 +57,14 @@ final class TdInboxSpeech {
             if(blocked.getAsBoolean()){TdHandsFree.voiceStatus("INBOX_AUDIO_BLOCKED");return false;}
             TdInboxSpeech a=new TdInboxSpeech(c);a.fixed("sir");
             if(!s.complete)a.fixed("partial");
-            a.fixed("messages");a.number(s.total);a.fixed("chats");a.number(s.rows.size());
+            if(s.total==0){a.fixed("zero");}
+            else{a.fixed(countKey(s.total,false));a.fixed(countKey(s.rows.size(),true));}
             int spoken=0;
             for(TdInbox.Row row:s.rows){
                 if(spoken>=3||a.audio.size()>RATE*2*15)break;
                 if(blocked.getAsBoolean())return false;
                 TdInboxSpeech item=new TdInboxSpeech(c);
-                try{item.fixed("sender");item.sender(row.name);item.fixed("messages");item.number(row.count);}
+                try{item.sender(row.name);item.fixed(countKey(row.count,false));}
                 catch(IOException tooLong){break;}
                 if(a.audio.size()+item.audio.size()>RATE*2*25)break;
                 item.audio.writeTo(a.audio);spoken++;

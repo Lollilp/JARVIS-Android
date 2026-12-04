@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 TDLib Beta 5.0.2</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 5.0.3</string>
     <string name="tagline">离线唤醒词 · 呼出 ChatGPT 语音</string>
 
     <string name="status_title">状态</string>
@@ -308,7 +308,7 @@
     <string name="inbox_title">Telegram 智能收件箱</string>
     <string name="inbox_help">无需输入用户名即可发现未读私聊。此模式仅报告；原有选定聊天回复模式仍可使用。</string>
     <string name="inbox_enable">启用智能收件箱</string>
-    <string name="inbox_consent">加载主列表和归档私聊，并在解锁时按请求播报未读数量和姓名。使用固定离线音频，少见姓名逐字拼读。自动提醒不含姓名或正文。此模式无法发送。</string>
+    <string name="inbox_consent">加载主列表和归档私聊，并在解锁时按请求播报未读数量和姓名。常见姓名使用预录自然语音，不逐字拼读；未知姓名及超过100的准确数量可在私密列表中查看。自动提醒不含姓名或正文。此模式无法发送。</string>
     <string name="inbox_open">打开私密未读报告</string>
     <string name="inbox_counts">未读消息：%1$d · 聊天：%2$d</string>
     <string name="inbox_partial_counts">不完整报告：%1$d 条消息 · %2$d 个聊天</string>

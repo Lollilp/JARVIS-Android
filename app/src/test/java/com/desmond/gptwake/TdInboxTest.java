@@ -27,5 +27,13 @@ public class TdInboxTest {
         assertFalse(TdInbox.sameReport(a,new TdInbox.Snapshot(java.util.Collections.emptyList(),0,true,true,true)));
         assertFalse(TdInbox.sameReport(a,new TdInbox.Snapshot(b.rows,2,true,false,true)));
     }
+    @Test public void speechUsesWholeCountsAndNoLetterFallback(){
+        assertEquals("m6",TdInboxSpeech.countKey(6,false));
+        assertEquals("c3",TdInboxSpeech.countKey(3,true));
+        assertEquals("messages_over",TdInboxSpeech.countKey(101,false));
+        assertEquals(TdInboxSpeech.key("александр"),TdInboxSpeech.firstNameKey("Александр Иванов"));
+        assertNull(TdInboxSpeech.firstNameKey("A. Иванов"));
+        assertNull(TdInboxSpeech.firstNameKey("123"));
+    }
     @Test public void safeName(){assertEquals("a b",TdInbox.name("a\nb"));assertEquals("w_430",TdInboxSpeech.key("а"));}
 }
