@@ -11,16 +11,22 @@ public final class TdHandsFree {
     static final String CHECK="джарвис проверь сообщения", REPLY="джарвис ответь в телеграм",
         REVIEW="джарвис прочитай черновик", CONFIRM="джарвис подтверждаю отправку",
         CANCEL="джарвис отмени сообщение", DISCONNECT="джарвис отключи телеграм";
-    static final String[] PHRASES={CHECK,REPLY,REVIEW,CONFIRM,CANCEL,DISCONNECT};
+    static final String[] PHRASES={CHECK,REPLY,REVIEW,CONFIRM,CANCEL,DISCONNECT,
+        "джарвис сообщения","джарвис новые сообщения","джарвис проверь сообщение",
+        "джарвис ответь","джарвис ответ"};
     private static final int NOTIFICATION=7344;
     private static volatile boolean armed;
     private static volatile String lastStatus="IDLE";
-    private static volatile String lastVoice="NONE";
+    private static volatile String lastVoice="NONE",lastAsr="NONE",vocabulary="NOT_LOADED";
+    private static final java.util.concurrent.atomic.AtomicInteger segments=new java.util.concurrent.atomic.AtomicInteger();
+    static void vocabularyStatus(int check,int reply,int total){vocabulary="CHECK:"+check+",REPLY:"+reply+",TOTAL:"+total;L.i("HF_VOCAB "+vocabulary);}
+    static void asrStatus(String value){lastAsr=value;L.i("HF_ASR "+value);}
+    static void segment(){segments.incrementAndGet();}
     private static volatile int received;
     static void status(String value){if(!value.equals(lastStatus)){lastStatus=value;L.i("HF_STATUS "+value);}}
     static void voiceStatus(String value){lastVoice=value;L.i("HF_VOICE "+value);}
     static synchronized void received(){received++;L.i("HF_INCOMING count="+received);}
-    public static String diagnostics(){WakeController ctl=WakeService.controller();return "TDLib="+TdAuthorization.INSTANCE.state().name()+" | HF="+lastStatus+" | MIC="+(ctl==null?"OFF":ctl.state().name())+" | RX="+received+" | VOICE="+lastVoice;}
+    public static String diagnostics(){WakeController ctl=WakeService.controller();return "TDLib="+TdAuthorization.INSTANCE.state().name()+" | HF="+lastStatus+" | MIC="+(ctl==null?"OFF":ctl.state().name())+" | RX="+received+" | ASR="+lastAsr+" | SEG="+segments.get()+" | VOCAB="+vocabulary+" | VOICE="+lastVoice;}
     private static boolean attached;
     private static long handoffUntil,epoch,expires;
     private static long selectedChat;
@@ -28,8 +34,22 @@ public final class TdHandsFree {
     private static TdMessages.Snapshot bound;
     private static PendingIntent pending;
     private TdHandsFree(){}
-    static boolean command(String s){if(s==null)return false;for(String p:PHRASES)if(p.equals(s))return true;return false;}
-    static String match(String free,String restricted){return command(free)&&free.equals(restricted)?free:null;}
+    static String canonical(String s){
+        if(s==null)return null;
+        switch(s){
+            case "джарвис сообщения":case "джарвис новые сообщения":case "джарвис проверь сообщение":return CHECK;
+            case "джарвис ответь":case "джарвис ответ":return REPLY;
+            default:for(String p:PHRASES)if(p.equals(s))return s;return null;
+        }
+    }
+    static boolean command(String s){return canonical(s)!=null;}
+    static boolean alias(String s){return command(s)&&!s.equals(canonical(s));}
+    static String match(String free,String restricted){return command(free)&&free.equals(restricted)?canonical(free):null;}
+    static java.util.Set<String> supported(java.util.function.Predicate<String> known){
+        java.util.Set<String> result=new java.util.LinkedHashSet<>();
+        for(String phrase:PHRASES){boolean ok=true;for(String word:phrase.split(" "))if(!known.test(word)){ok=false;break;}if(ok)result.add(phrase);}
+        return java.util.Collections.unmodifiableSet(result);
+    }
     static boolean armed(){return armed;}
     static boolean unlocked(Context c){
         PowerManager pm=c.getSystemService(PowerManager.class);
@@ -40,7 +60,7 @@ public final class TdHandsFree {
     }
     static synchronized boolean arm(Context c,TdMessages.Snapshot s){
         if(!unlocked(c)||!CommandStore.editable()||TdVoiceDraft.running()||!ready(s)||!same(s,TdAuthorization.INSTANCE.messages())||TdAuthorization.INSTANCE.state()!=TdAuthorization.State.READY)return false;
-        end(c);received=0;lastVoice="NONE";selectedChat=s.chat;armed=true;attached=false;handoffUntil=SystemClock.elapsedRealtime()+60000;status("STARTING");return true;
+        end(c);received=0;segments.set(0);lastAsr="NONE";lastVoice="NONE";selectedChat=s.chat;armed=true;attached=false;handoffUntil=SystemClock.elapsedRealtime()+60000;status("STARTING");return true;
     }
     static synchronized boolean keep(Context c){
         if(!armed)return false;

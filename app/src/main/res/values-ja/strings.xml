@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS 2.4 TDLib Beta 4.1</string>
+    <string name="app_name">JARVIS 2.4 TDLib Beta 4.2</string>
     <string name="tagline">オフラインのウェイクワードで ChatGPT 音声を起動</string>
     <string name="status_title">状態</string>
     <string name="action_start">開始</string>

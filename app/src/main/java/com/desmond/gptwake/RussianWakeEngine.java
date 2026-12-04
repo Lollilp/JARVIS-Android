@@ -31,8 +31,11 @@ final class RussianWakeEngine {
         phrases.addAll(Arrays.asList(RussianWakeGate.GPT_PHRASES));
         return new JSONArray(phrases).toString();
     }
-    private static final String TD_GRAMMAR=tdGrammar();
-    private static String tdGrammar(){JSONArray a=new JSONArray(Arrays.asList(TdHandsFree.PHRASES));a.put("[unk]");return a.toString();}
+    private final java.util.Set<String> tdPhrases;
+    private final String tdGrammar;
+    private static String tdGrammar(java.util.Set<String> phrases)throws Exception{
+        JSONArray a=new JSONArray(GRAMMAR);for(String phrase:phrases)a.put(phrase);return a.toString();
+    }
     private final Context context;
     private final CommandSnapshot commands;
     private final String customGrammar;
@@ -136,14 +139,24 @@ final class RussianWakeEngine {
                     alarms=AlarmCatalog.empty();alarmGrammar=GRAMMAR;L.i("ALARM_RULES_DISABLED setup="+err.getClass().getSimpleName());
                 }
             }
-            RussianWakeEngine engine = new RussianWakeEngine(context.getApplicationContext(), model, new Vad(assets, cfg),snapshot,customGrammar,timers,timerGrammar,alarms,alarmGrammar);
+            java.util.Set<String> tdPhrases=java.util.Collections.emptySet();String tdGrammar=GRAMMAR;
+            try{
+                com.sun.jna.Function find=com.sun.jna.NativeLibrary.getInstance("vosk").getFunction("vosk_model_find_word");
+                tdPhrases=TdHandsFree.supported(word->find.invokeInt(new Object[]{model.getPointer(),terminatedUtf8(word)})>0);
+                tdGrammar=tdGrammar(tdPhrases);
+                if(!tdPhrases.isEmpty())try(Recognizer probe=new Recognizer(model,RATE,tdGrammar)){}
+            }catch(Exception|LinkageError err){tdPhrases=java.util.Collections.emptySet();tdGrammar=GRAMMAR;TdHandsFree.asrStatus("VOCABULARY_SETUP_FAILED");}
+            int checks=0,replies=0;for(String phrase:tdPhrases){String action=TdHandsFree.canonical(phrase);if(TdHandsFree.CHECK.equals(action))checks++;if(TdHandsFree.REPLY.equals(action))replies++;}
+            TdHandsFree.vocabularyStatus(checks,replies,tdPhrases.size());
+            RussianWakeEngine engine = new RussianWakeEngine(context.getApplicationContext(), model, new Vad(assets, cfg),snapshot,customGrammar,timers,timerGrammar,alarms,alarmGrammar,tdPhrases,tdGrammar);
             ok = true;
             L.i("RU_MODEL_READY");
             return engine;
         } finally { if (!ok) model.close(); }
     }
 
-    private RussianWakeEngine(Context context,Model model, Vad vad,CommandSnapshot commands,String customGrammar,TimerCatalog timers,String timerGrammar,AlarmCatalog alarms,String alarmGrammar) {
+    private RussianWakeEngine(Context context,Model model, Vad vad,CommandSnapshot commands,String customGrammar,TimerCatalog timers,String timerGrammar,AlarmCatalog alarms,String alarmGrammar,java.util.Set<String> tdPhrases,String tdGrammar) {
+        this.tdPhrases=tdPhrases;this.tdGrammar=tdGrammar;
         this.context=context;this.model = model; this.vad = vad; this.commands=commands; this.customGrammar=customGrammar;
         customHealthy=!commands.phrases().isEmpty();
         this.timers=timers;this.timerGrammar=timerGrammar;timerHealthy=!timers.phrases().isEmpty();
@@ -227,9 +240,12 @@ final class RussianWakeEngine {
                         long start = System.nanoTime();
                         String free = decode(pcm,null);
                         String hit=null;
-                        if(TdHandsFree.command(free)){
-                            TdHandsFree.voiceStatus("COMMAND_CANDIDATE");
-                            try{hit=TdHandsFree.match(free,decode(pcm,TD_GRAMMAR));TdHandsFree.voiceStatus(hit==null?"COMMAND_REJECTED":"COMMAND_MATCHED");}catch(Exception|LinkageError ignored){hit=null;TdHandsFree.voiceStatus("GRAMMAR_ERROR");}
+                        boolean hf=TdHandsFree.armed();
+                        if(hf)TdHandsFree.segment();
+                        boolean customConflict=TdHandsFree.alias(free)&&((customHealthy&&commands.candidate(free))||(timerHealthy&&timers.candidate(free))||(alarmHealthy&&alarms.candidate(free)));
+                        if(tdPhrases.contains(free)&&(!TdHandsFree.alias(free)||hf)&&!customConflict){
+                            TdHandsFree.asrStatus("CANDIDATE");
+                            try{hit=TdHandsFree.match(free,decode(pcm,tdGrammar));TdHandsFree.asrStatus(hit==null?"REJECTED":"MATCHED");}catch(Exception|LinkageError ignored){hit=null;TdHandsFree.asrStatus("GRAMMAR_ERROR");}
                         }else if(RussianWakeGate.allowed(free)){
                             hit=RussianWakeGate.command(free,decode(pcm,GRAMMAR));
                         }else if(customHealthy&&commands.candidate(free)){
@@ -246,6 +262,7 @@ final class RussianWakeEngine {
                             try{hit=alarms.match(free,decode(pcm,alarmGrammar));}
                             catch(Exception|LinkageError err){alarmHealthy=false;L.i("ALARM_RULES_DISABLED decode="+err.getClass().getSimpleName());}
                         }
+                        if(hf&&hit==null&&!tdPhrases.contains(free)&&free.startsWith("джарвис "))TdHandsFree.asrStatus("NO_SUPPORTED_PHRASE");
                         L.i("RU_ASR_STATS decodeMs="+(System.nanoTime()-start)/1000000+" matched="+(hit!=null));
                         return hit;
                     } finally { Arrays.fill(pcm,(short)0); }

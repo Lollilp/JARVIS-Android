@@ -133,16 +133,16 @@ jobs:
           keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$ks" -storepass:env TEST_KEY_PASSWORD -alias jarvis-test -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=JARVIS Android Test Build"
           "$bt/zipalign" -P 16 -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
           mkdir -p test-apk
-          "$bt/apksigner" sign --ks "$ks" --ks-key-alias jarvis-test --ks-pass env:TEST_KEY_PASSWORD --out test-apk/JARVIS-2.4-TDLib-Beta4.1.apk "$RUNNER_TEMP/aligned.apk"
-          "$bt/apksigner" verify --verbose --print-certs test-apk/JARVIS-2.4-TDLib-Beta4.1.apk | tee test-apk/signature.txt
-          "$bt/zipalign" -c -P 16 4 test-apk/JARVIS-2.4-TDLib-Beta4.1.apk
-          "$bt/aapt2" dump permissions test-apk/JARVIS-2.4-TDLib-Beta4.1.apk > test-apk/permissions.txt
+          "$bt/apksigner" sign --ks "$ks" --ks-key-alias jarvis-test --ks-pass env:TEST_KEY_PASSWORD --out test-apk/JARVIS-2.4-TDLib-Beta4.2.apk "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs test-apk/JARVIS-2.4-TDLib-Beta4.2.apk | tee test-apk/signature.txt
+          "$bt/zipalign" -c -P 16 4 test-apk/JARVIS-2.4-TDLib-Beta4.2.apk
+          "$bt/aapt2" dump permissions test-apk/JARVIS-2.4-TDLib-Beta4.2.apk > test-apk/permissions.txt
           cmp permissions.txt test-apk/permissions.txt
-          (cd test-apk && sha256sum JARVIS-2.4-TDLib-Beta4.1.apk > SHA256SUMS.txt)
+          (cd test-apk && sha256sum JARVIS-2.4-TDLib-Beta4.2.apk > SHA256SUMS.txt)
       - name: Upload signed test APK
         uses: actions/upload-artifact@v7
         with:
-          name: JARVIS-2.4-TDLib-Beta4.1-APK
+          name: JARVIS-2.4-TDLib-Beta4.2-APK
           path: test-apk/
           if-no-files-found: error
           retention-days: 3

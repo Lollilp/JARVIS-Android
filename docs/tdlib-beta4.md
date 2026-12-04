@@ -5,3 +5,7 @@ Base: accepted Beta 3 0a720da, 26/26 owner-reported checks. New application ID. 
 ## Beta 4.1 diagnostic repair
 
 Single explicit foreground UI action arms the selected chat and starts the existing listening service. The account screen exits only once listening is ready; failure or cancellation stops the service and disconnects. The command editor displays process-local status, microphone state, accepted incoming count and voice processing stage, without chat identifiers, incoming text or credentials. Fixed identical chat-title update invalidation and first-alert throttle. Inactive TDLib commands report the inactive state rather than being silently excluded. No relaxed send, lock or chat protection. Separate test app ID due to per-build signing. Device root cause remains to be confirmed by diagnostics.
+
+## Beta 4.2 voice repair
+
+Add exact short CHECK and REPLY aliases, active only in hands-free mode, with existing custom command precedence for aliases. Preflight every TD command word using vosk_model_find_word, omit unsupported phrases, and preflight a constrained grammar including the existing built-in distractors. Keep exact free/constrained final-result agreement; no fuzzy matching or voice-only sends. Diagnostics show supported CHECK/REPLY phrase counts, completed speech segment count, ASR stage and TTS stage separately. No raw transcripts. Existing background reception, chat selection, notification and lock behavior unchanged. Device root cause and live recognition not yet verified.

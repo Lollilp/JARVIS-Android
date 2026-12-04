@@ -8,6 +8,18 @@ public class TdHandsFreeTest {
         assertNull(TdHandsFree.match(TdHandsFree.CONFIRM,TdHandsFree.CANCEL));
         assertNull(TdHandsFree.match(TdHandsFree.CONFIRM,null));
     }
+    @Test public void aliasesRequireIdenticalFinalResults(){
+        assertEquals(TdHandsFree.CHECK,TdHandsFree.match("джарвис сообщения","джарвис сообщения"));
+        assertEquals(TdHandsFree.REPLY,TdHandsFree.match("джарвис ответ","джарвис ответ"));
+        assertNull(TdHandsFree.match("джарвис ответ","джарвис ответь"));
+        assertNull(TdHandsFree.match("джарвис ответь пожалуйста","джарвис ответь"));
+        assertNull(TdHandsFree.match("джарвис подтверждаю","джарвис подтверждаю"));
+    }
+    @Test public void vocabularyExcludesUnknownWords(){
+        var words=TdHandsFree.supported(w->!w.equals("телеграм"));
+        assertFalse(words.contains(TdHandsFree.REPLY));assertTrue(words.contains("джарвис ответь"));
+        assertTrue(words.contains(TdHandsFree.CHECK));
+    }
     @Test public void revisionBindsRecipient(){
         TdMessages.Snapshot a=new TdMessages.Snapshot(1,2,3,"","",TdMessages.Phase.READY);
         assertTrue(TdHandsFree.same(a,a));assertFalse(TdHandsFree.same(a,new TdMessages.Snapshot(2,2,3,"","",TdMessages.Phase.READY)));

@@ -432,6 +432,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         }
     }
     private void runTdHandsFree(String keyword){
+        TdHandsFree.asrStatus("DISPATCHED");
         localCommands++;set(State.MIC_HANDOFF);
         handoff(()->{
             if(state!=State.MIC_HANDOFF||stopped.get())return;
@@ -441,7 +442,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 case TdHandsFree.CHECK:
                     tdSpeak(TdAuthorization.INSTANCE.messages().id!=0?R.string.hf_has_message:R.string.hf_no_message);break;
                 case TdHandsFree.REPLY:
-                    tdSpeak(R.string.hf_dictate);if(!stopped.get()&&TdHandsFree.allowed(ctx))TdHandsFree.begin(ctx);break;
+                    tdSpeak(R.string.hf_dictate);if(!stopped.get()&&TdHandsFree.allowed(ctx))TdHandsFree.asrStatus(TdHandsFree.begin(ctx)?"DICTATION_ARMED":"DICTATION_UNAVAILABLE");break;
                 case TdHandsFree.REVIEW:
                     String text=TdHandsFree.ownDraft(ctx);
                     if(text==null)tdSpeak(R.string.hf_no_draft);
