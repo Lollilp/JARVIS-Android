@@ -1,48 +1,183 @@
 package com.desmond.cloudcore;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Classifies a complete transcript for comparison in the lab. Has no dispatch or side effects. */
+/** Compares complete transcripts in three diagnostic profiles. Has no command dispatcher. */
 final class IntentEngine {
-    enum Intent { NONE, SMART_INBOX }
+    enum Profile { STRICT, MORPHOLOGICAL, FUZZY }
+    record Intent(String id) {
+        static final Intent NONE = new Intent("NONE");
+        static final Intent SMART_INBOX = new Intent("SMART_INBOX");
+        static final Intent SHOW_TIME = new Intent("SHOW_TIME");
+    }
     enum Reason {
-        ALLOWED_PHRASE, EMPTY, NEGATION, NAME_REQUIRED, COMMAND_MISSING, EXTRA_WORDS,
-        UNSUPPORTED_COMMAND, AMBIGUOUS_FORM
+        ALLOWED_PHRASE, INFLECTED_FORM, SYNONYM, ALTERNATIVE, PHONETIC_FORM, EMPTY, NEGATION,
+        NAME_REQUIRED, COMMAND_MISSING, EXTRA_WORDS, UNSUPPORTED_COMMAND, AMBIGUOUS_FORM,
+        CONFLICT, FUZZY_CANDIDATE, FUZZY_AMBIGUOUS, LIBRARY_UNAVAILABLE
     }
 
     record Decision(Intent intent, Reason reason) {}
+    record Phrase(String words, Intent intent, Reason reason, boolean fuzzyTarget) {}
+    record Candidate(Intent intent, int score) {}
+    record Outcome(Decision decision, Candidate candidate, long elapsedNs) {}
 
+    static final int DEFAULT_THRESHOLD = 85;
+    private static final int MIN_MARGIN = 10;
+    private static final int MAX_TEXT_LENGTH = 160;
     private static final String NAME = "джарвис";
-    private static final String INBOX_WORDS = "сообщения|сообщение";
-    private static final Pattern COMMAND = Pattern.compile(INBOX_WORDS);
+    private static final String WORDS = "[а-яё]+(?: [а-яё]+){0,4}";
+    private static final Pattern LIBRARY_WORDS = Pattern.compile(WORDS);
     private static final Pattern FULL_PHRASE = Pattern.compile(
-            "\\h*" + NAME + "(?:\\h*,\\h*|\\h+)(?:" + INBOX_WORDS + ")\\h*[.!]?\\h*");
+            "\\h*" + NAME + "(?:\\h*,\\h*|\\h+)([а-яё]+(?:\\h+[а-яё]+){0,4})\\h*[.!]?\\h*");
+    private static final Pattern SPACE = Pattern.compile("\\h+");
     private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}]+");
     private static final Set<String> NEGATIONS = Set.of("не", "ни", "нет", "без", "нельзя", "никаких", "никогда");
+    private static final Set<String> CONJUNCTIONS = Set.of("и", "или", "либо");
+    private final Map<String, List<Phrase>> index = new HashMap<>();
+    private final List<Phrase> fuzzyTargets = new ArrayList<>();
+    final int libraryVersion;
 
-    static Decision classify(String transcript) {
-        String text = transcript.strip().toLowerCase(Locale.ROOT);
-        if (FULL_PHRASE.matcher(text).matches()) {
-            return new Decision(Intent.SMART_INBOX, Reason.ALLOWED_PHRASE);
+    IntentEngine(int libraryVersion, List<Phrase> phrases) {
+        this.libraryVersion = libraryVersion;
+        for (Phrase phrase : phrases) {
+            index.computeIfAbsent(phrase.words(), ignored -> new ArrayList<>()).add(phrase);
+            if (phrase.fuzzyTarget()) fuzzyTargets.add(phrase);
         }
+    }
 
-        // Tokenization explains rejections only. Admission always uses the complete transcript.
+    static boolean validLibraryPhrase(String phrase) {
+        if (phrase.length() > MAX_TEXT_LENGTH || !LIBRARY_WORDS.matcher(phrase).matches()) return false;
+        for (String word : phrase.split(" ")) {
+            if (NAME.equals(word) || NEGATIONS.contains(word) || CONJUNCTIONS.contains(word)) return false;
+        }
+        return true;
+    }
+
+    Outcome[] evaluate(String transcript, int threshold) {
+        long start = System.nanoTime();
+        String text = transcript.strip().toLowerCase(Locale.ROOT);
+        String arguments = null;
+        Reason rejected = null;
+        if (libraryVersion == 0) rejected = Reason.LIBRARY_UNAVAILABLE;
+        else if (text.length() > MAX_TEXT_LENGTH) rejected = Reason.EXTRA_WORDS;
+        else {
+            var matcher = FULL_PHRASE.matcher(text);
+            if (matcher.matches()) {
+                String body = SPACE.matcher(matcher.group(1)).replaceAll(" ");
+                if (validLibraryPhrase(body)) arguments = body;
+            }
+            if (arguments == null) rejected = explain(text);
+        }
+        List<Phrase> exact = arguments == null ? List.of() : index.getOrDefault(arguments, List.of());
+        if (arguments != null && (multipleCommands(arguments)
+                || exact.stream().anyMatch(phrase -> !phrase.intent().equals(exact.get(0).intent())))) {
+            rejected = Reason.CONFLICT;
+        }
+        long preparation = System.nanoTime() - start;
+
+        if (rejected != null) {
+            var outcome = new Outcome(reject(rejected), null, preparation);
+            return new Outcome[]{outcome, outcome, outcome};
+        }
+        Reason unknown = arguments.indexOf(' ') >= 0 ? Reason.EXTRA_WORDS : Reason.UNSUPPORTED_COMMAND;
+        start = System.nanoTime();
+        var strict = exact.stream().filter(phrase -> phrase.reason() == Reason.ALLOWED_PHRASE).findFirst().orElse(null);
+        var strictOutcome = new Outcome(strict == null ? reject(unknown) : accept(strict), null,
+                preparation + System.nanoTime() - start);
+
+        start = System.nanoTime();
+        var extended = strict == null && !exact.isEmpty() ? exact.get(0) : strict;
+        var morphologyOutcome = new Outcome(extended == null ? reject(unknown) : accept(extended), null,
+                preparation + System.nanoTime() - start);
+
+        start = System.nanoTime();
+        var fuzzy = extended == null ? propose(arguments, threshold, unknown) : new Outcome(accept(extended), null, 0);
+        var fuzzyOutcome = new Outcome(fuzzy.decision(), fuzzy.candidate(),
+                morphologyOutcome.elapsedNs() + System.nanoTime() - start);
+        return new Outcome[]{strictOutcome, morphologyOutcome, fuzzyOutcome};
+    }
+
+    private boolean multipleCommands(String arguments) {
+        for (int split = arguments.indexOf(' '); split != -1; split = arguments.indexOf(' ', split + 1)) {
+            var left = index.getOrDefault(arguments.substring(0, split), List.of());
+            var right = index.getOrDefault(arguments.substring(split + 1), List.of());
+            for (Phrase first : left) {
+                for (Phrase second : right) {
+                    if (!first.intent().equals(second.intent())) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private Outcome propose(String arguments, int threshold, Reason fallback) {
+        String[] words = arguments.split(" ");
+        var scores = new HashMap<Intent, Integer>();
+        for (Phrase target : fuzzyTargets) {
+            int score = similarity(words, target.words().split(" "));
+            if (score > 0) scores.merge(target.intent(), score, Math::max);
+        }
+        int best = 0, second = 0;
+        Intent bestIntent = Intent.NONE;
+        for (var entry : scores.entrySet()) {
+            int score = entry.getValue();
+            if (score > best) {
+                second = best;
+                best = score;
+                bestIntent = entry.getKey();
+            } else second = Math.max(score, second);
+        }
+        if (best < threshold) return new Outcome(reject(fallback), null, 0);
+        if (best - second < MIN_MARGIN) return new Outcome(reject(Reason.FUZZY_AMBIGUOUS), null, 0);
+        return new Outcome(reject(Reason.FUZZY_CANDIDATE), new Candidate(bestIntent, best), 0);
+    }
+
+    private static int similarity(String[] words, String[] target) {
+        if (words.length != target.length) return 0;
+        int score = 0;
+        for (int i = 0; i < words.length; i++) {
+            String left = words[i], right = target[i];
+            if (left.equals(right)) continue;
+            if (score != 0 || Math.min(left.length(), right.length()) < 5 || !oneEditApart(left, right)) return 0;
+            score = 100 - (100 + Math.max(left.length(), right.length()) - 1) / Math.max(left.length(), right.length());
+        }
+        return score;
+    }
+
+    private static boolean oneEditApart(String left, String right) {
+        if (left.length() > right.length()) return oneEditApart(right, left);
+        int diff = right.length() - left.length();
+        if (diff > 1) return false;
+        int i = 0;
+        while (i < left.length() && left.charAt(i) == right.charAt(i)) i++;
+        return i == left.length() || left.regionMatches(i + 1 - diff, right, i + 1, left.length() - i - 1 + diff);
+    }
+
+    private static Reason explain(String text) {
         var words = new ArrayList<String>();
+        boolean conflict = false;
         var tokens = WORD.matcher(text);
         while (tokens.find()) {
             String word = tokens.group();
-            if (NEGATIONS.contains(word)) return reject(Reason.NEGATION);
+            if (NEGATIONS.contains(word)) return Reason.NEGATION;
+            conflict |= CONJUNCTIONS.contains(word) || (NAME.equals(word) && !words.isEmpty());
             words.add(word);
         }
-        if (words.isEmpty()) return reject(Reason.EMPTY);
-        if (!NAME.equals(words.get(0))) return reject(Reason.NAME_REQUIRED);
-        if (words.size() == 1) return reject(Reason.COMMAND_MISSING);
-        if (words.size() > 2) return reject(Reason.EXTRA_WORDS);
-        if (!COMMAND.matcher(words.get(1)).matches()) return reject(Reason.UNSUPPORTED_COMMAND);
-        return reject(Reason.AMBIGUOUS_FORM);
+        if (words.isEmpty()) return Reason.EMPTY;
+        if (!NAME.equals(words.get(0))) return Reason.NAME_REQUIRED;
+        if (words.size() == 1) return Reason.COMMAND_MISSING;
+        if (conflict) return Reason.CONFLICT;
+        return words.size() > 2 ? Reason.EXTRA_WORDS : Reason.AMBIGUOUS_FORM;
+    }
+
+    private static Decision accept(Phrase phrase) {
+        return new Decision(phrase.intent(), phrase.reason());
     }
 
     private static Decision reject(Reason reason) {

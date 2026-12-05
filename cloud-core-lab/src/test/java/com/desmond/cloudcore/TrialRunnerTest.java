@@ -45,7 +45,7 @@ public class TrialRunnerTest {
                     }
                     assertArrayEquals(expected, delivered.toByteArray());
                     return new TrialRunner.CloudReply("привет джарвис", true, 3, 5, 0, false, 0);
-                }, () -> false, results::add);
+                }, EngineTestLibrary.ENGINE, 85, () -> false, results::add);
         assertEquals(4, results.size());
         assertNull(results.get(0).variant());
         assertEquals("Привет, Джарвис!", results.get(0).recognition().raw());
@@ -59,18 +59,18 @@ public class TrialRunnerTest {
         var results = new ArrayList<TrialRunner.Result>();
         TrialRunner.run(TrialRunner.Mode.LOCAL, TrialRunner.Variant.values(), LabScore.Scenario.NAME,
                 clip(), pcm -> "джарвис", (pcm, v) -> { throw new AssertionError(); },
-                () -> false, results::add);
+                EngineTestLibrary.ENGINE, 85, () -> false, results::add);
         assertEquals(1, results.size());
         results.clear();
         TrialRunner.run(TrialRunner.Mode.COMPARE, TrialRunner.Variant.values(), LabScore.Scenario.NAME,
                 clip(), pcm -> "джарвис", (pcm, v) -> {
                     throw new TrialRunner.CloudFailure(TrialRunner.Error.OFFLINE);
-                }, () -> false, results::add);
+                }, EngineTestLibrary.ENGINE, 85, () -> false, results::add);
         assertEquals(2, results.size());
         assertTrue(results.get(0).recognition().score().exact());
         assertEquals(TrialRunner.Error.OFFLINE, results.get(1).error());
         assertNull(results.get(1).recognition());
-        assertNull(results.get(1).intent());
+        assertNull(results.get(1).intents());
     }
 
     @Test public void compareReportsIndependentIntentDecisionsForLocalAndCloud() {
@@ -78,12 +78,12 @@ public class TrialRunnerTest {
         TrialRunner.run(TrialRunner.Mode.COMPARE, new TrialRunner.Variant[]{TrialRunner.Variant.NONE},
                 LabScore.Scenario.INBOX, clip(), pcm -> "Джарвис, сообщение.",
                 (pcm, variant) -> new TrialRunner.CloudReply("Джарвис, без сообщений", true, 0, 0, 0, false, 0),
-                () -> false, results::add);
+                EngineTestLibrary.ENGINE, 85, () -> false, results::add);
         assertEquals(2, results.size());
         assertEquals(1, results.get(0).recognition().score().errors());
-        assertEquals(IntentEngine.Intent.SMART_INBOX, results.get(0).intent().intent());
-        assertEquals(IntentEngine.Intent.NONE, results.get(1).intent().intent());
-        assertEquals(IntentEngine.Reason.NEGATION, results.get(1).intent().reason());
+        assertEquals(IntentEngine.Intent.SMART_INBOX, results.get(0).intents()[0].decision().intent());
+        assertEquals(IntentEngine.Intent.NONE, results.get(1).intents()[0].decision().intent());
+        assertEquals(IntentEngine.Reason.NEGATION, results.get(1).intents()[0].decision().reason());
         assertTrue(results.get(1).cloud().mock());
     }
 
@@ -95,7 +95,7 @@ public class TrialRunnerTest {
                     assertEquals(TrialRunner.Variant.NONE, variant);
                     cancelled.set(true);
                     return new TrialRunner.CloudReply("джарвис", true, 0, 0, 0, false, 0);
-                }, cancelled::get, ignored -> fail("Old response"));
+                }, EngineTestLibrary.ENGINE, 85, cancelled::get, ignored -> fail("Old response"));
         byte[] erased = new byte[input.length];
         input.copyChunk(0, erased);
         assertArrayEquals(new byte[input.length], erased);

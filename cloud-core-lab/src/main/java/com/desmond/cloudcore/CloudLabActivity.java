@@ -33,13 +33,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class CloudLabActivity extends Activity {
     private static final int MIC_PERMISSION = 1;
     private static final String[] PROFILES = {"Vosk", "OpenAI · без подсказок", "OpenAI · язык ru", "OpenAI · язык ru и имя"};
+    private static final String[] INTENT_PROFILES = {"Строгий", "Морфологический", "Нечёткий"};
+    private static final int[] INTENT_THRESHOLDS = {80, IntentEngine.DEFAULT_THRESHOLD, 90, 95};
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
     private final LocalVosk vosk = new LocalVosk();
     private final EnumMap<LabScore.Scenario, TrialStats[]> stats = new EnumMap<>(LabScore.Scenario.class);
     private final TrialRunner.Result[] lastResults = new TrialRunner.Result[PROFILES.length];
-    private Spinner mode, condition, variant;
+    private Spinner mode, condition, variant, intentThreshold;
+    private IntentEngine intentEngine;
     private Button record, play, run, viewTranscript, clear, editGatewayToken, saveGateway, loadGateway, forgetGateway;
     private GatewayCredentials credentials;
     private EditText origin;
@@ -89,6 +92,16 @@ public final class CloudLabActivity extends Activity {
                 .map(item -> item.title).toArray(String[]::new);
         condition = spinner(content, scenarios);
         prompt = label(content, "");
+        try (var input = getAssets().open(CommandLibrary.ASSET)) {
+            intentEngine = CommandLibrary.load(input);
+        } catch (java.io.IOException | org.json.JSONException invalidLibrary) {
+            intentEngine = new IntentEngine(0, java.util.List.of());
+        }
+        label(content, intentEngine.libraryVersion == 0 ? "Библиотека команд недоступна."
+                : "Adaptive Command Engine · библиотека " + intentEngine.libraryVersion);
+        intentThreshold = spinner(content, Arrays.stream(INTENT_THRESHOLDS)
+                .mapToObj(value -> "Порог нечёткой гипотезы · " + value + "%").toArray(String[]::new));
+        intentThreshold.setSelection(1);
         variant = spinner(content, new String[]{"Без подсказок", "Язык ru", "Язык ru и имя", "Все три · три запроса"});
         origin = field(content, "Адрес шлюза https://…", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         origin.setId(R.id.gateway_origin);
@@ -212,8 +225,7 @@ public final class CloudLabActivity extends Activity {
         var body = new ScrollView(this);
         body.addView(columns);
         label(columns, lastScenario.title + (lastScenario.reference.isEmpty() ? "" : "\nЭталон: " + lastScenario.reference));
-        label(columns, "Ожидаемое намерение · " + (lastScenario.expectedIntent == IntentEngine.Intent.SMART_INBOX
-                ? "SMART_INBOX" : "нет команды"));
+        label(columns, "Ожидаемое намерение · " + intentTitle(lastScenario.expectedIntent));
         for (int i = 0; i < lastResults.length; i++) {
             var item = lastResults[i];
             if (item == null) continue;
@@ -228,10 +240,14 @@ public final class CloudLabActivity extends Activity {
             label(columns, displayTranscript(recognition.raw()));
             label(columns, "После нормализации");
             label(columns, displayTranscript(recognition.normalized()));
-            var intent = item.intent();
-            label(columns, "Intent Engine · " + (intent.intent() == IntentEngine.Intent.SMART_INBOX
-                    ? "SMART_INBOX" : "отклонено"));
-            label(columns, intentReasonText(intent.reason()));
+            for (int profile = 0; profile < item.intents().length; profile++) {
+                var outcome = item.intents()[profile];
+                var intent = outcome.decision();
+                label(columns, INTENT_PROFILES[profile] + " · " + intentTitle(intent.intent()));
+                label(columns, intentReasonText(intent.reason()));
+                if (outcome.candidate() != null) label(columns, "Гипотеза · "
+                        + intentTitle(outcome.candidate().intent()) + " · " + outcome.candidate().score() + "%");
+            }
         }
         var dialog = new AlertDialog.Builder(this)
                 .setTitle("Текст последней пробы")
@@ -251,9 +267,17 @@ public final class CloudLabActivity extends Activity {
         return text.isEmpty() ? "⟨пустой результат⟩" : text;
     }
 
+    private static String intentTitle(IntentEngine.Intent intent) {
+        return intent.equals(IntentEngine.Intent.NONE) ? "нет команды" : intent.id();
+    }
+
     private static String intentReasonText(IntentEngine.Reason reason) {
         return switch (reason) {
             case ALLOWED_PHRASE -> "Полная фраза совпала с разрешённой формой. Результат диагностики.";
+            case INFLECTED_FORM -> "Полная фраза совпала со словоформой из словаря.";
+            case SYNONYM -> "Полная фраза совпала с указанным в библиотеке синонимом.";
+            case ALTERNATIVE -> "Полная фраза совпала с указанной в библиотеке формулировкой.";
+            case PHONETIC_FORM -> "Полная фраза совпала с явным фонетическим вариантом команды.";
             case EMPTY -> "В ответе распознавателя нет слов.";
             case NEGATION -> "Обнаружено отрицание.";
             case NAME_REQUIRED -> "Первое слово должно быть «Джарвис».";
@@ -261,6 +285,10 @@ public final class CloudLabActivity extends Activity {
             case EXTRA_WORDS -> "Во фразе есть лишние слова или несколько команд.";
             case UNSUPPORTED_COMMAND -> "Команда после имени отсутствует в списке разрешённых.";
             case AMBIGUOUS_FORM -> "Формат фразы неоднозначен. Проверьте знаки препинания и разделители.";
+            case CONFLICT -> "Возможны конфликтующие намерения.";
+            case FUZZY_CANDIDATE -> "Найдена текстовая гипотеза. Допуска команды нет.";
+            case FUZZY_AMBIGUOUS -> "Оценки нескольких намерений слишком близки.";
+            case LIBRARY_UNAVAILABLE -> "Библиотека команд недоступна.";
         };
     }
 
@@ -430,6 +458,7 @@ public final class CloudLabActivity extends Activity {
         var profiles = TrialRunner.Variant.values();
         int index = variant.getSelectedItemPosition();
         var chosen = index == profiles.length ? profiles : new TrialRunner.Variant[]{profiles[index]};
+        int threshold = INTENT_THRESHOLDS[intentThreshold.getSelectedItemPosition()];
         var client = new CloudClient(origin.getText().toString().strip(), gatewayToken, timer);
         Run job = new Run(client);
         active = job;
@@ -442,7 +471,7 @@ public final class CloudLabActivity extends Activity {
             try {
                 TrialRunner.run(selected, chosen, scenario, sample,
                         pcm -> vosk.recognize(context, pcm, job.cancelled::get),
-                        client, job.cancelled::get, result -> job.deliver(ui, () -> {
+                        client, intentEngine, threshold, job.cancelled::get, result -> job.deliver(ui, () -> {
                             if (visible && active == job && !job.cancelled.get()) update(scenario, result);
                         }));
             } finally {
@@ -484,6 +513,7 @@ public final class CloudLabActivity extends Activity {
         prompt.setText(scenario.reference.isEmpty() ? "Сохраняйте тишину." : "Фраза: «" + scenario.reference + "»");
         mode.setEnabled(!busy);
         condition.setEnabled(!busy && clip == null);
+        intentThreshold.setEnabled(!busy && stats.isEmpty() && intentEngine.libraryVersion != 0);
         variant.setVisibility(cloud ? View.VISIBLE : View.GONE);
         origin.setVisibility(cloud ? View.VISIBLE : View.GONE);
         tokenStatus.setVisibility(cloud ? View.VISIBLE : View.GONE);
@@ -523,10 +553,7 @@ public final class CloudLabActivity extends Activity {
                             "WER %.1f%% (%d ошибок / %d слов) · ", data.werPercent(), data.errors, data.words));
                     else summary.append("WER — нет слов в эталоне · вставлено слов: ").append(data.errors).append('\n');
                     summary.append("Среднее ").append(data.elapsed / data.done).append(" мс\n");
-                    summary.append(String.format(Locale.ROOT,
-                            "Intent Accuracy %.1f%% (%d/%d) · ложный допуск %d · пропуск %d\n",
-                            data.intentAccuracyPercent(), data.intentCorrect, data.done,
-                            data.intentFalseAccepts, data.intentMisses));
+                    appendIntentSummary(summary, data.intents);
                     if (i != 0) summary.append(String.format(Locale.ROOT,
                             "Провайдер %d мс · шлюз %d мс · сеть и клиент ≈ %d мс\n"
                                     + "Оценка $%.6f · по длительности API %d/%d\n",
@@ -541,6 +568,26 @@ public final class CloudLabActivity extends Activity {
         }
         if (reservedMicros > 0) summary.append(String.format(Locale.ROOT, "Резерв шлюза $%.3f", reservedMicros / 1e6));
         counters.setText(summary);
+    }
+
+    private static void appendIntentSummary(StringBuilder summary, TrialStats.IntentStats[] intents) {
+        for (int profile = 0; profile < intents.length; profile++) {
+            var data = intents[profile];
+            if (data.total() == 0) continue;
+            summary.append(String.format(Locale.ROOT,
+                    "%s · Intent Accuracy %s · %.3f мс\nFAR %s · FRR %s\n",
+                    INTENT_PROFILES[profile], rate(data.accuracy(), data.correct, data.total()),
+                    (double) data.elapsedNs / data.total() / 1_000_000,
+                    rate(data.far(), data.falseAccepts, data.negatives),
+                    rate(data.frr(), data.falseRejects, data.positives)));
+            if (data.candidates > 0) summary.append(String.format(Locale.ROOT,
+                    "Гипотез верно %d/%d · ошибочных %d\n", data.correctCandidates,
+                    data.candidates, data.candidates - data.correctCandidates));
+        }
+    }
+
+    private static String rate(double percent, long numerator, long denominator) {
+        return denominator == 0 ? "—" : String.format(Locale.ROOT, "%.1f%% (%d/%d)", percent, numerator, denominator);
     }
 
     private static String formatPcm(PcmDiagnostics audio) {

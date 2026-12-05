@@ -18,8 +18,10 @@ final class LabScore {
         NEGATION("Отрицание", "джарвис без сообщений"),
         SILENCE("Тишина", ""),
         INBOX_SINGULAR("Smart Inbox · единственное число", "джарвис сообщение", IntentEngine.Intent.SMART_INBOX),
-        INBOX_EXTRA("Smart Inbox · лишние слова", "джарвис покажи сообщения"),
-        INBOX_AMBIGUOUS("Smart Inbox · неоднозначная фраза", "джарвис сообщения или музыка");
+        INBOX_AMBIGUOUS("Smart Inbox · неоднозначная фраза", "джарвис сообщения или музыка"),
+        INBOX_INFLECTED("Smart Inbox · запрос со словоформой", "джарвис покажи сообщения", IntentEngine.Intent.SMART_INBOX),
+        INBOX_EXTRA("Smart Inbox · лишние слова", "джарвис сообщения пожалуйста"),
+        CLOCK("Время · другая команда", "джарвис который час", IntentEngine.Intent.SHOW_TIME);
 
         final String title, reference;
         final IntentEngine.Intent expectedIntent;
@@ -42,16 +44,22 @@ final class LabScore {
     }
 
     static Recognition evaluate(Scenario scenario, String transcript) {
-        String expected = scenario.reference;
         String heard = normalize(transcript);
+        return new Recognition(transcript, heard, compareNormalized(scenario.reference, heard));
+    }
+
+    static Score compareText(String reference, String transcript) {
+        return compareNormalized(normalize(reference), normalize(transcript));
+    }
+
+    private static Score compareNormalized(String expected, String heard) {
         String[] actual = words(heard);
         boolean name = containsName(actual);
         String[] reference = words(expected);
         boolean exact = expected.equals(heard);
         boolean falseCommand = !exact && (heard.equals("джарвис сообщения") || heard.equals("привет джарвис"));
-        var score = new Score(exact, name, name && !containsName(reference), falseCommand,
+        return new Score(exact, name, name && !containsName(reference), falseCommand,
                 distance(reference, actual), reference.length);
-        return new Recognition(transcript, heard, score);
     }
 
     static String normalize(String text) {

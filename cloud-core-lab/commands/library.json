@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "libraryVersion": 1,
+  "commands": [
+    {
+      "id": "SMART_INBOX",
+      "strict": ["сообщения", "сообщение"],
+      "synonyms": ["входящие", "непрочитанные сообщения"],
+      "alternatives": ["проверь сообщения", "проверить входящие"],
+      "phonetic": ["саобщения"],
+      "morphology": [{"template": "покажи {inbox}", "slots": {"inbox": {"lemma": "сообщение", "forms": ["acc_sg", "acc_pl"]}}}],
+      "fuzzy": ["сообщения", "сообщение", "входящие"]
+    },
+    {
+      "id": "SHOW_TIME",
+      "strict": ["который час"],
+      "synonyms": ["текущее время"],
+      "alternatives": ["скажи время"],
+      "phonetic": [],
+      "morphology": [{"template": "сколько {time}", "slots": {"time": {"lemma": "время", "forms": ["gen_sg"]}}}],
+      "fuzzy": ["текущее время"]
+    }
+  ]
+}

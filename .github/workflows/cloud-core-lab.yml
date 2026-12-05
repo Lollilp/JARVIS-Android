@@ -1,5 +1,5 @@
 name: JARVIS Cloud Core Lab
-run-name: JARVIS Cloud Core Lab 0.1.3 ARM64
+run-name: JARVIS Cloud Core Lab 0.1.3 Adaptive Command Engine ARM64
 
 on:
   push:
@@ -38,6 +38,12 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s cloud-core-gateway -v 2>&1 | tee "$RUNNER_TEMP/gateway-tests.txt"
+      - name: Test the offline command library compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s cloud-core-lab/commands -v \
+            2>&1 | tee "$RUNNER_TEMP/command-library-tests.txt"
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -92,6 +98,7 @@ jobs:
           name: jarvis-cloud-core-lab-0.1.3-reports
           path: |
             ${{ runner.temp }}/gateway-tests.txt
+            ${{ runner.temp }}/command-library-tests.txt
             cloud-core-lab/build/test-results/testDebugUnitTest/
             cloud-core-lab/build/reports/lint-results-release.*
           if-no-files-found: warn

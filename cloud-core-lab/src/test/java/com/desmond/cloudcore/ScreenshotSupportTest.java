@@ -80,11 +80,13 @@ public class ScreenshotSupportTest {
             assertFalse(open.isEnabled());
             var scenario = LabScore.Scenario.INBOX;
             ReflectionHelpers.setField(activity, "lastScenario", scenario);
+            IntentEngine engine = ReflectionHelpers.getField(activity, "intentEngine");
+            assertEquals(1, engine.libraryVersion);
             TrialRunner.Result[] rows = ReflectionHelpers.getField(activity, "lastResults");
-            rows[0] = TrialRunner.Result.recognized(null, LabScore.evaluate(scenario, "Джарвис, сообщения!"), 10, null);
+            rows[0] = TrialRunner.Result.recognized(null, LabScore.evaluate(scenario, "Джарвис, сообщения!"), 10, null, engine, 85);
             rows[1] = TrialRunner.Result.recognized(TrialRunner.Variant.NONE,
                     LabScore.evaluate(scenario, "Джарвис, без сообщений"), 10,
-                    new TrialRunner.CloudReplyTimes(true, 0, 0, 0, false, 0));
+                    new TrialRunner.CloudReplyTimes(true, 0, 0, 0, false, 0), engine, 85);
             ReflectionHelpers.callInstanceMethod(activity, "render");
             assertTrue(open.isEnabled());
             assertTrue(open.performClick());
@@ -93,8 +95,8 @@ public class ScreenshotSupportTest {
             assertFalse(isSecure(activity.getWindow()));
             assertTrue(hasText(dialog.getWindow().getDecorView(), "Джарвис, сообщения!"));
             assertTrue(hasText(dialog.getWindow().getDecorView(), "джарвис сообщения"));
-            assertTrue(hasText(dialog.getWindow().getDecorView(), "Intent Engine · SMART_INBOX"));
-            assertTrue(hasText(dialog.getWindow().getDecorView(), "Intent Engine · отклонено"));
+            assertTrue(hasText(dialog.getWindow().getDecorView(), "Строгий · SMART_INBOX"));
+            assertTrue(hasText(dialog.getWindow().getDecorView(), "Строгий · нет команды"));
             assertTrue(hasText(dialog.getWindow().getDecorView(), "Обнаружено отрицание."));
             controller.pause();
             shadowOf(Looper.getMainLooper()).idle();

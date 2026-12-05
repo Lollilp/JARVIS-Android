@@ -22,7 +22,7 @@ unset CLOUD_LAB_SIGNING_PASSWORD
 bash "$here/verify-apk-certificate.sh" "$apk" > "$temp/artifact/signature.txt"
 "$bt/zipalign" -c -P 16 4 "$apk"
 "$bt/aapt2" dump badging "$apk" > "$temp/badging.txt"
-grep -F "package: name='com.desmond.cloudcore.lab' versionCode='4' versionName='0.1.3'" "$temp/badging.txt"
+grep -F "package: name='com.desmond.cloudcore.lab' versionCode='5' versionName='0.1.3'" "$temp/badging.txt"
 grep -Fx "native-code: 'arm64-v8a'" "$temp/badging.txt"
 grep -Fx "minSdkVersion:'32'" "$temp/badging.txt"
 if grep -q application-debuggable "$temp/badging.txt"; then exit 1; fi
@@ -49,6 +49,7 @@ with ZipFile(sys.argv[1]) as apk:
         "36d67b53dc90d96ea48097f9e17e7c5937689ad76cb8bed25091317bbaf25919"
     )
     assert "assets/licenses/NOTICE.txt" in apk.namelist()
+    assert "assets/command-library.json" in apk.namelist()
     for name in libraries:
         with apk.open(name) as stream:
             header = stream.read(64)
@@ -63,7 +64,7 @@ with ZipFile(sys.argv[1]) as apk:
                     assert align >= 16384 and offset % 16384 == address % 16384, name
     for name in apk.namelist():
         assert Path(name).suffix.lower() not in {
-            ".wav", ".pcm", ".ogg", ".mp3", ".flac", ".onnx", ".p12", ".jks", ".keystore", ".sqlite3", ".pem", ".key"
+            ".wav", ".pcm", ".ogg", ".mp3", ".flac", ".onnx", ".p12", ".jks", ".keystore", ".sqlite3", ".pem", ".key", ".tsv"
         }, name
         if name.startswith("classes") and name.endswith(".dex"):
             dex = apk.read(name)

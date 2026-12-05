@@ -27,10 +27,11 @@ final class TrialRunner {
         @Override public String toString() { return "CloudReply[redacted]"; }
     }
 
-    record Result(Variant variant, LabScore.Recognition recognition, IntentEngine.Decision intent,
+    record Result(Variant variant, LabScore.Recognition recognition, IntentEngine.Outcome[] intents,
                   Error error, long totalMs, CloudReplyTimes cloud) {
-        static Result recognized(Variant variant, LabScore.Recognition recognition, long totalMs, CloudReplyTimes cloud) {
-            return new Result(variant, recognition, IntentEngine.classify(recognition.raw()), null, totalMs, cloud);
+        static Result recognized(Variant variant, LabScore.Recognition recognition, long totalMs, CloudReplyTimes cloud,
+                                 IntentEngine engine, int threshold) {
+            return new Result(variant, recognition, engine.evaluate(recognition.raw(), threshold), null, totalMs, cloud);
         }
 
         static Result failed(Variant variant, Error error, long totalMs) {
@@ -49,14 +50,15 @@ final class TrialRunner {
     interface Cloud { CloudReply recognize(PcmClip clip, Variant variant) throws CloudFailure; }
 
     static void run(Mode mode, Variant[] variants, LabScore.Scenario scenario, PcmClip clip,
-                    Local local, Cloud cloud, BooleanSupplier cancelled, Consumer<Result> result) {
+                    Local local, Cloud cloud, IntentEngine engine, int threshold,
+                    BooleanSupplier cancelled, Consumer<Result> result) {
         try (clip) {
             if (!cancelled.getAsBoolean() && mode != Mode.CLOUD) {
                 long start = System.nanoTime();
                 Result localResult;
                 try {
                     var recognition = LabScore.evaluate(scenario, local.recognize(clip));
-                    localResult = Result.recognized(null, recognition, elapsed(start), null);
+                    localResult = Result.recognized(null, recognition, elapsed(start), null, engine, threshold);
                 } catch (Exception | LinkageError failure) {
                     localResult = Result.failed(null, Error.LOCAL, elapsed(start));
                 }
@@ -70,7 +72,8 @@ final class TrialRunner {
                     CloudReply reply = cloud.recognize(clip, variant);
                     if (!cancelled.getAsBoolean()) {
                         var recognition = LabScore.evaluate(scenario, reply.text());
-                        result.accept(Result.recognized(variant, recognition, elapsed(start), new CloudReplyTimes(reply)));
+                        result.accept(Result.recognized(variant, recognition, elapsed(start),
+                                new CloudReplyTimes(reply), engine, threshold));
                     }
                 } catch (CloudFailure failure) {
                     if (!cancelled.getAsBoolean()) {

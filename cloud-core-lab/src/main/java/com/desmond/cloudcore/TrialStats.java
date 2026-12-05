@@ -3,10 +3,10 @@ package com.desmond.cloudcore;
 /** Aggregate values for one reference scenario and one engine profile. */
 final class TrialStats {
     long done, exact, names, inserted, falseCommands, errors, words, empty, failures, mocked;
-    long intentCorrect, intentFalseAccepts, intentMisses;
     long elapsed, provider, gateway, transport, estimates, providerEstimates;
     TrialRunner.Error recentFailure;
     private final IntentEngine.Intent expectedIntent;
+    final IntentStats[] intents = {new IntentStats(), new IntentStats(), new IntentStats()};
 
     TrialStats(LabScore.Scenario scenario) {
         expectedIntent = scenario.expectedIntent;
@@ -26,10 +26,7 @@ final class TrialStats {
         var recognition = result.recognition();
         var score = recognition.score();
         done++;
-        var intent = result.intent().intent();
-        if (intent == expectedIntent) intentCorrect++;
-        else if (intent == IntentEngine.Intent.NONE) intentMisses++;
-        else intentFalseAccepts++;
+        for (int i = 0; i < intents.length; i++) intents[i].add(expectedIntent, result.intents()[i]);
         if (score.exact()) exact++;
         if (score.name()) names++;
         if (score.insertedName()) inserted++;
@@ -51,7 +48,35 @@ final class TrialStats {
         return words == 0 ? Double.NaN : 100.0 * errors / words;
     }
 
-    double intentAccuracyPercent() {
-        return done == 0 ? Double.NaN : 100.0 * intentCorrect / done;
+    static final class IntentStats {
+        long positives, negatives, correct, falseAccepts, falseRejects, wrongIntents;
+        long candidates, correctCandidates, elapsedNs;
+
+        void add(IntentEngine.Intent expected, IntentEngine.Outcome outcome) {
+            if (outcome.decision().reason() == IntentEngine.Reason.LIBRARY_UNAVAILABLE) return;
+            var actual = outcome.decision().intent();
+            boolean positive = !expected.equals(IntentEngine.Intent.NONE);
+            if (positive) positives++;
+            else negatives++;
+            if (actual.equals(expected)) correct++;
+            else if (positive) {
+                falseRejects++;
+                if (!actual.equals(IntentEngine.Intent.NONE)) wrongIntents++;
+            } else falseAccepts++;
+            if (outcome.candidate() != null) {
+                candidates++;
+                if (outcome.candidate().intent().equals(expected)) correctCandidates++;
+            }
+            elapsedNs += outcome.elapsedNs();
+        }
+
+        long total() { return positives + negatives; }
+        double accuracy() { return percentage(correct, total()); }
+        double far() { return percentage(falseAccepts, negatives); }
+        double frr() { return percentage(falseRejects, positives); }
+
+        private static double percentage(long numerator, long denominator) {
+            return denominator == 0 ? Double.NaN : 100.0 * numerator / denominator;
+        }
     }
 }
