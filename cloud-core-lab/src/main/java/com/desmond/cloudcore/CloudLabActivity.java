@@ -18,6 +18,7 @@ import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -51,7 +52,13 @@ public final class CloudLabActivity extends Activity {
     private final TrialRunner.Result[] lastResults = new TrialRunner.Result[LANES.length];
     private final VoiceExperiment.Observation[] lastExperiments = new VoiceExperiment.Observation[LANES.length];
     private Spinner mode, condition, variant, intentThreshold, voiceExperiment, seriesEnvironment, seriesSpeech;
+    private final ContextualDialogue dialogue = new ContextualDialogue();
+    private final Runnable dialogueExpiry = this::render;
     private IntentEngine intentEngine;
+    private CheckBox useContext;
+    private Button cancelDialogue;
+    private TextView dialogueStatus;
+    private ContextualDialogue.Result lastContextual;
     private LanguageLibraryStore libraryStore;
     private LanguageLibraryStore.Selection librarySelection;
     private TestSeries testSeries;
@@ -107,6 +114,21 @@ public final class CloudLabActivity extends Activity {
         voiceExperiment = spinner(content, new String[]{"Штатный PCM · без экспериментов",
                 "Сравнить исходный PCM, громкость и шумоподавление", "То же сравнение и N-best Vosk"});
         voiceExperiment.setSaveEnabled(false);
+        useContext = new CheckBox(this);
+        useContext.setText("Эксперимент: локальное уточнение");
+        useContext.setSaveEnabled(false);
+        content.addView(useContext);
+        dialogueStatus = label(content, "");
+        cancelDialogue = button(content, "Закончить уточнение", view -> {
+            resetDialogue();
+            lastContextual = null;
+            render();
+        });
+        useContext.setOnCheckedChangeListener((button, enabled) -> {
+            resetDialogue();
+            lastContextual = null;
+            render();
+        });
         String[] scenarios = Arrays.stream(LabScore.Scenario.values())
                 .map(item -> item.title).toArray(String[]::new);
         condition = spinner(content, scenarios);
@@ -292,13 +314,15 @@ public final class CloudLabActivity extends Activity {
             for (int profile = 0; profile < item.intents().length; profile++) {
                 var outcome = item.intents()[profile];
                 var intent = outcome.decision();
-                String decision = intent.reason() == IntentEngine.Reason.CLARIFICATION_REQUIRED
-                        ? "требуется уточнение" : intentTitle(intent.intent());
-                label(columns, INTENT_PROFILES[profile] + " · " + decision);
+                label(columns, INTENT_PROFILES[profile] + " · " + decisionText(intent));
                 label(columns, intentReasonText(intent.reason()));
                 if (outcome.candidate() != null) label(columns, "Гипотеза · "
                         + intentTitle(outcome.candidate().intent()) + " · " + outcome.candidate().score() + "%");
             }
+        }
+        if (lastContextual != null) {
+            label(columns, "Контекст · " + decisionText(lastContextual.decision()));
+            label(columns, intentReasonText(lastContextual.decision().reason()));
         }
         var dialog = new AlertDialog.Builder(this)
                 .setTitle("Текст последней пробы")
@@ -320,6 +344,24 @@ public final class CloudLabActivity extends Activity {
 
     private static String intentTitle(IntentEngine.Intent intent) {
         return intent.equals(IntentEngine.Intent.NONE) ? "нет команды" : intent.id();
+    }
+
+    private static String decisionText(IntentEngine.Decision decision) {
+        return switch (decision.disposition()) {
+            case ACCEPT -> "Принято для диагностики · " + intentTitle(decision.intent());
+            case CLARIFICATION_REQUIRED -> "Нужно уточнение · " + choicesText(decision.choices());
+            case REJECT -> "Отклонено";
+        };
+    }
+
+    private static String choicesText(java.util.Set<IntentEngine.Intent> choices) {
+        return choices.stream().map(choice -> switch (choice.id()) {
+            case "SHOW_TIME" -> "время";
+            case "SHOW_DATE" -> "дата";
+            case "BATTERY_STATUS" -> "заряд";
+            case "SMART_INBOX" -> "сообщения";
+            default -> choice.id();
+        }).sorted().collect(java.util.stream.Collectors.joining(" / "));
     }
 
     private static String grammarTitle(GrammarEvidence evidence) {
@@ -357,6 +399,9 @@ public final class CloudLabActivity extends Activity {
             case FUZZY_CANDIDATE -> "Найдена текстовая гипотеза. Допуска команды нет.";
             case FUZZY_AMBIGUOUS -> "Оценки нескольких намерений слишком близки.";
             case LIBRARY_UNAVAILABLE -> "Библиотека команд недоступна.";
+            case CONTEXT_CHOICE -> "Распознан выбор из предложенных вариантов.";
+            case CONTEXT_INVALID_CHOICE -> "Ответ не совпал с одним из предложенных вариантов.";
+            case CONTEXT_CANCELLED -> "Уточнение отменено.";
         };
     }
 
@@ -433,8 +478,14 @@ public final class CloudLabActivity extends Activity {
         render();
     }
 
+    private void resetDialogue() {
+        dialogue.reset();
+        ui.removeCallbacks(dialogueExpiry);
+    }
+
     private void discard() {
         generation++;
+        resetDialogue();
         playback.stop();
         if (captureDeadline != null) ui.removeCallbacks(captureDeadline);
         if (capture != null) capture.discard();
@@ -452,6 +503,7 @@ public final class CloudLabActivity extends Activity {
         if (transcriptDialog != null) transcriptDialog.dismiss();
         audioDiagnostics = null;
         lastScenario = null;
+        lastContextual = null;
         Arrays.fill(lastResults, null);
         Arrays.fill(lastExperiments, null);
     }
@@ -584,7 +636,19 @@ public final class CloudLabActivity extends Activity {
 
     private void update(LabScore.Scenario scenario, TrialRunner.Result result) {
         int index = VoiceExperiment.Lane.forVariant(result.variant()).ordinal();
-        statsRow(scenario, index).add(result);
+        var statsRow = statsRow(scenario, index);
+        statsRow.add(result);
+        if (contextAvailable() && useContext.isChecked() && result.variant() == null) {
+            ui.removeCallbacks(dialogueExpiry);
+            if (result.error() == null) {
+                lastContextual = dialogue.turn(result.recognition().raw(),
+                        result.intents()[IntentEngine.Profile.SEMANTIC.ordinal()].decision(), SystemClock.elapsedRealtime());
+                statsRow.add(lastContextual);
+                if (lastContextual.event() == ContextualDialogue.Event.OPENED) {
+                    ui.postDelayed(dialogueExpiry, ContextualDialogue.TTL_MS);
+                }
+            } else resetDialogue();
+        }
         lastResults[index] = result;
         var cloud = result.cloud();
         if (cloud != null && !cloud.mock()) reservedMicros = Math.max(reservedMicros, cloud.reservedMicros());
@@ -653,6 +717,7 @@ public final class CloudLabActivity extends Activity {
                 libraryBusy = false;
                 librarySelection = selection;
                 intentEngine = selection.engine();
+                resetDialogue();
                 testSeries = null;
                 message = finalStatus;
                 render();
@@ -729,6 +794,11 @@ public final class CloudLabActivity extends Activity {
         return TrialRunner.Mode.values()[mode.getSelectedItemPosition()];
     }
 
+    private boolean contextAvailable() {
+        return selectedMode() == TrialRunner.Mode.LOCAL && intentEngine.libraryVersion >= 6
+                && voiceExperiment.getSelectedItemPosition() == VoiceExperiment.Selection.OFF.ordinal();
+    }
+
     private void render() {
         if (run == null || !visible) return;
         var scenario = scenario();
@@ -740,6 +810,21 @@ public final class CloudLabActivity extends Activity {
         mode.setEnabled(!busy);
         voiceExperiment.setVisibility(cloud ? View.GONE : View.VISIBLE);
         voiceExperiment.setEnabled(!busy && stats.isEmpty());
+        boolean contextual = contextAvailable();
+        if (!contextual) {
+            resetDialogue();
+            lastContextual = null;
+        }
+        useContext.setVisibility(contextual ? View.VISIBLE : View.GONE);
+        useContext.setEnabled(!busy && clip == null && stats.isEmpty());
+        var choices = dialogue.offered(SystemClock.elapsedRealtime());
+        dialogueStatus.setVisibility(contextual && useContext.isChecked() ? View.VISIBLE : View.GONE);
+        dialogueStatus.setText(choices.isEmpty()
+                ? (lastContextual == null || lastContextual.event() == ContextualDialogue.Event.OPENED
+                    ? "Контекст не активен." : "Контекст · " + decisionText(lastContextual.decision()))
+                : "Уточните в течение 20 секунд: «Джарвис, …» · " + choicesText(choices));
+        cancelDialogue.setVisibility(choices.isEmpty() ? View.GONE : View.VISIBLE);
+        cancelDialogue.setEnabled(!busy);
         condition.setEnabled(!busy && clip == null);
         seriesEnvironment.setEnabled(!busy && clip == null && stats.isEmpty());
         seriesSpeech.setEnabled(!busy && clip == null && stats.isEmpty());
@@ -802,6 +887,7 @@ public final class CloudLabActivity extends Activity {
                     if (data.preparationNs > 0) summary.append(String.format(Locale.ROOT,
                             "Подготовка PCM %.3f мс\n", (double) data.preparationNs / data.done / 1e6));
                     appendIntentSummary(summary, data.intents);
+                    if (!data.contextEvents.isEmpty()) appendDecisionSummary(summary, "Контекст", data.contextual);
                     if (lane.cloud()) summary.append(String.format(Locale.ROOT,
                             "Провайдер %d мс · шлюз %d мс · сеть и клиент ≈ %d мс\n"
                                     + "Оценка $%.6f · по длительности API %d/%d\n",
@@ -828,10 +914,20 @@ public final class CloudLabActivity extends Activity {
                     (double) data.elapsedNs / data.total() / 1_000_000,
                     rate(data.far(), data.falseAccepts, data.negatives),
                     rate(data.frr(), data.falseRejects, data.positives)));
+            if (data.decisions.clarificationTrials > 0) {
+                appendDecisionSummary(summary, "Решения", data.decisions);
+            }
             if (data.candidates > 0) summary.append(String.format(Locale.ROOT,
                     "Гипотез верно %d/%d · ошибочных %d\n", data.correctCandidates,
                     data.candidates, data.candidates - data.correctCandidates));
         }
+    }
+
+    private static void appendDecisionSummary(StringBuilder summary, String title, TrialStats.DecisionStats data) {
+        summary.append(String.format(Locale.ROOT,
+                "%s · намерение %d/%d · уточнение %d/%d · безопасный отказ %d/%d · грамматика: отказ %d/%d\n",
+                title, data.intentCorrect, data.intentTrials, data.clarificationCorrect, data.clarificationTrials,
+                data.safeRejectCorrect, data.safeRejectTrials, data.grammarRejected, data.grammarTrials));
     }
 
     private static String rate(double percent, long numerator, long denominator) {

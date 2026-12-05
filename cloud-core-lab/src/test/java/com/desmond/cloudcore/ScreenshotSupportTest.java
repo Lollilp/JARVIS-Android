@@ -95,8 +95,8 @@ public class ScreenshotSupportTest {
             assertFalse(isSecure(activity.getWindow()));
             assertTrue(hasText(dialog.getWindow().getDecorView(), "Джарвис, сообщения!"));
             assertTrue(hasText(dialog.getWindow().getDecorView(), "джарвис сообщения"));
-            assertTrue(hasText(dialog.getWindow().getDecorView(), "Строгий · SMART_INBOX"));
-            assertTrue(hasText(dialog.getWindow().getDecorView(), "Строгий · нет команды"));
+            assertTrue(hasText(dialog.getWindow().getDecorView(), "Строгий · Принято для диагностики · SMART_INBOX"));
+            assertTrue(hasText(dialog.getWindow().getDecorView(), "Строгий · Отклонено"));
             assertTrue(hasText(dialog.getWindow().getDecorView(), "Обнаружено отрицание."));
             controller.pause();
             shadowOf(Looper.getMainLooper()).idle();
@@ -104,6 +104,35 @@ public class ScreenshotSupportTest {
             assertFalse(hasText(dialog.getWindow().getDecorView(), "Джарвис, сообщения!"));
             controller.resume();
             assertFalse(open.isEnabled());
+        }
+    }
+
+    @Test public void optionalDialogueLosesItsChoicesWhenTheActivityPauses() throws Exception {
+        try (var controller = Robolectric.buildActivity(CloudLabActivity.class).setup()) {
+            var activity = controller.get();
+            android.widget.CheckBox toggle = ReflectionHelpers.getField(activity, "useContext");
+            assertFalse(toggle.isChecked());
+            var scenario = LabScore.Scenario.CONTEXT_TIME_DATE;
+            var engine = ContextualDialogueTest.activeV7();
+            ReflectionHelpers.setField(activity, "intentEngine", engine);
+            var result = TrialRunner.Result.recognized(null,
+                    LabScore.evaluate(scenario, scenario.reference), 10, null, engine, 85);
+            ContextualDialogue dialogue = ReflectionHelpers.getField(activity, "dialogue");
+            ReflectionHelpers.callInstanceMethod(activity, "update",
+                    ReflectionHelpers.ClassParameter.from(LabScore.Scenario.class, scenario),
+                    ReflectionHelpers.ClassParameter.from(TrialRunner.Result.class, result));
+            assertTrue(dialogue.offered(android.os.SystemClock.elapsedRealtime()).isEmpty());
+
+            toggle.setChecked(true);
+            ReflectionHelpers.callInstanceMethod(activity, "update",
+                    ReflectionHelpers.ClassParameter.from(LabScore.Scenario.class, scenario),
+                    ReflectionHelpers.ClassParameter.from(TrialRunner.Result.class, result));
+            assertEquals(2, dialogue.offered(android.os.SystemClock.elapsedRealtime()).size());
+            ReflectionHelpers.callInstanceMethod(activity, "clearLastTrial");
+            assertEquals(2, dialogue.offered(android.os.SystemClock.elapsedRealtime()).size());
+            controller.pause();
+            assertTrue(dialogue.offered(android.os.SystemClock.elapsedRealtime()).isEmpty());
+            assertEquals(null, ReflectionHelpers.getField(activity, "lastContextual"));
         }
     }
 

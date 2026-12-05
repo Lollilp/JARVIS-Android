@@ -12,7 +12,7 @@ NOUN_FORM = re.compile(r"(nom|gen|dat|acc|ins|prep)_(sg|pl)")
 GENDERS = {"masculine", "feminine", "neuter"}
 BLOCKED = {"джарвис", "не", "ни", "нет", "без", "нельзя", "никаких", "никогда", "и", "или", "либо"}
 CATEGORIES = ("strict", "synonyms", "alternatives", "phonetic")
-SEMANTIC_ACTIONS = {"открой", "отобрази", "покажи", "проверь", "прочитай", "сообщи", "уточни", "скажи", "глянь"}
+SEMANTIC_ACTIONS = {"открой", "отобрази", "покажи", "проверь", "прочитай", "сообщи", "уточни", "скажи", "глянь", "подскажи"}
 
 
 def require(condition, message):
@@ -107,7 +107,14 @@ def compile_library(source, dictionary):
     compiled = {"schemaVersion": 1, "libraryVersion": version, "commands": sorted(commands, key=lambda item: item["id"])}
     allowed = {phrase for item in commands for group in (*CATEGORIES, "morphology") for phrase in item[group]}
     frames = []
-    for frame in source.get("semanticFrames", ()):
+    declarations = [(frame, False) for frame in source.get("semanticFrames", ())]
+    for group in source.get("clarificationFrames", ()):
+        intents = group["intents"]
+        require(2 <= len(intents) <= 4 and len(set(intents)) == len(intents),
+                "Clarification requires distinct choices")
+        declarations.extend(({"id": intent, "actions": group["actions"], "objects": group["objects"]}, True)
+                            for intent in intents)
+    for frame, clarification in declarations:
         require(frame["id"] in seen, "Semantic frames must refer to a declared intent")
         actions = sorted(set(frame["actions"]))
         require(0 < len(actions) and set(actions) <= SEMANTIC_ACTIONS, "Unsupported semantic action")
@@ -116,7 +123,7 @@ def compile_library(source, dictionary):
             if isinstance(item, str):
                 objects.add(item)
             else:
-                objects.update(expand(item, dictionary, wrong_objects if agreement is not None else None))
+                objects.update(expand(item, dictionary, wrong_objects if agreement is not None and not clarification else None))
         require(0 < len(objects) <= 64, "Invalid semantic object count")
         for action, obj in itertools.product(actions, objects):
             phrase = f"{action} {obj}"

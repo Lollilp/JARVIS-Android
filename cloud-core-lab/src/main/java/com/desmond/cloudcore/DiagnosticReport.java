@@ -23,8 +23,8 @@ final class DiagnosticReport {
             }
         }
         return new JSONObject()
-                .put("schemaVersion", 4)
-                .put("appVersion", "0.1.7")
+                .put("schemaVersion", 5)
+                .put("appVersion", "0.1.8")
                 .put("seriesId", series.id().toString())
                 .put("snapshotRevision", revision)
                 .put("conditions", new JSONObject().put("environment", series.environment().name())
@@ -52,7 +52,8 @@ final class DiagnosticReport {
                     .put("candidates", intent.candidates)
                     .put("correctCandidates", intent.correctCandidates)
                     .put("rejectionsByReason", counts(intent.rejectionReasons))
-                    .put("processingNsTotal", intent.elapsedNs));
+                    .put("processingNsTotal", intent.elapsedNs)
+                    .put("decisionMetrics", decisions(intent.decisions)));
         }
         var row = new JSONObject()
                 .put("scenario", scenario.name())
@@ -73,6 +74,10 @@ final class DiagnosticReport {
                 .put("asrGrammar", counts(data.asrGrammar))
                 .put("asrGrammarDifferentFromReference", counts(data.asrGrammarDifferentFromReference))
                 .put("intentProfiles", profiles);
+        if (!data.contextEvents.isEmpty()) {
+            row.put("contextual", new JSONObject().put("decisionMetrics", decisions(data.contextual))
+                    .put("events", counts(data.contextEvents)));
+        }
         if (lane == VoiceExperiment.Lane.NBEST) {
             row.put("lowerAlternatives", data.lowerAlternatives)
                     .put("trialsWithLowerName", data.lowerNames)
@@ -80,6 +85,15 @@ final class DiagnosticReport {
                     .put("trialsWithLowerCommand", data.lowerCommands);
         }
         return row;
+    }
+
+    private static JSONObject decisions(TrialStats.DecisionStats data) throws JSONException {
+        return new JSONObject()
+                .put("intentTrials", data.intentTrials).put("intentCorrect", data.intentCorrect)
+                .put("clarificationTrials", data.clarificationTrials).put("clarificationCorrect", data.clarificationCorrect)
+                .put("safeRejectTrials", data.safeRejectTrials).put("safeRejectCorrect", data.safeRejectCorrect)
+                .put("grammarTrials", data.grammarTrials).put("grammarRejected", data.grammarRejected)
+                .put("observed", counts(data.observed));
     }
 
     private static JSONObject counts(Map<? extends Enum<?>, Long> values) throws JSONException {

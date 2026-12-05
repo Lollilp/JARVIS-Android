@@ -29,6 +29,21 @@
     "уровень": {
       "nom_sg": "уровень",
       "acc_sg": "уровень"
+    },
+    "данные": {
+      "acc_pl": "данные"
+    },
+    "сведения": {
+      "acc_pl": "сведения"
+    },
+    "информация": {
+      "acc_sg": "информацию"
+    },
+    "статус": {
+      "acc_sg": "статус"
+    },
+    "состояние": {
+      "acc_sg": "состояние"
     }
   },
   "agreement": {
@@ -55,6 +70,26 @@
       },
       "уровень": {
         "gender": "masculine",
+        "animate": false
+      },
+      "данные": {
+        "gender": "neuter",
+        "animate": false
+      },
+      "сведения": {
+        "gender": "neuter",
+        "animate": false
+      },
+      "информация": {
+        "gender": "feminine",
+        "animate": false
+      },
+      "статус": {
+        "gender": "masculine",
+        "animate": false
+      },
+      "состояние": {
+        "gender": "neuter",
         "animate": false
       }
     },
@@ -88,6 +123,18 @@
       "сегодняшний": {
         "nom_sg_feminine": "сегодняшняя",
         "acc_sg_feminine": "сегодняшнюю"
+      },
+      "актуальный": {
+        "acc_pl_inanimate": "актуальные",
+        "acc_sg_feminine": "актуальную",
+        "acc_sg_masculine_inanimate": "актуальный",
+        "acc_sg_neuter": "актуальное"
+      },
+      "свежий": {
+        "acc_pl_inanimate": "свежие",
+        "acc_sg_feminine": "свежую",
+        "acc_sg_masculine_inanimate": "свежий",
+        "acc_sg_neuter": "свежее"
       }
     }
   }

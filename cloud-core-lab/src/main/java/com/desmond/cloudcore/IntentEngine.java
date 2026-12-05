@@ -20,10 +20,21 @@ final class IntentEngine {
         ALLOWED_PHRASE, INFLECTED_FORM, SYNONYM, ALTERNATIVE, PHONETIC_FORM, EMPTY, NEGATION,
         NAME_REQUIRED, COMMAND_MISSING, EXTRA_WORDS, UNSUPPORTED_COMMAND, AMBIGUOUS_FORM, TOO_LONG,
         CONFLICT, FUZZY_CANDIDATE, FUZZY_AMBIGUOUS, LIBRARY_UNAVAILABLE,
-        AGREEMENT_MISMATCH, CLARIFICATION_REQUIRED, SEMANTIC_HYPOTHESIS, PROFILE_UNAVAILABLE
+        AGREEMENT_MISMATCH, CLARIFICATION_REQUIRED, SEMANTIC_HYPOTHESIS, PROFILE_UNAVAILABLE,
+        CONTEXT_CHOICE, CONTEXT_INVALID_CHOICE, CONTEXT_CANCELLED
     }
 
-    record Decision(Intent intent, Reason reason) {}
+    enum Disposition { ACCEPT, CLARIFICATION_REQUIRED, REJECT }
+
+    record Decision(Intent intent, Reason reason, Set<Intent> choices) {
+        Decision(Intent intent, Reason reason) { this(intent, reason, Set.of()); }
+        Decision { choices = Set.copyOf(choices); }
+
+        Disposition disposition() {
+            if (reason == Reason.CLARIFICATION_REQUIRED) return Disposition.CLARIFICATION_REQUIRED;
+            return intent.equals(Intent.NONE) ? Disposition.REJECT : Disposition.ACCEPT;
+        }
+    }
     record Phrase(String words, Intent intent, Reason reason, boolean fuzzyTarget) {}
     record Candidate(Intent intent, int score) {}
     record Outcome(Decision decision, Candidate candidate, long elapsedNs) {}
@@ -69,6 +80,15 @@ final class IntentEngine {
         return true;
     }
 
+    static String commandBody(String transcript) {
+        String text = transcript.strip();
+        if (text.length() > MAX_TEXT_LENGTH) return null;
+        var matcher = FULL_PHRASE.matcher(text.toLowerCase(Locale.ROOT));
+        if (!matcher.matches()) return null;
+        String body = SPACE.matcher(matcher.group(1)).replaceAll(" ");
+        return validLibraryPhrase(body) ? body : null;
+    }
+
     /** Signed data can extend phrasing, while command IDs and strict utterances belong to the APK. */
     boolean compatibleUpdateOf(IntentEngine builtIn) {
         var fixed = builtIn.strictRoutes();
@@ -105,11 +125,7 @@ final class IntentEngine {
         if (libraryVersion == 0) rejected = Reason.LIBRARY_UNAVAILABLE;
         else if (text.length() > MAX_TEXT_LENGTH) rejected = Reason.TOO_LONG;
         else {
-            var matcher = FULL_PHRASE.matcher(text);
-            if (matcher.matches()) {
-                String body = SPACE.matcher(matcher.group(1)).replaceAll(" ");
-                if (validLibraryPhrase(body)) arguments = body;
-            }
+            arguments = commandBody(transcript);
             if (arguments == null) rejected = explain(text);
         }
         List<Phrase> exact = arguments == null ? List.of() : index.getOrDefault(arguments, List.of());

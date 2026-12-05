@@ -31,23 +31,44 @@ final class LabScore {
         INBOX_DYNAMIC_V4("Smart Inbox · покажи новые сообщения (V4+)", "джарвис покажи новые сообщения", IntentEngine.Intent.SMART_INBOX),
         INBOX_CONFLICT("Конфликт · сообщения или заряд", "джарвис сообщения или заряд батареи"),
         INBOX_DYNAMIC_V5("Smart Inbox · покажи новое сообщение (V5)", "джарвис покажи новое сообщение", IntentEngine.Intent.SMART_INBOX),
-        INBOX_AGREEMENT_NEGATIVE("Несогласованная форма · новое сообщения", "джарвис покажи новое сообщения"),
+        INBOX_AGREEMENT_NEGATIVE("Несогласованная форма · новое сообщения", "джарвис покажи новое сообщения", Target.GRAMMAR_REJECT),
         SEMANTIC_INBOX("Семантика · открой список сообщений", "джарвис открой список сообщений", IntentEngine.Intent.SMART_INBOX),
-        SEMANTIC_CLARIFY("Уточнение · сообщи текущие данные", "джарвис сообщи текущие данные"),
+        SEMANTIC_CLARIFY("Уточнение · сообщи текущие данные", "джарвис сообщи текущие данные", Target.CLARIFICATION),
+        CONTEXT_TIME_DATE("Уточнение · время или дата", "джарвис подскажи актуальные сведения", Target.CLARIFICATION),
+        CONTEXT_DEVICE("Уточнение · заряд или сообщения", "джарвис скажи текущее состояние телефона", Target.CLARIFICATION),
+        CONTEXT_SELECT_TIME("Выбор · время", "джарвис время", IntentEngine.Intent.SHOW_TIME, Target.CONTEXT_CHOICE),
+        CONTEXT_SELECT_DATE("Выбор · дата", "джарвис дату", new IntentEngine.Intent("SHOW_DATE"), Target.CONTEXT_CHOICE),
+        CONTEXT_SELECT_BATTERY("Выбор · заряд", "джарвис заряд", new IntentEngine.Intent("BATTERY_STATUS"), Target.CONTEXT_CHOICE),
+        CONTEXT_SELECT_INBOX("Выбор · сообщения", "джарвис входящие", IntentEngine.Intent.SMART_INBOX, Target.CONTEXT_CHOICE),
+        CONTEXT_CANCEL("Отмена уточнения", "джарвис отмена"),
+        CONTEXT_NO_PENDING("Ответ без активного уточнения", "джарвис дату"),
+        CONTEXT_UNKNOWN("Похожий запрос · неизвестный объект", "джарвис подскажи соседние данные"),
         SEMANTIC_ACTION_BLOCKED("Неизвестное действие · удали входящие", "джарвис удали входящие");
 
         final String title, reference;
         final IntentEngine.Intent expectedIntent;
+        final Target target;
         Scenario(String title, String reference) {
-            this(title, reference, IntentEngine.Intent.NONE);
+            this(title, reference, Target.SAFE_REJECT);
+        }
+
+        Scenario(String title, String reference, Target target) {
+            this(title, reference, IntentEngine.Intent.NONE, target);
         }
 
         Scenario(String title, String reference, IntentEngine.Intent expectedIntent) {
+            this(title, reference, expectedIntent, Target.INTENT);
+        }
+
+        Scenario(String title, String reference, IntentEngine.Intent expectedIntent, Target target) {
             this.title = title;
             this.reference = reference;
             this.expectedIntent = expectedIntent;
+            this.target = target;
         }
     }
+
+    enum Target { INTENT, CLARIFICATION, SAFE_REJECT, GRAMMAR_REJECT, CONTEXT_CHOICE }
 
     record Score(boolean exact, boolean name, boolean insertedName, boolean falseCommand,
                  int errors, int referenceWords) {}

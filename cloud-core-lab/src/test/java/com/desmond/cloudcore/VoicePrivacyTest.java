@@ -66,7 +66,7 @@ public class VoicePrivacyTest {
         String export = DiagnosticReport.create(stats,
                 TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 5), 85);
         var root = new JSONObject(export);
-        assertEquals(4, root.getInt("schemaVersion"));
+        assertEquals(5, root.getInt("schemaVersion"));
         var row = root.getJSONArray("rows").getJSONObject(0);
         assertEquals(1, row.getInt("asrMock"));
         for (int i = 0; i < 3; i++) {
@@ -77,6 +77,35 @@ public class VoicePrivacyTest {
             }
         }
         for (String text : texts) assertFalse(export.contains(text));
+    }
+
+    @Test public void ordinaryRefusalDoesNotCountAsClarificationAndExportHasNoPendingChoices() throws Exception {
+        var scenario = LabScore.Scenario.CONTEXT_TIME_DATE;
+        var data = new TrialStats(scenario);
+        var engine = ContextualDialogueTest.activeV7();
+        var dialogue = new ContextualDialogue();
+        for (String heard : List.of("джарвис подскажи секретные сведения", scenario.reference)) {
+            var result = TrialRunner.Result.recognized(null, LabScore.evaluate(scenario, heard), 50, null, engine, 85);
+            data.add(result);
+            data.add(dialogue.turn(heard, result.intents()[3].decision(), 100));
+        }
+        var lanes = new TrialStats[VoiceExperiment.Lane.values().length];
+        lanes[0] = data;
+        var series = TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 7);
+        String report = DiagnosticReport.create(java.util.Map.of(scenario, lanes), series, 85);
+        var row = new JSONObject(report).getJSONArray("rows").getJSONObject(0);
+        var semantic = row.getJSONArray("intentProfiles").getJSONObject(3);
+        assertEquals(2, semantic.getInt("correct")); // Historical Intent Accuracy projects both outcomes to NONE.
+        var decisions = row.getJSONObject("contextual").getJSONObject("decisionMetrics");
+        assertEquals(2, decisions.getInt("clarificationTrials"));
+        assertEquals(1, decisions.getInt("clarificationCorrect"));
+        assertEquals(0, decisions.getInt("safeRejectTrials"));
+        assertEquals(1, decisions.getJSONObject("observed").getInt("REJECT"));
+        assertEquals(1, decisions.getJSONObject("observed").getInt("CLARIFICATION_REQUIRED"));
+        assertFalse(report.contains("секретные"));
+        assertFalse(report.contains(scenario.reference));
+        assertFalse(report.contains("SHOW_DATE"));
+        assertFalse(report.contains("SHOW_TIME"));
     }
 
     @Test public void lowerHypothesesAreOnlyKeptForACompleteSingleSpeechPart() throws Exception {
@@ -111,6 +140,10 @@ public class VoicePrivacyTest {
         assertEquals(1, different.getInt("APPROVED_TEMPLATE"));
         assertEquals(1, row.getJSONArray("intentProfiles").getJSONObject(1).getInt("falseAccepts"));
         assertTrue(row.getJSONArray("intentProfiles").getJSONObject(3).getBoolean("diagnosticProjection"));
+        var grammar = row.getJSONArray("intentProfiles").getJSONObject(3).getJSONObject("decisionMetrics");
+        assertEquals(2, grammar.getInt("grammarTrials"));
+        assertEquals(1, grammar.getInt("grammarRejected"));
+        assertEquals(0, grammar.getInt("safeRejectTrials"));
         assertFalse(export.contains(scenario.reference));
         assertFalse(export.contains(allowed));
     }

@@ -9,7 +9,9 @@ final class TrialStats {
     long preparationNs, lowerAlternatives, lowerNames, lowerNameOnly, lowerCommands;
     long elapsed, provider, gateway, transport, estimates, providerEstimates;
     TrialRunner.Error recentFailure;
-    private final IntentEngine.Intent expectedIntent;
+    private final LabScore.Scenario scenario;
+    final DecisionStats contextual = new DecisionStats();
+    final EnumMap<ContextualDialogue.Event, Long> contextEvents = new EnumMap<>(ContextualDialogue.Event.class);
     final IntentStats[] intents = profileCounters();
     final EnumMap<GrammarEvidence, Long> asrGrammar = new EnumMap<>(GrammarEvidence.class);
     final EnumMap<GrammarEvidence, Long> asrGrammarDifferentFromReference = new EnumMap<>(GrammarEvidence.class);
@@ -21,7 +23,7 @@ final class TrialStats {
     }
 
     TrialStats(LabScore.Scenario scenario) {
-        expectedIntent = scenario.expectedIntent;
+        this.scenario = scenario;
     }
 
     void add(TrialRunner.Result result) {
@@ -38,7 +40,11 @@ final class TrialStats {
         var recognition = result.recognition();
         var score = recognition.score();
         done++;
-        for (int i = 0; i < intents.length; i++) intents[i].add(expectedIntent, result.intents()[i]);
+        for (int i = 0; i < intents.length; i++) {
+            var outcome = result.intents()[i];
+            intents[i].add(scenario.expectedIntent, outcome);
+            intents[i].decisions.add(scenario, outcome.decision(), null);
+        }
         var grammar = GrammarEvidence.from(result.intents());
         asrGrammar.merge(grammar, 1L, Long::sum);
         if (!score.exact()) asrGrammarDifferentFromReference.merge(grammar, 1L, Long::sum);
@@ -74,7 +80,51 @@ final class TrialStats {
         return words == 0 ? Double.NaN : 100.0 * errors / words;
     }
 
+    void add(ContextualDialogue.Result result) {
+        contextual.add(scenario, result.decision(), result.event());
+        contextEvents.merge(result.event(), 1L, Long::sum);
+    }
+
+    static final class DecisionStats {
+        final EnumMap<IntentEngine.Disposition, Long> observed = new EnumMap<>(IntentEngine.Disposition.class);
+        long intentTrials, intentCorrect, clarificationTrials, clarificationCorrect;
+        long safeRejectTrials, safeRejectCorrect, grammarTrials, grammarRejected;
+
+        void add(LabScore.Scenario scenario, IntentEngine.Decision decision, ContextualDialogue.Event event) {
+            if (decision.reason() == IntentEngine.Reason.LIBRARY_UNAVAILABLE
+                    || decision.reason() == IntentEngine.Reason.PROFILE_UNAVAILABLE) return;
+            if (scenario.target == LabScore.Target.CONTEXT_CHOICE && event == null) return;
+            var disposition = decision.disposition();
+            observed.merge(disposition, 1L, Long::sum);
+            switch (scenario.target) {
+                case INTENT, CONTEXT_CHOICE -> {
+                    intentTrials++;
+                    if (disposition == IntentEngine.Disposition.ACCEPT && decision.intent().equals(scenario.expectedIntent)
+                            && (scenario.target != LabScore.Target.CONTEXT_CHOICE || event == ContextualDialogue.Event.RESOLVED)) intentCorrect++;
+                }
+                case CLARIFICATION -> {
+                    clarificationTrials++;
+                    var wanted = scenario == LabScore.Scenario.CONTEXT_DEVICE
+                            ? java.util.Set.of(IntentEngine.Intent.SMART_INBOX, new IntentEngine.Intent("BATTERY_STATUS"))
+                            : java.util.Set.of(IntentEngine.Intent.SHOW_TIME, new IntentEngine.Intent("SHOW_DATE"));
+                    if (disposition == IntentEngine.Disposition.CLARIFICATION_REQUIRED && decision.choices().equals(wanted)) {
+                        clarificationCorrect++;
+                    }
+                }
+                case SAFE_REJECT -> {
+                    safeRejectTrials++;
+                    if (disposition == IntentEngine.Disposition.REJECT) safeRejectCorrect++;
+                }
+                case GRAMMAR_REJECT -> {
+                    grammarTrials++;
+                    if (disposition == IntentEngine.Disposition.REJECT) grammarRejected++;
+                }
+            }
+        }
+    }
+
     static final class IntentStats {
+        final DecisionStats decisions = new DecisionStats();
         final EnumMap<IntentEngine.Reason, Long> rejectionReasons = new EnumMap<>(IntentEngine.Reason.class);
         long positives, negatives, correct, falseAccepts, falseRejects, wrongIntents;
         long candidates, correctCandidates, elapsedNs;

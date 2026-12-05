@@ -8,7 +8,7 @@ import java.util.Set;
 /** Diagnoses explicitly enumerated action/object roles, with complete input coverage. */
 final class SemanticProfile {
     private static final Set<String> ACTIONS = Set.of(
-            "открой", "отобрази", "покажи", "проверь", "прочитай", "сообщи", "уточни", "скажи", "глянь");
+            "открой", "отобрази", "покажи", "проверь", "прочитай", "сообщи", "уточни", "скажи", "глянь", "подскажи");
 
     record Frame(IntentEngine.Intent intent, Set<String> actions, Set<String> objects) {}
     private record Span(int end, IntentEngine.Intent intent) {}
@@ -31,7 +31,9 @@ final class SemanticProfile {
         if (split < 0) return reject(IntentEngine.Reason.UNSUPPORTED_COMMAND);
         String action = body.substring(0, split), object = body.substring(split + 1);
         var matches = matches(action, object);
-        if (matches.size() > 1) return reject(IntentEngine.Reason.CLARIFICATION_REQUIRED);
+        if (matches.size() > 1) {
+            return new IntentEngine.Decision(IntentEngine.Intent.NONE, IntentEngine.Reason.CLARIFICATION_REQUIRED, matches);
+        }
         if (matches.isEmpty()) {
             for (int end = object.indexOf(' '); end >= 0; end = object.indexOf(' ', end + 1)) {
                 if (!matches(action, object.substring(0, end)).isEmpty()) return reject(IntentEngine.Reason.EXTRA_WORDS);

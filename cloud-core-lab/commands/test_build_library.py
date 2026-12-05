@@ -45,7 +45,7 @@ class CommandLibraryCompilerTest(unittest.TestCase):
 
     def test_public_update_contains_the_reproducible_compiler_output(self):
         updates = Path(__file__).parent / "updates"
-        for version, artifact in ((4, "library-v4.jarlib"), (5, "library-v5.jarlib"), (6, "latest.jarlib")):
+        for version, artifact in ((4, "library-v4.jarlib"), (5, "library-v5.jarlib"), (6, "library-v6.jarlib"), (7, "latest.jarlib")):
             with self.subTest(version=version):
                 source = json.loads((updates / f"library-v{version}.source.json").read_text(encoding="utf-8"))
                 compiled = compile_library(source, self.dictionary)
@@ -104,6 +104,25 @@ class CommandLibraryCompilerTest(unittest.TestCase):
         self.assertIn("новое сообщение", inbox["objects"])
         self.assertIn("новые сообщения", inbox["objects"])
         self.assertNotIn("новое сообщения", inbox["objects"])
+
+    def test_v7_adds_only_bounded_clarification_frames(self):
+        updates = Path(__file__).parent / "updates"
+        source_v6, source_v7 = [json.loads((updates / f"library-v{version}.source.json").read_text(encoding="utf-8"))
+                               for version in (6, 7)]
+        v6, v7 = [compile_library(source, self.dictionary) for source in (source_v6, source_v7)]
+        self.assertEqual(v6["commands"], v7["commands"])
+        self.assertEqual(v6["agreementMismatches"], v7["agreementMismatches"])
+        self.assertTrue(all(frame in v7["semanticFrames"] for frame in v6["semanticFrames"]))
+        added = [frame for frame in v7["semanticFrames"] if frame not in v6["semanticFrames"]]
+        self.assertEqual(4, len(added))
+        date_frames = [frame for frame in added if "актуальную информацию" in frame["objects"]]
+        self.assertEqual({"SHOW_TIME", "SHOW_DATE"}, {frame["id"] for frame in date_frames})
+        self.assertTrue(all("актуальные информацию" not in frame["objects"] for frame in added))
+        for invalid in (["SHOW_TIME"], ["SHOW_TIME", "SHOW_TIME"], ["SHOW_TIME", "UNKNOWN_ACTION"]):
+            modified = copy.deepcopy(source_v7)
+            modified["clarificationFrames"][0]["intents"] = invalid
+            with self.assertRaises(ValueError):
+                compile_library(modified, self.dictionary)
 
     def test_compiler_rejects_semantic_action_outside_read_only_vocabulary(self):
         unsafe = copy.deepcopy(self.source)

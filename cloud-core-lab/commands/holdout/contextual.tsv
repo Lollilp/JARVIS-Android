@@ -1,0 +1,18 @@
+CLARIFICATION_REQUIRED	SHOW_DATE+SHOW_TIME	джарвис подскажи свежие сведения
+CLARIFICATION_REQUIRED	SHOW_DATE+SHOW_TIME	джарвис уточни актуальную информацию
+CLARIFICATION_REQUIRED	SHOW_DATE+SHOW_TIME	джарвис покажи свежие данные
+CLARIFICATION_REQUIRED	BATTERY_STATUS+SMART_INBOX	джарвис подскажи актуальное состояние устройства
+CLARIFICATION_REQUIRED	BATTERY_STATUS+SMART_INBOX	джарвис уточни текущий статус устройства
+CLARIFICATION_REQUIRED	BATTERY_STATUS+SMART_INBOX	джарвис покажи сводку телефона
+REJECT	UNSUPPORTED_COMMAND	джарвис подскажи вчерашние сведения
+REJECT	UNSUPPORTED_COMMAND	джарвис подскажи новые контакты
+REJECT	UNSUPPORTED_COMMAND	джарвис передай актуальную информацию
+REJECT	UNSUPPORTED_COMMAND	джарвис удали сводку телефона
+REJECT	UNSUPPORTED_COMMAND	джарвис подскажи актуальные информацию
+REJECT	UNSUPPORTED_COMMAND	джарвис подскажи текущая информация
+REJECT	EXTRA_WORDS	джарвис уточни текущий статус телефона сейчас
+REJECT	NAME_REQUIRED	дарвис уточни актуальную информацию
+REJECT	NEGATION	джарвис не уточни актуальную информацию
+REJECT	NEGATION	джарвис подскажи статус без сведений
+REJECT	CONFLICT	джарвис уточни дату и заряд
+REJECT	CONFLICT	джарвис скажи время открой входящие

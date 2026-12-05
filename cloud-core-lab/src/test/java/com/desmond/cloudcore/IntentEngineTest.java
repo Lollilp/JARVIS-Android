@@ -59,7 +59,7 @@ public class IntentEngineTest {
 
     @Test public void theLabReferenceForEachScenarioHasAnExplicitExpectedIntent() {
         for (var scenario : LabScore.Scenario.values()) {
-            if (scenario == LabScore.Scenario.SEMANTIC_INBOX) continue;
+            if (scenario == LabScore.Scenario.SEMANTIC_INBOX || scenario.target == LabScore.Target.CONTEXT_CHOICE) continue;
             assertEquals(scenario.title, scenario.expectedIntent, EngineTestLibrary.ENGINE.evaluate(scenario.reference, 85)[1].decision().intent());
         }
     }

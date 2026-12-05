@@ -28,10 +28,10 @@ public class SemanticProfileTest {
         assertEquals(3, store.rollback().engine().libraryVersion);
         assertEquals(5, store.current().highest());
         var reopened = new LanguageLibraryStore(path, base, key);
-        assertEquals(6, reopened.install(bundle("latest.jarlib")).engine().libraryVersion);
+        assertEquals(6, reopened.install(bundle("library-v6.jarlib")).engine().libraryVersion);
         assertEquals(6, reopened.current().highest());
         assertThrows(java.security.GeneralSecurityException.class, () -> reopened.install(bundle("library-v5.jarlib")));
-        assertThrows(java.security.GeneralSecurityException.class, () -> reopened.install(bundle("latest.jarlib")));
+        assertThrows(java.security.GeneralSecurityException.class, () -> reopened.install(bundle("library-v6.jarlib")));
     }
 
     @Test public void comparesFourProfilesOnTheSameHeldOutTranscriptsWithoutDispatchingProjections() throws Exception {
@@ -102,16 +102,16 @@ public class SemanticProfileTest {
     }
 
     static IntentEngine activeV6() throws Exception {
-        return SignedLibraryUpdate.verify(SignedLibraryUpdate.trustedKey(), bundle("latest.jarlib"), builtIn());
+        return SignedLibraryUpdate.verify(SignedLibraryUpdate.trustedKey(), bundle("library-v6.jarlib"), builtIn());
     }
 
-    private static IntentEngine builtIn() throws Exception {
+    static IntentEngine builtIn() throws Exception {
         try (var file = RuntimeEnvironment.getApplication().getAssets().open(CommandLibrary.ASSET)) {
             return CommandLibrary.load(file);
         }
     }
 
-    private static byte[] bundle(String name) throws Exception {
+    static byte[] bundle(String name) throws Exception {
         try (var input = SemanticProfileTest.class.getResourceAsStream("/" + name)) {
             assertNotNull(input);
             return LanguageLibraryStore.readLimited(input, SignedLibraryUpdate.MAX_BUNDLE_BYTES);
