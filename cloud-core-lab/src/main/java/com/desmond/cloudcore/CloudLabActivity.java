@@ -2,6 +2,7 @@ package com.desmond.cloudcore;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -9,6 +10,7 @@ import android.os.Looper;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.text.method.PasswordTransformationMethod;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -35,10 +37,12 @@ public final class CloudLabActivity extends Activity {
     private final LocalVosk vosk = new LocalVosk();
     private final EnumMap<LabScore.Scenario, Stats[]> stats = new EnumMap<>(LabScore.Scenario.class);
     private Spinner mode, condition, variant;
-    private Button record, run, clear, saveGateway, loadGateway, forgetGateway;
+    private Button record, run, clear, editGatewayToken, saveGateway, loadGateway, forgetGateway;
     private GatewayCredentials credentials;
-    private EditText origin, token;
-    private TextView prompt, state, counters;
+    private EditText origin;
+    private TextView tokenStatus, prompt, state, counters;
+    private AlertDialog tokenDialog;
+    private String gatewayToken = "";
     private ManualCapture capture;
     private PcmClip clip;
     private Run active;
@@ -65,7 +69,6 @@ public final class CloudLabActivity extends Activity {
 
     @Override public void onCreate(Bundle bundle) {
         super.onCreate(bundle);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         var content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
@@ -75,18 +78,25 @@ public final class CloudLabActivity extends Activity {
         setContentView(scroll);
         label(content, "Запишите тестовую фразу до 10 секунд. Обработка начнётся после нажатия отдельной кнопки.");
         mode = spinner(content, new String[]{"Local · Vosk", "Cloud · шлюз", "Compare · Vosk и шлюз"});
+        mode.setId(R.id.lab_mode);
+        mode.setSaveEnabled(false);
         String[] scenarios = java.util.Arrays.stream(LabScore.Scenario.values())
                 .map(item -> item.title).toArray(String[]::new);
         condition = spinner(content, scenarios);
         prompt = label(content, "");
         variant = spinner(content, new String[]{"Без подсказок", "Язык ru", "Язык ru и имя", "Все три · три запроса"});
         origin = field(content, "Адрес шлюза https://…", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        token = field(content, "Токен шлюза (64 символа)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        origin.setId(R.id.gateway_origin);
+        tokenStatus = label(content, "");
+        tokenStatus.setId(R.id.gateway_token_status);
+        editGatewayToken = button(content, "Ввести токен шлюза", view -> showGatewayTokenDialog());
+        editGatewayToken.setId(R.id.gateway_token_edit);
         credentials = new GatewayCredentials(this);
         origin.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence value, int start, int before, int count) {
-                token.getText().clear();
+                gatewayToken = "";
+                render();
             }
             @Override public void afterTextChanged(Editable value) {}
         });
@@ -160,13 +170,14 @@ public final class CloudLabActivity extends Activity {
 
     @Override protected void onPause() {
         visible = false;
+        if (tokenDialog != null) tokenDialog.dismiss();
         discard();
         message = "";
         super.onPause();
     }
 
     @Override protected void onStop() {
-        token.getText().clear();
+        gatewayToken = "";
         super.onStop();
     }
 
@@ -177,10 +188,49 @@ public final class CloudLabActivity extends Activity {
         super.onDestroy();
     }
 
+    private void showGatewayTokenDialog() {
+        if (!visible || tokenDialog != null || capture != null || active != null) return;
+        var content = new LinearLayout(this);
+        int padding = (int) (24 * getResources().getDisplayMetrics().density);
+        content.setPadding(padding, 0, padding, 0);
+        EditText input = field(content, "64 символа",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        input.setTransformationMethod(PasswordTransformationMethod.getInstance());
+        input.setId(R.id.gateway_token_input);
+        input.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Токен шлюза")
+                .setView(content)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Применить", null)
+                .create();
+        // Protect the dialog before attaching the password field to a visible window.
+        var window = java.util.Objects.requireNonNull(dialog.getWindow());
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        dialog.setOnDismissListener(ignored -> {
+            input.getText().clear();
+            if (tokenDialog == dialog) tokenDialog = null;
+        });
+        tokenDialog = dialog;
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String value = input.getText().toString().strip();
+            if (!value.matches("[0-9a-f]{64}")) {
+                input.setError("Введите 64 шестнадцатеричных символа (0–9, a–f).");
+                return;
+            }
+            gatewayToken = value;
+            dialog.dismiss();
+            render();
+        });
+    }
+
     private void saveGateway() {
         try {
             credentials.save(new GatewayCredentials.Values(
-                    origin.getText().toString().strip(), token.getText().toString().strip()));
+                    origin.getText().toString().strip(), gatewayToken));
             message = "Адрес и токен сохранены в зашифрованном виде.";
         } catch (Exception failure) {
             message = "Сохранение недоступно. Проверьте адрес, токен и блокировку экрана.";
@@ -192,7 +242,7 @@ public final class CloudLabActivity extends Activity {
         try {
             GatewayCredentials.Values values = credentials.load();
             origin.setText(values.origin());
-            token.setText(values.token());
+            gatewayToken = values.token();
             message = "Сохранённый шлюз загружен.";
         } catch (Exception failure) {
             message = "Загрузка недоступна. Введите адрес и токен заново.";
@@ -201,7 +251,7 @@ public final class CloudLabActivity extends Activity {
     }
 
     private void forgetGateway() {
-        token.getText().clear();
+        gatewayToken = "";
         try {
             credentials.forget();
             message = "Сохранённый шлюз удалён.";
@@ -271,7 +321,7 @@ public final class CloudLabActivity extends Activity {
         var profiles = TrialRunner.Variant.values();
         int index = variant.getSelectedItemPosition();
         var chosen = index == profiles.length ? profiles : new TrialRunner.Variant[]{profiles[index]};
-        var client = new CloudClient(origin.getText().toString().strip(), token.getText().toString().strip(), timer);
+        var client = new CloudClient(origin.getText().toString().strip(), gatewayToken, timer);
         Run job = new Run(client);
         active = job;
         PcmClip sample = clip;
@@ -348,7 +398,10 @@ public final class CloudLabActivity extends Activity {
         condition.setEnabled(!busy && clip == null);
         variant.setVisibility(cloud ? View.VISIBLE : View.GONE);
         origin.setVisibility(cloud ? View.VISIBLE : View.GONE);
-        token.setVisibility(cloud ? View.VISIBLE : View.GONE);
+        tokenStatus.setVisibility(cloud ? View.VISIBLE : View.GONE);
+        tokenStatus.setText(gatewayToken.isEmpty() ? "Токен шлюза не задан" : "Токен шлюза: ••••••••");
+        editGatewayToken.setVisibility(cloud ? View.VISIBLE : View.GONE);
+        editGatewayToken.setEnabled(!busy);
         saveGateway.setVisibility(cloud ? View.VISIBLE : View.GONE);
         loadGateway.setVisibility(cloud && credentials.hasSaved() ? View.VISIBLE : View.GONE);
         forgetGateway.setVisibility(cloud && credentials.hasSaved() ? View.VISIBLE : View.GONE);
@@ -357,7 +410,6 @@ public final class CloudLabActivity extends Activity {
         forgetGateway.setEnabled(!busy);
         variant.setEnabled(!busy);
         origin.setEnabled(!busy);
-        token.setEnabled(!busy);
         record.setEnabled(active == null && !stopping);
         record.setText(capture == null ? "Записать фрагмент" : "Закончить запись");
         run.setEnabled(clip != null && !busy);

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="lab_mode" type="id" />
+    <item name="gateway_origin" type="id" />
+    <item name="gateway_token_status" type="id" />
+    <item name="gateway_token_edit" type="id" />
+    <item name="gateway_token_input" type="id" />
+</resources>

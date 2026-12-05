@@ -1,5 +1,5 @@
 name: JARVIS Cloud Core Lab
-run-name: JARVIS Cloud Core Lab 0.1 ARM64
+run-name: JARVIS Cloud Core Lab 0.1.1 ARM64
 
 on:
   push:
@@ -61,13 +61,20 @@ jobs:
           ./gradlew --no-daemon -PcloudCoreLab=true -PcloudCoreAssets="$RUNNER_TEMP/cloud-core-assets" \
             :cloud-core-lab:testDebugUnitTest :cloud-core-lab:lintRelease :cloud-core-lab:assembleRelease
       - name: Sign and audit the isolated test APK
+        env:
+          CLOUD_LAB_SIGNING_P12_BASE64: ${{ secrets.CLOUD_LAB_SIGNING_P12_BASE64 }}
+          CLOUD_LAB_SIGNING_PASSWORD: ${{ secrets.CLOUD_LAB_SIGNING_PASSWORD }}
         run: |
+          if [[ -z "$CLOUD_LAB_SIGNING_P12_BASE64" || -z "$CLOUD_LAB_SIGNING_PASSWORD" ]]; then
+            echo '::error::Cloud Lab signing credentials are required. APK upload is blocked to preserve update compatibility.'
+            exit 1
+          fi
           bash cloud-core-lab/package-apk.sh \
             cloud-core-lab/build/outputs/apk/release/cloud-core-lab-release-unsigned.apk "$RUNNER_TEMP/cloud-core-apk"
       - name: Upload signed APK and SHA-256
         uses: actions/upload-artifact@v7
         with:
-          name: JARVIS-Cloud-Core-Lab-0.1-ARM64-APK
+          name: JARVIS-Cloud-Core-Lab-0.1.1-ARM64-APK
           path: ${{ runner.temp }}/cloud-core-apk/
           if-no-files-found: error
           compression-level: 0
@@ -76,7 +83,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: jarvis-cloud-core-lab-0.1-reports
+          name: jarvis-cloud-core-lab-0.1.1-reports
           path: |
             ${{ runner.temp }}/gateway-tests.txt
             cloud-core-lab/build/test-results/testDebugUnitTest/
