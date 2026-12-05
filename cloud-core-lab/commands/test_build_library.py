@@ -1,6 +1,8 @@
 import copy
+from hashlib import sha256
 import json
 from pathlib import Path
+import struct
 import unittest
 
 from build_library import compile_library
@@ -40,3 +42,15 @@ class CommandLibraryCompilerTest(unittest.TestCase):
         self.source["commands"][0]["morphology"][0]["slots"]["inbox"]["forms"].append("unknown")
         with self.assertRaises(KeyError):
             compile_library(self.source, self.dictionary)
+
+    def test_public_update_contains_the_reproducible_compiler_output(self):
+        updates = Path(__file__).parent / "updates"
+        source = json.loads((updates / "library-v4.source.json").read_text(encoding="utf-8"))
+        expected = (json.dumps(compile_library(source, self.dictionary), ensure_ascii=False, indent=2) + "\n").encode()
+        envelope = (updates / "latest.jarlib").read_bytes()
+        domain = b"JARVIS-LANGUAGE-LIBRARY-V2"
+        header_end = len(domain) + 20
+        self.assertTrue(envelope.startswith(domain))
+        self.assertEqual((1, 1, 1, 4, len(expected)), struct.unpack(">5i", envelope[len(domain):header_end]))
+        self.assertEqual(sha256(expected).digest(), envelope[header_end:header_end + 32])
+        self.assertEqual(expected, envelope[header_end + 32 + 64:])

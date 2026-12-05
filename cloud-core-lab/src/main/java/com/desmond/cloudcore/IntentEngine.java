@@ -59,6 +59,34 @@ final class IntentEngine {
         return true;
     }
 
+    /** Signed data can extend phrasing, while command IDs and strict utterances belong to the APK. */
+    boolean compatibleUpdateOf(IntentEngine builtIn) {
+        var fixed = builtIn.strictRoutes();
+        if (fixed.isEmpty() || !fixed.equals(strictRoutes())) return false;
+        var allowed = new java.util.HashSet<Intent>();
+        for (var intents : fixed.values()) allowed.addAll(intents);
+        for (var entry : index.entrySet()) {
+            Intent first = entry.getValue().get(0).intent();
+            if (!allowed.contains(first) || multipleCommands(entry.getKey())) return false;
+            for (Phrase phrase : entry.getValue()) {
+                if (!phrase.intent().equals(first)) return false;
+            }
+        }
+        return true;
+    }
+
+    private Map<String, Set<Intent>> strictRoutes() {
+        var routes = new HashMap<String, Set<Intent>>();
+        for (var entry : index.entrySet()) {
+            for (Phrase phrase : entry.getValue()) {
+                if (phrase.reason() == Reason.ALLOWED_PHRASE) {
+                    routes.computeIfAbsent(entry.getKey(), ignored -> new java.util.HashSet<>()).add(phrase.intent());
+                }
+            }
+        }
+        return routes;
+    }
+
     Outcome[] evaluate(String transcript, int threshold) {
         long start = System.nanoTime();
         String text = transcript.strip().toLowerCase(Locale.ROOT);

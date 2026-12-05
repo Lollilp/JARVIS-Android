@@ -11,6 +11,8 @@ final class EngineTestLibrary {
             inbox("проверь сообщения", IntentEngine.Reason.ALTERNATIVE, false),
             inbox("саобщения", IntentEngine.Reason.PHONETIC_FORM, false),
             inbox("прочитай сообщения", IntentEngine.Reason.INFLECTED_FORM, false),
+            inbox("посмотри новые сообщения", IntentEngine.Reason.ALTERNATIVE, false),
+            inbox("покажи новые сообщения", IntentEngine.Reason.ALTERNATIVE, false),
             new IntentEngine.Phrase("который час", IntentEngine.Intent.SHOW_TIME, IntentEngine.Reason.ALLOWED_PHRASE, false),
             new IntentEngine.Phrase("какая сегодня дата", new IntentEngine.Intent("SHOW_DATE"),
                     IntentEngine.Reason.ALLOWED_PHRASE, false),

@@ -47,13 +47,18 @@ android {
         applicationId = "com.desmond.cloudcore.lab"
         minSdk = 32
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.1.4"
+        versionCode = 7
+        versionName = "0.1.5"
         ndk { abiFilters += "arm64-v8a" }
     }
     sourceSets.getByName("main").assets.srcDir(modelAssets)
     sourceSets.getByName("test").resources.srcDir("commands/holdout")
-    buildTypes.getByName("debug").isDebuggable = false
+    sourceSets.getByName("test").resources.srcDir("commands/updates")
+    buildTypes.getByName("debug") {
+        val deviceDebug = providers.gradleProperty("cloudCoreDeviceDebug").orNull == "true"
+        isDebuggable = deviceDebug
+        if (deviceDebug) applicationIdSuffix = ".dev"
+    }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
@@ -78,6 +83,8 @@ androidComponents.onVariants { variant ->
 }
 
 dependencies {
+    // Android 12L (API 32) does not expose Ed25519 in its platform JCA provider.
+    implementation("org.bouncycastle:bcprov-jdk18on:1.81")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
     implementation("com.alphacephei:vosk-android:0.3.75@aar")
     testImplementation("junit:junit:4.13.2")

@@ -7,21 +7,29 @@ import org.json.JSONObject;
 
 /** Explicit allowlist of numeric aggregates and fixed, application-defined enum identifiers. */
 final class DiagnosticReport {
-    static String create(Map<LabScore.Scenario, TrialStats[]> stats, int libraryVersion, int fuzzyThreshold)
+    static String create(Map<LabScore.Scenario, TrialStats[]> stats, TestSeries series, int fuzzyThreshold)
             throws JSONException {
         var rows = new JSONArray();
+        long revision = 0;
         for (var scenario : LabScore.Scenario.values()) {
             var byLane = stats.get(scenario);
             if (byLane == null) continue;
             for (var lane : VoiceExperiment.Lane.values()) {
                 TrialStats data = byLane[lane.ordinal()];
-                if (data != null) rows.put(row(scenario, lane, data));
+                if (data != null) {
+                    rows.put(row(scenario, lane, data));
+                    revision += data.done + data.failures + data.mocked;
+                }
             }
         }
         return new JSONObject()
-                .put("schemaVersion", 1)
-                .put("appVersion", "0.1.4")
-                .put("libraryVersion", libraryVersion)
+                .put("schemaVersion", 2)
+                .put("appVersion", "0.1.5")
+                .put("seriesId", series.id().toString())
+                .put("snapshotRevision", revision)
+                .put("conditions", new JSONObject().put("environment", series.environment().name())
+                        .put("speech", series.speech().name()))
+                .put("libraryVersion", series.libraryVersion())
                 .put("fuzzyThreshold", fuzzyThreshold)
                 .put("rows", rows)
                 .toString(2) + "\n";

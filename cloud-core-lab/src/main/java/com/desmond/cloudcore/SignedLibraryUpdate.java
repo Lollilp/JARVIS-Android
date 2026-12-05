@@ -1,77 +1,73 @@
 package com.desmond.cloudcore;
 
 import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
-import java.security.PublicKey;
-import java.security.Signature;
+import java.util.Arrays;
+import org.bouncycastle.math.ec.rfc8032.Ed25519;
 import org.json.JSONException;
 
-/** Offline prototype. The calling layer must provide a separately pinned language-library trust key. */
+/** Verifies the exact bytes of a bounded, versioned library bundle before parsing its JSON. */
 final class SignedLibraryUpdate {
-    private static final byte[] DOMAIN = "JARVIS-LANGUAGE-LIBRARY-V1".getBytes(StandardCharsets.US_ASCII);
-    private static final int MAX_BYTES = 64 * 1024;
+    static final int APP_PROTOCOL = 1;
+    static final int MAX_JSON_BYTES = 64 * 1024;
+    private static final byte[] DOMAIN = "JARVIS-LANGUAGE-LIBRARY-V2".getBytes(StandardCharsets.US_ASCII);
     private static final int SHA256_BYTES = 32;
     private static final int SIGNATURE_BYTES = 64;
+    private static final int MANIFEST_BYTES = DOMAIN.length + 5 * Integer.BYTES + SHA256_BYTES;
+    static final int MAX_BUNDLE_BYTES = MANIFEST_BYTES + SIGNATURE_BYTES + MAX_JSON_BYTES;
+    private static final byte[] TRUST_KEY = keyBytes("6b36f4168dd4b534fd263011208fa5e7a38b1258a9a697d6ca92ec8489827db2");
 
-    static byte[] manifest(int version, int jsonLength, byte[] sha256) {
-        return ByteBuffer.allocate(DOMAIN.length + Integer.BYTES * 2 + SHA256_BYTES)
-                .put(DOMAIN).putInt(version).putInt(jsonLength).put(sha256).array();
+    static byte[] trustedKey() {
+        return TRUST_KEY.clone();
     }
 
-    static IntentEngine verify(PublicKey trustKey, int version, byte[] json, byte[] digest, byte[] signature)
+    static byte[] manifest(int schema, int minProtocol, int maxProtocol, int version, int jsonLength, byte[] digest) {
+        return ByteBuffer.allocate(MANIFEST_BYTES).put(DOMAIN).putInt(schema).putInt(minProtocol)
+                .putInt(maxProtocol).putInt(version).putInt(jsonLength).put(digest).array();
+    }
+
+    static IntentEngine verify(byte[] key, byte[] bundle, IntentEngine builtIn)
             throws GeneralSecurityException, JSONException, IOException {
-        if (version <= 0 || json.length == 0 || json.length > MAX_BYTES
-                || digest.length != SHA256_BYTES || signature.length != SIGNATURE_BYTES) {
-            throw new GeneralSecurityException("Invalid language library envelope");
+        if (bundle.length > MAX_BUNDLE_BYTES) throw new GeneralSecurityException("Library bundle too large");
+        try (var in = new DataInputStream(new ByteArrayInputStream(bundle))) {
+            byte[] domain = new byte[DOMAIN.length];
+            in.readFully(domain);
+            int schema = in.readInt(), min = in.readInt(), max = in.readInt(), version = in.readInt(), length = in.readInt();
+            if (!Arrays.equals(domain, DOMAIN) || schema != 1 || min < 1 || min > APP_PROTOCOL
+                    || max < APP_PROTOCOL || version <= 0 || length <= 0 || length > MAX_JSON_BYTES
+                    || bundle.length != MANIFEST_BYTES + SIGNATURE_BYTES + length) {
+                throw new GeneralSecurityException("Incompatible library bundle");
+            }
+            byte[] digest = new byte[SHA256_BYTES], signature = new byte[SIGNATURE_BYTES], json = new byte[length];
+            in.readFully(digest);
+            in.readFully(signature);
+            in.readFully(json);
+            byte[] manifest = manifest(schema, min, max, version, length, digest);
+            if (key.length != Ed25519.PUBLIC_KEY_SIZE || !Ed25519.validatePublicKeyFull(key, 0)
+                    || !Ed25519.verify(signature, 0, key, 0, manifest, 0, manifest.length)
+                    || !MessageDigest.isEqual(digest, sha256(json))) {
+                throw new GeneralSecurityException("Library signature or integrity check failed");
+            }
+            var library = CommandLibrary.load(new ByteArrayInputStream(json));
+            if (version != library.libraryVersion || !library.compatibleUpdateOf(builtIn)) {
+                throw new GeneralSecurityException("Incompatible routes in library");
+            }
+            return library;
         }
-        byte[] snapshot = json.clone();
-        byte[] expected = digest.clone();
-        var verifier = Signature.getInstance("Ed25519");
-        verifier.initVerify(trustKey);
-        verifier.update(manifest(version, snapshot.length, expected));
-        if (!verifier.verify(signature.clone())
-                || !MessageDigest.isEqual(expected, MessageDigest.getInstance("SHA-256").digest(snapshot))) {
-            throw new GeneralSecurityException("Language library integrity check failed");
-        }
-        var library = CommandLibrary.load(new ByteArrayInputStream(snapshot));
-        if (version != library.libraryVersion) throw new GeneralSecurityException("Language library version mismatch");
-        return library;
     }
 
-    /** Single-process activation and one-step rollback. The version floor survives rollback. */
-    static final class Slots {
-        private final PublicKey trustKey;
-        private IntentEngine active;
-        private IntentEngine previous;
-        private int highWater;
+    static byte[] sha256(byte[] bytes) throws GeneralSecurityException {
+        return MessageDigest.getInstance("SHA-256").digest(bytes);
+    }
 
-        Slots(PublicKey trustKey, IntentEngine builtIn) {
-            this.trustKey = trustKey;
-            active = builtIn;
-            highWater = builtIn.libraryVersion;
-        }
-
-        synchronized IntentEngine active() { return active; }
-        synchronized int highWater() { return highWater; }
-
-        synchronized void install(int version, byte[] json, byte[] digest, byte[] signature)
-                throws GeneralSecurityException, JSONException, IOException {
-            if (version <= highWater) throw new GeneralSecurityException("Stale language library version");
-            IntentEngine candidate = verify(trustKey, version, json, digest, signature);
-            previous = active;
-            active = candidate;
-            highWater = version;
-        }
-
-        synchronized boolean rollback() {
-            if (previous == null) return false;
-            active = previous;
-            previous = null;
-            return true;
-        }
+    private static byte[] keyBytes(String hex) {
+        byte[] raw = new byte[hex.length() / 2];
+        for (int i = 0; i < raw.length; i++) raw[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+        return raw;
     }
 }

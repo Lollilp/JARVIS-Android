@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="language_library_status">Библиотека команд · %1$d · последняя принятая %2$d</string>
+    <string name="language_library_fallback">Библиотека команд · %1$d · используется резерв. Последняя принятая %2$d</string>
+    <string name="language_library_damaged">Библиотека команд · %1$d · журнал повреждён, загрузка заблокирована</string>
+</resources>

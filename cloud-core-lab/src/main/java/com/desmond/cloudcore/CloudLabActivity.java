@@ -37,6 +37,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class CloudLabActivity extends Activity {
     private static final int MIC_PERMISSION = 1;
     private static final int EXPORT_REPORT = 2;
+    private static final int IMPORT_LIBRARY = 3;
     private static final VoiceExperiment.Lane[] LANES = VoiceExperiment.Lane.values();
     private static final String[] INTENT_PROFILES = {"Строгий", "Морфологический · основной кандидат", "Нечёткий"};
     private static final int[] INTENT_THRESHOLDS = {80, IntentEngine.DEFAULT_THRESHOLD, 90, 95};
@@ -47,12 +48,16 @@ public final class CloudLabActivity extends Activity {
     private final EnumMap<LabScore.Scenario, TrialStats[]> stats = new EnumMap<>(LabScore.Scenario.class);
     private final TrialRunner.Result[] lastResults = new TrialRunner.Result[LANES.length];
     private final VoiceExperiment.Observation[] lastExperiments = new VoiceExperiment.Observation[LANES.length];
-    private Spinner mode, condition, variant, intentThreshold, voiceExperiment;
+    private Spinner mode, condition, variant, intentThreshold, voiceExperiment, seriesEnvironment, seriesSpeech;
     private IntentEngine intentEngine;
+    private LanguageLibraryStore libraryStore;
+    private LanguageLibraryStore.Selection librarySelection;
+    private TestSeries testSeries;
     private Button record, play, run, viewTranscript, clear, export, editGatewayToken, saveGateway, loadGateway, forgetGateway;
+    private Button downloadLibrary, importLibrary, rollbackLibrary;
     private GatewayCredentials credentials;
     private EditText origin;
-    private TextView tokenStatus, prompt, state, pcmStatus, counters;
+    private TextView tokenStatus, prompt, state, pcmStatus, counters, libraryStatus;
     private AlertDialog tokenDialog, transcriptDialog;
     private String gatewayToken = "";
     private ManualCapture capture;
@@ -64,6 +69,8 @@ public final class CloudLabActivity extends Activity {
     private Run active;
     private long generation;
     private boolean visible, captureReady, stopping;
+    private boolean libraryBusy, choosingLibrary;
+    private final AtomicBoolean destroyed = new AtomicBoolean();
     private String message = "";
     private String pendingReport;
     private long reservedMicros;
@@ -102,13 +109,24 @@ public final class CloudLabActivity extends Activity {
                 .map(item -> item.title).toArray(String[]::new);
         condition = spinner(content, scenarios);
         prompt = label(content, "");
+        seriesEnvironment = spinner(content, Arrays.stream(TestSeries.Environment.values())
+                .map(value -> value.title).toArray(String[]::new));
+        seriesSpeech = spinner(content, Arrays.stream(TestSeries.Speech.values())
+                .map(value -> value.title).toArray(String[]::new));
+        IntentEngine builtIn;
         try (var input = getAssets().open(CommandLibrary.ASSET)) {
-            intentEngine = CommandLibrary.load(input);
+            builtIn = CommandLibrary.load(input);
         } catch (java.io.IOException | org.json.JSONException invalidLibrary) {
-            intentEngine = new IntentEngine(0, java.util.List.of());
+            builtIn = new IntentEngine(0, java.util.List.of());
         }
-        label(content, intentEngine.libraryVersion == 0 ? "Библиотека команд недоступна."
-                : "Adaptive Command Engine · библиотека " + intentEngine.libraryVersion);
+        libraryStore = new LanguageLibraryStore(getNoBackupFilesDir().toPath().resolve("language-library"),
+                builtIn, SignedLibraryUpdate.trustedKey());
+        librarySelection = libraryStore.current();
+        intentEngine = librarySelection.engine();
+        libraryStatus = label(content, "");
+        downloadLibrary = button(content, "Загрузить подписанную библиотеку", view -> updateLibrary(this::downloadUpdate));
+        importLibrary = button(content, "Импортировать пакет языка", view -> chooseLibrary());
+        rollbackLibrary = button(content, "Откатить библиотеку", view -> updateLibrary(libraryStore::rollback));
         intentThreshold = spinner(content, Arrays.stream(INTENT_THRESHOLDS)
                 .mapToObj(value -> "Порог нечёткой гипотезы · " + value + "%").toArray(String[]::new));
         intentThreshold.setSelection(1);
@@ -145,6 +163,7 @@ public final class CloudLabActivity extends Activity {
         clear = button(content, "Отменить и очистить", view -> {
             discard();
             stats.clear();
+            testSeries = null;
             pendingReport = null;
             reservedMicros = 0;
             message = "Сеанс очищен.";
@@ -221,6 +240,7 @@ public final class CloudLabActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        destroyed.set(true);
         worker.execute(vosk::close);
         worker.shutdown();
         timer.shutdown();
@@ -258,6 +278,8 @@ public final class CloudLabActivity extends Activity {
             label(columns, displayTranscript(recognition.raw()));
             label(columns, "После нормализации");
             label(columns, displayTranscript(recognition.normalized()));
+            IntentRouter.plan(item.intents()).ifPresent(route ->
+                    label(columns, "Маршрут диагностики · " + route.intentId()));
             if (experimental != null && LANES[i] == VoiceExperiment.Lane.NBEST) {
                 label(columns, "Нижние гипотезы · " + experimental.alternatives()
                         + (experimental.lowerNameOnly() ? " · точное имя найдено только ниже первого варианта" : "")
@@ -412,7 +434,7 @@ public final class CloudLabActivity extends Activity {
     }
 
     private void playClick() {
-        if (!visible || clip == null || capture != null || active != null) return;
+        if (!visible || libraryBusy || choosingLibrary || clip == null || capture != null || active != null) return;
         if (playback.isPlaying()) {
             playback.stop();
             message = "Прослушивание остановлено.";
@@ -423,7 +445,7 @@ public final class CloudLabActivity extends Activity {
     }
 
     private void recordClick() {
-        if (!visible || active != null || playback.isPlaying()) return;
+        if (!visible || libraryBusy || choosingLibrary || active != null || playback.isPlaying()) return;
         if (capture != null) {
             if (captureReady && !stopping) {
                 stopping = true;
@@ -476,7 +498,13 @@ public final class CloudLabActivity extends Activity {
     }
 
     private void startTrial() {
-        if (!visible || clip == null || capture != null || active != null || playback.isPlaying()) return;
+        if (!visible || libraryBusy || choosingLibrary || clip == null || capture != null || active != null
+                || playback.isPlaying()) return;
+        IntentEngine engine = intentEngine;
+        if (stats.isEmpty()) {
+            testSeries = TestSeries.start(TestSeries.Environment.values()[seriesEnvironment.getSelectedItemPosition()],
+                    TestSeries.Speech.values()[seriesSpeech.getSelectedItemPosition()], engine.libraryVersion);
+        }
         TrialRunner.Mode selected = selectedMode();
         var scenario = scenario();
         var profiles = TrialRunner.Variant.values();
@@ -499,7 +527,7 @@ public final class CloudLabActivity extends Activity {
                 if (experiment == VoiceExperiment.Selection.OFF) {
                     TrialRunner.run(selected, chosen, scenario, sample,
                             pcm -> vosk.recognize(context, pcm, job.cancelled::get),
-                            client, intentEngine, threshold, job.cancelled::get, result -> job.deliver(ui, () -> {
+                            client, engine, threshold, job.cancelled::get, result -> job.deliver(ui, () -> {
                                 if (visible && active == job && !job.cancelled.get()) update(scenario, result);
                             }));
                 } else {
@@ -508,7 +536,7 @@ public final class CloudLabActivity extends Activity {
                             (pcm, nbest) -> nbest ? vosk.alternatives(context, pcm, job.cancelled::get)
                                     : new VoskAlternatives.Decoded(vosk.recognize(context, pcm, job.cancelled::get),
                                             java.util.List.of()),
-                            intentEngine, threshold, job.cancelled::get, comparison::add);
+                            engine, threshold, job.cancelled::get, comparison::add);
                     job.deliver(ui, () -> {
                         if (!visible || active != job || job.cancelled.get()) return;
                         for (var row : comparison) {
@@ -545,11 +573,76 @@ public final class CloudLabActivity extends Activity {
         return rows[index];
     }
 
+    private interface LibraryAction {
+        LanguageLibraryStore.Selection run() throws IOException, java.security.GeneralSecurityException, org.json.JSONException;
+    }
+
+    private boolean canChangeLibrary() {
+        return !libraryBusy && !choosingLibrary && capture == null && clip == null && active == null
+                && !playback.isPlaying() && stats.isEmpty() && !librarySelection.damaged();
+    }
+
+    private LanguageLibraryStore.Selection downloadUpdate()
+            throws IOException, java.security.GeneralSecurityException, org.json.JSONException {
+        return libraryStore.update(() -> {
+            byte[] bundle = LibraryDownload.fetch();
+            if (destroyed.get()) throw new IOException("Cancelled library download");
+            return bundle;
+        });
+    }
+
+    private void chooseLibrary() {
+        if (!visible || !canChangeLibrary()) return;
+        try {
+            choosingLibrary = true;
+            var picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*");
+            startActivityForResult(picker, IMPORT_LIBRARY);
+        } catch (android.content.ActivityNotFoundException failure) {
+            choosingLibrary = false;
+            message = "Диалог выбора файла недоступен.";
+        }
+        render();
+    }
+
+    private void updateLibrary(LibraryAction action) {
+        if (!canChangeLibrary()) return;
+        libraryBusy = true;
+        message = "Проверка пакета языка…";
+        worker.execute(() -> {
+            LanguageLibraryStore.Selection updated;
+            String status;
+            try {
+                if (destroyed.get()) return;
+                updated = action.run();
+                status = "Активна библиотека " + updated.engine().libraryVersion + ".";
+            } catch (java.security.GeneralSecurityException | org.json.JSONException rejected) {
+                updated = libraryStore.current();
+                status = "Пакет отклонён. Проверьте подпись, совместимость и номер версии.";
+            } catch (IOException | SecurityException failure) {
+                updated = libraryStore.current();
+                status = "Не удалось получить или сохранить пакет. Доступно локальное распознавание.";
+            }
+            var selection = updated;
+            String finalStatus = status;
+            ui.post(() -> {
+                if (destroyed.get()) return;
+                libraryBusy = false;
+                librarySelection = selection;
+                intentEngine = selection.engine();
+                testSeries = null;
+                message = finalStatus;
+                render();
+            });
+        });
+        render();
+    }
+
     private void exportReport() {
         if (!visible || active != null || capture != null || playback.isPlaying() || stats.isEmpty()
                 || clip != null || pendingReport != null) return;
         try {
-            pendingReport = DiagnosticReport.create(stats, intentEngine.libraryVersion,
+            pendingReport = DiagnosticReport.create(stats, testSeries,
                     INTENT_THRESHOLDS[intentThreshold.getSelectedItemPosition()]);
             var file = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
@@ -564,6 +657,23 @@ public final class CloudLabActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == IMPORT_LIBRARY) {
+            choosingLibrary = false;
+            if (result == RESULT_OK && data != null && data.getData() != null) {
+                var selected = data.getData();
+                updateLibrary(() -> {
+                    byte[] packageBytes;
+                    try (var input = getContentResolver().openInputStream(selected)) {
+                        if (input == null) throw new IOException("Library document unavailable");
+                        packageBytes = LanguageLibraryStore.readLimited(input, SignedLibraryUpdate.MAX_BUNDLE_BYTES);
+                    }
+                    if (destroyed.get()) throw new IOException("Cancelled library import");
+                    return libraryStore.install(packageBytes);
+                });
+            }
+            render();
+            return;
+        }
         if (request != EXPORT_REPORT) return;
         String report = pendingReport;
         pendingReport = null;
@@ -601,13 +711,25 @@ public final class CloudLabActivity extends Activity {
         var scenario = scenario();
         boolean cloud = selectedMode() != TrialRunner.Mode.LOCAL;
         boolean playing = playback.isPlaying();
-        boolean busy = capture != null || active != null || playing;
+        boolean updating = libraryBusy || choosingLibrary;
+        boolean busy = capture != null || active != null || playing || updating;
         prompt.setText(scenario.reference.isEmpty() ? "Сохраняйте тишину." : "Фраза: «" + scenario.reference + "»");
         mode.setEnabled(!busy);
         voiceExperiment.setVisibility(cloud ? View.GONE : View.VISIBLE);
         voiceExperiment.setEnabled(!busy && stats.isEmpty());
         condition.setEnabled(!busy && clip == null);
+        seriesEnvironment.setEnabled(!busy && clip == null && stats.isEmpty());
+        seriesSpeech.setEnabled(!busy && clip == null && stats.isEmpty());
         intentThreshold.setEnabled(!busy && stats.isEmpty() && intentEngine.libraryVersion != 0);
+        if (librarySelection.damaged()) {
+            libraryStatus.setText(getString(R.string.language_library_damaged, intentEngine.libraryVersion));
+        } else {
+            int status = librarySelection.usingFallback() ? R.string.language_library_fallback : R.string.language_library_status;
+            libraryStatus.setText(getString(status, intentEngine.libraryVersion, librarySelection.highest()));
+        }
+        downloadLibrary.setEnabled(canChangeLibrary());
+        importLibrary.setEnabled(canChangeLibrary());
+        rollbackLibrary.setEnabled(canChangeLibrary() && librarySelection.canRollback());
         variant.setVisibility(cloud ? View.VISIBLE : View.GONE);
         origin.setVisibility(cloud ? View.VISIBLE : View.GONE);
         tokenStatus.setVisibility(cloud ? View.VISIBLE : View.GONE);
@@ -622,7 +744,7 @@ public final class CloudLabActivity extends Activity {
         forgetGateway.setEnabled(!busy);
         variant.setEnabled(!busy);
         origin.setEnabled(!busy);
-        record.setEnabled(active == null && !playing && (capture == null || captureReady && !stopping));
+        record.setEnabled(!updating && active == null && !playing && (capture == null || captureReady && !stopping));
         record.setText(capture == null ? "Записать фрагмент" : "Закончить запись");
         play.setEnabled(clip != null && capture == null && active == null);
         play.setText(playing ? "Остановить прослушивание" : "Прослушать фрагмент");

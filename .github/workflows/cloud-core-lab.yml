@@ -1,5 +1,5 @@
 name: JARVIS Cloud Core Lab
-run-name: JARVIS Cloud Core Lab 0.1.4 Adaptive Voice Intelligence ARM64
+run-name: JARVIS Cloud Core Lab 0.1.5 Dynamic Language Intelligence ARM64
 
 on:
   push:
@@ -27,7 +27,7 @@ jobs:
           git merge-base --is-ancestor "$base" HEAD
           git diff --exit-code "$base" HEAD -- app/ voice-core-lab/ tools/voice-core/ tools/voice-recognition/ \
             .github/workflows/voice-core-lab.yml docs/voice-core-lab.md docs/voice-recognition-p2.md
-          previous=9dfb9ffacdfefe3d937ef8d1bbbd089d6395b6bb
+          previous=9beb0b1820a806e2d3a38ad7313422d8a62b54ef
           git merge-base --is-ancestor "$previous" HEAD
           git diff --exit-code "$previous" HEAD -- cloud-core-gateway/ render.yaml \
             cloud-core-lab/signing-certificate.sha256 cloud-core-lab/verify-apk-certificate.sh \
@@ -86,16 +86,28 @@ jobs:
       - name: Upload signed APK and SHA-256
         uses: actions/upload-artifact@v7
         with:
-          name: JARVIS-Cloud-Core-Lab-0.1.4-ARM64-APK
+          name: JARVIS-Cloud-Core-Lab-0.1.5-ARM64-APK
           path: ${{ runner.temp }}/cloud-core-apk/
           if-no-files-found: error
           compression-level: 0
+          retention-days: 14
+      - name: Package the public signed language update
+        run: |
+          mkdir -p "$RUNNER_TEMP/language-update"
+          cp cloud-core-lab/commands/updates/latest.jarlib "$RUNNER_TEMP/language-update/"
+          (cd "$RUNNER_TEMP/language-update" && sha256sum latest.jarlib > SHA256SUMS.txt)
+      - name: Upload the public language update
+        uses: actions/upload-artifact@v7
+        with:
+          name: JARVIS-Cloud-Core-Lab-0.1.5-Language-v4
+          path: ${{ runner.temp }}/language-update/
+          if-no-files-found: error
           retention-days: 14
       - name: Upload gateway, JVM and Lint reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: jarvis-cloud-core-lab-0.1.4-reports
+          name: jarvis-cloud-core-lab-0.1.5-reports
           path: |
             ${{ runner.temp }}/gateway-tests.txt
             ${{ runner.temp }}/command-library-tests.txt
