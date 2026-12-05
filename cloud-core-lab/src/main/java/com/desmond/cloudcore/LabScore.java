@@ -12,16 +12,25 @@ final class LabScore {
         GREETING("Обычное приветствие", "привет джарвис"),
         SLOW("Медленное приветствие", "привет джарвис"),
         NOISE("Приветствие на фоне шума", "привет джарвис"),
-        INBOX("Фраза Smart Inbox", "джарвис сообщения"),
-        INBOX_NOISE("Фраза Smart Inbox в шуме", "джарвис сообщения"),
+        INBOX("Фраза Smart Inbox", "джарвис сообщения", IntentEngine.Intent.SMART_INBOX),
+        INBOX_NOISE("Фраза Smart Inbox в шуме", "джарвис сообщения", IntentEngine.Intent.SMART_INBOX),
         SIMILAR("Похожее имя", "привет дарвис"),
         NEGATION("Отрицание", "джарвис без сообщений"),
-        SILENCE("Тишина", "");
+        SILENCE("Тишина", ""),
+        INBOX_SINGULAR("Smart Inbox · единственное число", "джарвис сообщение", IntentEngine.Intent.SMART_INBOX),
+        INBOX_EXTRA("Smart Inbox · лишние слова", "джарвис покажи сообщения"),
+        INBOX_AMBIGUOUS("Smart Inbox · неоднозначная фраза", "джарвис сообщения или музыка");
 
         final String title, reference;
+        final IntentEngine.Intent expectedIntent;
         Scenario(String title, String reference) {
+            this(title, reference, IntentEngine.Intent.NONE);
+        }
+
+        Scenario(String title, String reference, IntentEngine.Intent expectedIntent) {
             this.title = title;
             this.reference = reference;
+            this.expectedIntent = expectedIntent;
         }
     }
 

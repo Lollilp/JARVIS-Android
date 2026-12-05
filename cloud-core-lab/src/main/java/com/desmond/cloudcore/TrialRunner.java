@@ -27,7 +27,16 @@ final class TrialRunner {
         @Override public String toString() { return "CloudReply[redacted]"; }
     }
 
-    record Result(Variant variant, LabScore.Recognition recognition, Error error, long totalMs, CloudReplyTimes cloud) {}
+    record Result(Variant variant, LabScore.Recognition recognition, IntentEngine.Decision intent,
+                  Error error, long totalMs, CloudReplyTimes cloud) {
+        static Result recognized(Variant variant, LabScore.Recognition recognition, long totalMs, CloudReplyTimes cloud) {
+            return new Result(variant, recognition, IntentEngine.classify(recognition.raw()), null, totalMs, cloud);
+        }
+
+        static Result failed(Variant variant, Error error, long totalMs) {
+            return new Result(variant, null, null, error, totalMs, null);
+        }
+    }
     record CloudReplyTimes(boolean mock, long providerMs, long gatewayMs,
                            long estimatedMicros, boolean fromProviderDuration, long reservedMicros) {
         CloudReplyTimes(CloudReply reply) {
@@ -47,9 +56,9 @@ final class TrialRunner {
                 Result localResult;
                 try {
                     var recognition = LabScore.evaluate(scenario, local.recognize(clip));
-                    localResult = new Result(null, recognition, null, elapsed(start), null);
+                    localResult = Result.recognized(null, recognition, elapsed(start), null);
                 } catch (Exception | LinkageError failure) {
-                    localResult = new Result(null, null, Error.LOCAL, elapsed(start), null);
+                    localResult = Result.failed(null, Error.LOCAL, elapsed(start));
                 }
                 if (!cancelled.getAsBoolean()) result.accept(localResult);
             }
@@ -61,11 +70,11 @@ final class TrialRunner {
                     CloudReply reply = cloud.recognize(clip, variant);
                     if (!cancelled.getAsBoolean()) {
                         var recognition = LabScore.evaluate(scenario, reply.text());
-                        result.accept(new Result(variant, recognition, null, elapsed(start), new CloudReplyTimes(reply)));
+                        result.accept(Result.recognized(variant, recognition, elapsed(start), new CloudReplyTimes(reply)));
                     }
                 } catch (CloudFailure failure) {
                     if (!cancelled.getAsBoolean()) {
-                        result.accept(new Result(variant, null, failure.error, elapsed(start), null));
+                        result.accept(Result.failed(variant, failure.error, elapsed(start)));
                     }
                     // Further requests after a failure need a new user decision.
                     return;

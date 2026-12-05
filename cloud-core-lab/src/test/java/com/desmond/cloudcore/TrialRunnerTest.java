@@ -70,6 +70,21 @@ public class TrialRunnerTest {
         assertTrue(results.get(0).recognition().score().exact());
         assertEquals(TrialRunner.Error.OFFLINE, results.get(1).error());
         assertNull(results.get(1).recognition());
+        assertNull(results.get(1).intent());
+    }
+
+    @Test public void compareReportsIndependentIntentDecisionsForLocalAndCloud() {
+        var results = new ArrayList<TrialRunner.Result>();
+        TrialRunner.run(TrialRunner.Mode.COMPARE, new TrialRunner.Variant[]{TrialRunner.Variant.NONE},
+                LabScore.Scenario.INBOX, clip(), pcm -> "Джарвис, сообщение.",
+                (pcm, variant) -> new TrialRunner.CloudReply("Джарвис, без сообщений", true, 0, 0, 0, false, 0),
+                () -> false, results::add);
+        assertEquals(2, results.size());
+        assertEquals(1, results.get(0).recognition().score().errors());
+        assertEquals(IntentEngine.Intent.SMART_INBOX, results.get(0).intent().intent());
+        assertEquals(IntentEngine.Intent.NONE, results.get(1).intent().intent());
+        assertEquals(IntentEngine.Reason.NEGATION, results.get(1).intent().reason());
+        assertTrue(results.get(1).cloud().mock());
     }
 
     @Test public void cloudSkipsLocalAndCancellationStopsOtherProfilesAndErasesAudio() {

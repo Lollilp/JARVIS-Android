@@ -212,6 +212,8 @@ public final class CloudLabActivity extends Activity {
         var body = new ScrollView(this);
         body.addView(columns);
         label(columns, lastScenario.title + (lastScenario.reference.isEmpty() ? "" : "\nЭталон: " + lastScenario.reference));
+        label(columns, "Ожидаемое намерение · " + (lastScenario.expectedIntent == IntentEngine.Intent.SMART_INBOX
+                ? "SMART_INBOX" : "нет команды"));
         for (int i = 0; i < lastResults.length; i++) {
             var item = lastResults[i];
             if (item == null) continue;
@@ -226,6 +228,10 @@ public final class CloudLabActivity extends Activity {
             label(columns, displayTranscript(recognition.raw()));
             label(columns, "После нормализации");
             label(columns, displayTranscript(recognition.normalized()));
+            var intent = item.intent();
+            label(columns, "Intent Engine · " + (intent.intent() == IntentEngine.Intent.SMART_INBOX
+                    ? "SMART_INBOX" : "отклонено"));
+            label(columns, intentReasonText(intent.reason()));
         }
         var dialog = new AlertDialog.Builder(this)
                 .setTitle("Текст последней пробы")
@@ -243,6 +249,19 @@ public final class CloudLabActivity extends Activity {
 
     private static String displayTranscript(String text) {
         return text.isEmpty() ? "⟨пустой результат⟩" : text;
+    }
+
+    private static String intentReasonText(IntentEngine.Reason reason) {
+        return switch (reason) {
+            case ALLOWED_PHRASE -> "Полная фраза совпала с разрешённой формой. Результат диагностики.";
+            case EMPTY -> "В ответе распознавателя нет слов.";
+            case NEGATION -> "Обнаружено отрицание.";
+            case NAME_REQUIRED -> "Первое слово должно быть «Джарвис».";
+            case COMMAND_MISSING -> "После имени нет команды.";
+            case EXTRA_WORDS -> "Во фразе есть лишние слова или несколько команд.";
+            case UNSUPPORTED_COMMAND -> "Команда после имени отсутствует в списке разрешённых.";
+            case AMBIGUOUS_FORM -> "Формат фразы неоднозначен. Проверьте знаки препинания и разделители.";
+        };
     }
 
     private void showGatewayTokenDialog() {
@@ -441,7 +460,7 @@ public final class CloudLabActivity extends Activity {
     private void update(LabScore.Scenario scenario, TrialRunner.Result result) {
         int index = result.variant() == null ? 0 : result.variant().ordinal() + 1;
         var rows = stats.computeIfAbsent(scenario, unused -> new TrialStats[PROFILES.length]);
-        if (rows[index] == null) rows[index] = new TrialStats();
+        if (rows[index] == null) rows[index] = new TrialStats(scenario);
         rows[index].add(result);
         lastResults[index] = result;
         var cloud = result.cloud();
@@ -498,12 +517,16 @@ public final class CloudLabActivity extends Activity {
                 summary.append(PROFILES[i]).append('\n');
                 if (data.done > 0) {
                     summary.append(String.format(Locale.ROOT,
-                            "Точно %d/%d · пусто %d · имя %d · вставка имени %d · ложная команда %d\n",
+                            "ASR точно %d/%d · пусто %d · имя %d · вставка имени %d · ложная фраза ASR %d\n",
                             data.exact, data.done, data.empty, data.names, data.inserted, data.falseCommands));
                     if (data.words > 0) summary.append(String.format(Locale.ROOT,
                             "WER %.1f%% (%d ошибок / %d слов) · ", data.werPercent(), data.errors, data.words));
                     else summary.append("WER — нет слов в эталоне · вставлено слов: ").append(data.errors).append('\n');
                     summary.append("Среднее ").append(data.elapsed / data.done).append(" мс\n");
+                    summary.append(String.format(Locale.ROOT,
+                            "Intent Accuracy %.1f%% (%d/%d) · ложный допуск %d · пропуск %d\n",
+                            data.intentAccuracyPercent(), data.intentCorrect, data.done,
+                            data.intentFalseAccepts, data.intentMisses));
                     if (i != 0) summary.append(String.format(Locale.ROOT,
                             "Провайдер %d мс · шлюз %d мс · сеть и клиент ≈ %d мс\n"
                                     + "Оценка $%.6f · по длительности API %d/%d\n",

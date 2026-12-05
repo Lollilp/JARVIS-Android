@@ -15,14 +15,14 @@ public class TrialStatsTest {
     }
 
     @Test public void countsEditsOnRecognitionsAndSeparatesEmptyFailureAndMock() {
-        var stats = new TrialStats();
+        var stats = new TrialStats(LabScore.Scenario.INBOX);
         stats.add(result(LabScore.Scenario.INBOX, "Джарвис, сообщения.", false));
         stats.add(result(LabScore.Scenario.INBOX, "Сообщения", false));
         stats.add(result(LabScore.Scenario.INBOX, "Дарвис сообщения", false));
         stats.add(result(LabScore.Scenario.INBOX, "Ну Джарвис, сообщения.", false));
         stats.add(result(LabScore.Scenario.INBOX, "", false));
         stats.add(result(LabScore.Scenario.INBOX, "Джарвис сообщения", true));
-        stats.add(new TrialRunner.Result(TrialRunner.Variant.NONE, null, TrialRunner.Error.TIMEOUT, 100, null));
+        stats.add(TrialRunner.Result.failed(TrialRunner.Variant.NONE, TrialRunner.Error.TIMEOUT, 100));
         assertEquals(5, stats.done);
         assertEquals(1, stats.exact);
         assertEquals(1, stats.empty);
@@ -34,22 +34,54 @@ public class TrialStatsTest {
         assertEquals(5 * 25, stats.elapsed);
         assertEquals(5 * 13, stats.estimates);
         assertEquals(5, stats.providerEstimates);
+        assertEquals(1, stats.intentCorrect);
+        assertEquals(0, stats.intentFalseAccepts);
+        assertEquals(4, stats.intentMisses);
     }
 
     @Test public void silenceHasUndefinedWerAndInsertionsCanPushWerAboveOneHundred() {
-        var silence = new TrialStats();
+        var silence = new TrialStats(LabScore.Scenario.SILENCE);
         silence.add(result(LabScore.Scenario.SILENCE, "Джарвис, сообщения", false));
         assertEquals(1, silence.falseCommands);
         assertEquals(1, silence.inserted);
         assertEquals(2, silence.errors);
         assertTrue(Double.isNaN(silence.werPercent()));
-        var inbox = new TrialStats();
+        assertEquals(1, silence.intentFalseAccepts);
+        var inbox = new TrialStats(LabScore.Scenario.INBOX);
         inbox.add(result(LabScore.Scenario.INBOX, "так вот прямо джарвис сообщения", false));
         assertEquals(150, inbox.werPercent(), 0);
     }
 
+    @Test public void inboxAliasImprovesIntentAccuracyWithoutChangingTranscriptionScores() {
+        var scenario = LabScore.Scenario.INBOX;
+        var stats = new TrialStats(scenario);
+        for (String text : new String[]{"Джарвис, сообщения", "Джарвис, сообщение", "джарвис сообщение",
+                "джарвис сообщения", "джарвис сообщение"}) {
+            stats.add(result(scenario, text, false));
+        }
+        assertEquals(2, stats.exact);
+        assertEquals(5, stats.names);
+        assertEquals(30, stats.werPercent(), 0);
+        assertEquals(5, stats.intentCorrect);
+        assertEquals(100, stats.intentAccuracyPercent(), 0);
+        assertEquals(0, stats.intentMisses);
+    }
+
+    @Test public void correctRejectionAndFalseAcceptanceAreSeparateFromTheAsrBaseline() {
+        var scenario = LabScore.Scenario.NEGATION;
+        var stats = new TrialStats(scenario);
+        assertTrue(Double.isNaN(stats.intentAccuracyPercent()));
+        stats.add(result(scenario, "Джарвис, без сообщений", false));
+        stats.add(result(scenario, "Джарвис, сообщение", false));
+        assertEquals(1, stats.intentCorrect);
+        assertEquals(1, stats.intentFalseAccepts);
+        assertEquals(0, stats.intentMisses);
+        assertEquals(0, stats.falseCommands);
+        assertEquals(50, stats.intentAccuracyPercent(), 0);
+    }
+
     private static TrialRunner.Result result(LabScore.Scenario scenario, String text, boolean mock) {
         var timing = new TrialRunner.CloudReplyTimes(mock, 4, 10, 13, true, 10_000);
-        return new TrialRunner.Result(TrialRunner.Variant.NONE, LabScore.evaluate(scenario, text), null, 25, timing);
+        return TrialRunner.Result.recognized(TrialRunner.Variant.NONE, LabScore.evaluate(scenario, text), 25, timing);
     }
 }
