@@ -17,3 +17,6 @@ include(":app")
 if (providers.gradleProperty("voiceCoreLab").orNull == "true") {
     include(":voice-core-lab")
 }
+if (providers.gradleProperty("cloudCoreLab").orNull == "true") {
+    include(":cloud-core-lab")
+}

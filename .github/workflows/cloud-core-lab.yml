@@ -1,0 +1,85 @@
+name: JARVIS Cloud Core Lab
+run-name: JARVIS Cloud Core Lab 0.1 ARM64
+
+on:
+  push:
+    branches: [jarvis-cloud-core-lab]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cloud-lab-apk:
+    if: github.ref == 'refs/heads/jarvis-cloud-core-lab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify isolation and the accepted P2 tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=2de8a5d7e8647ee52d15c561faf7292f302152e8
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --exit-code "$base" HEAD -- app/ voice-core-lab/ tools/voice-core/ tools/voice-recognition/ \
+            .github/workflows/voice-core-lab.yml docs/voice-core-lab.md docs/voice-recognition-p2.md
+      - name: Test gateway with loopback and simulated OpenAI
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s cloud-core-gateway -v 2>&1 | tee "$RUNNER_TEMP/gateway-tests.txt"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" ||
+            sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Fetch pinned Vosk assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cloud-core-assets"
+          curl --fail --location --retry 3 --max-time 180 \
+            https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip -o "$RUNNER_TEMP/cloud-core-vosk.zip"
+          (cd "$RUNNER_TEMP" && echo '961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4  cloud-core-vosk.zip' | sha256sum -c)
+          unzip -q "$RUNNER_TEMP/cloud-core-vosk.zip" -d "$RUNNER_TEMP/cloud-core-assets"
+          mv "$RUNNER_TEMP/cloud-core-assets/vosk-model-small-ru-0.22" "$RUNNER_TEMP/cloud-core-assets/ru-vosk"
+      - name: Run unit tests and Release Lint, build ARM64 release
+        run: |
+          ./gradlew --no-daemon -PcloudCoreLab=true -PcloudCoreAssets="$RUNNER_TEMP/cloud-core-assets" \
+            :cloud-core-lab:testDebugUnitTest :cloud-core-lab:lintRelease :cloud-core-lab:assembleRelease
+      - name: Sign and audit the isolated test APK
+        run: |
+          bash cloud-core-lab/package-apk.sh \
+            cloud-core-lab/build/outputs/apk/release/cloud-core-lab-release-unsigned.apk "$RUNNER_TEMP/cloud-core-apk"
+      - name: Upload signed APK and SHA-256
+        uses: actions/upload-artifact@v7
+        with:
+          name: JARVIS-Cloud-Core-Lab-0.1-ARM64-APK
+          path: ${{ runner.temp }}/cloud-core-apk/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Upload gateway, JVM and Lint reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: jarvis-cloud-core-lab-0.1-reports
+          path: |
+            ${{ runner.temp }}/gateway-tests.txt
+            cloud-core-lab/build/test-results/testDebugUnitTest/
+            cloud-core-lab/build/reports/lint-results-release.*
+          if-no-files-found: warn
+          retention-days: 14

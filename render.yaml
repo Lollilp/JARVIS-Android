@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: jarvis-cloud-core-lab
+    runtime: python
+    branch: jarvis-cloud-core-lab
+    plan: 0.5c-512mb
+    region: frankfurt
+    rootDir: cloud-core-gateway
+    autoDeployTrigger: "off"
+    numInstances: 1
+    buildCommand: python -m py_compile gateway.py render_start.py
+    startCommand: python render_start.py
+    healthCheckPath: /health
+    disk:
+      name: jarvis-budget
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.12
+      - key: PYTHONDONTWRITEBYTECODE
+        value: "1"
+      - key: PORT
+        value: "10000"
+      - key: LAB_BIND
+        value: 0.0.0.0
+      - key: LAB_BEHIND_HTTPS
+        value: "yes"
+      - key: LAB_PROVISION_LEDGER
+        value: initial-mock
+      - key: LAB_UPSTREAM
+        value: mock
+      - key: LAB_ENABLE_PAID_API
+        value: disabled
+      - key: LAB_BUDGET_MICROS
+        value: "5000000"
+      - key: LAB_TOKEN_SHA256
+        sync: false

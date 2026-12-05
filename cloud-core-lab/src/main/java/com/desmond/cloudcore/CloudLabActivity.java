@@ -1,0 +1,412 @@
+package com.desmond.cloudcore;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.pm.PackageManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.View;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.TextView;
+import java.util.EnumMap;
+import java.util.Locale;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public final class CloudLabActivity extends Activity {
+    private static final int MIC_PERMISSION = 1;
+    private static final String[] PROFILES = {"Vosk", "Без подсказок", "Язык ru", "Язык ru и имя"};
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
+    private final LocalVosk vosk = new LocalVosk();
+    private final EnumMap<LabScore.Scenario, Stats[]> stats = new EnumMap<>(LabScore.Scenario.class);
+    private Spinner mode, condition, variant;
+    private Button record, run, clear, saveGateway, loadGateway, forgetGateway;
+    private GatewayCredentials credentials;
+    private EditText origin, token;
+    private TextView prompt, state, counters;
+    private ManualCapture capture;
+    private PcmClip clip;
+    private Run active;
+    private long generation;
+    private boolean visible, stopping;
+    private String message = "";
+    private long reservedMicros;
+
+    private static final class Run {
+        final AtomicBoolean cancelled = new AtomicBoolean();
+        final CloudClient cloud;
+        Run(CloudClient cloud) { this.cloud = cloud; }
+        void cancel() {
+            cancelled.set(true);
+            cloud.cancel();
+        }
+    }
+
+    private static final class Stats {
+        long done, exact, names, inserted, falseCommands, errors, words, failures, mocked;
+        long elapsed, provider, gateway, transport, estimates, providerEstimates;
+        TrialRunner.Error recentFailure;
+    }
+
+    @Override public void onCreate(Bundle bundle) {
+        super.onCreate(bundle);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        var content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        content.setPadding(pad, pad, pad, pad);
+        var scroll = new ScrollView(this);
+        scroll.addView(content);
+        setContentView(scroll);
+        label(content, "Запишите тестовую фразу до 10 секунд. Обработка начнётся после нажатия отдельной кнопки.");
+        mode = spinner(content, new String[]{"Local · Vosk", "Cloud · шлюз", "Compare · Vosk и шлюз"});
+        String[] scenarios = java.util.Arrays.stream(LabScore.Scenario.values())
+                .map(item -> item.title).toArray(String[]::new);
+        condition = spinner(content, scenarios);
+        prompt = label(content, "");
+        variant = spinner(content, new String[]{"Без подсказок", "Язык ru", "Язык ru и имя", "Все три · три запроса"});
+        origin = field(content, "Адрес шлюза https://…", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        token = field(content, "Токен шлюза (64 символа)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        credentials = new GatewayCredentials(this);
+        origin.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence value, int start, int before, int count) {
+                token.getText().clear();
+            }
+            @Override public void afterTextChanged(Editable value) {}
+        });
+        saveGateway = button(content, "Сохранить шлюз в Keystore", view -> saveGateway());
+        loadGateway = button(content, "Загрузить сохранённый шлюз", view -> loadGateway());
+        forgetGateway = button(content, "Удалить сохранённый шлюз", view -> forgetGateway());
+        label(content, "Cloud и Compare отправляют только этот фрагмент. Используйте тестовые фразы без личных данных.");
+        record = button(content, "Записать фрагмент", view -> recordClick());
+        run = button(content, "Обработать фрагмент", view -> startTrial());
+        clear = button(content, "Отменить и очистить", view -> {
+            discard();
+            stats.clear();
+            reservedMicros = 0;
+            message = "Сеанс очищен.";
+            render();
+        });
+        state = label(content, "");
+        counters = label(content, "");
+        var callback = new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                render();
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+        };
+        mode.setOnItemSelectedListener(callback);
+        condition.setOnItemSelectedListener(callback);
+        variant.setOnItemSelectedListener(callback);
+    }
+
+    private static TextView label(LinearLayout layout, String text) {
+        TextView label = new TextView(layout.getContext());
+        label.setTextSize(16);
+        label.setText(text);
+        layout.addView(label);
+        return label;
+    }
+
+    private Spinner spinner(LinearLayout layout, String[] values) {
+        Spinner spinner = new Spinner(this);
+        var adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, values);
+        spinner.setAdapter(adapter);
+        layout.addView(spinner);
+        return spinner;
+    }
+
+    private EditText field(LinearLayout layout, String hint, int inputType) {
+        EditText field = new EditText(this);
+        field.setHint(hint);
+        field.setInputType(inputType);
+        field.setSingleLine(true);
+        field.setSaveEnabled(false);
+        field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        field.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        layout.addView(field);
+        return field;
+    }
+
+    private Button button(LinearLayout layout, String title, View.OnClickListener listener) {
+        Button button = new Button(this);
+        button.setText(title);
+        button.setOnClickListener(listener);
+        layout.addView(button);
+        return button;
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        visible = true;
+        render();
+    }
+
+    @Override protected void onPause() {
+        visible = false;
+        discard();
+        message = "";
+        super.onPause();
+    }
+
+    @Override protected void onStop() {
+        token.getText().clear();
+        super.onStop();
+    }
+
+    @Override protected void onDestroy() {
+        worker.execute(vosk::close);
+        worker.shutdown();
+        timer.shutdown();
+        super.onDestroy();
+    }
+
+    private void saveGateway() {
+        try {
+            credentials.save(new GatewayCredentials.Values(
+                    origin.getText().toString().strip(), token.getText().toString().strip()));
+            message = "Адрес и токен сохранены в зашифрованном виде.";
+        } catch (Exception failure) {
+            message = "Сохранение недоступно. Проверьте адрес, токен и блокировку экрана.";
+        }
+        render();
+    }
+
+    private void loadGateway() {
+        try {
+            GatewayCredentials.Values values = credentials.load();
+            origin.setText(values.origin());
+            token.setText(values.token());
+            message = "Сохранённый шлюз загружен.";
+        } catch (Exception failure) {
+            message = "Загрузка недоступна. Введите адрес и токен заново.";
+        }
+        render();
+    }
+
+    private void forgetGateway() {
+        token.getText().clear();
+        try {
+            credentials.forget();
+            message = "Сохранённый шлюз удалён.";
+        } catch (Exception failure) {
+            message = "Удаление не подтверждено. Очистите хранилище приложения в настройках Android.";
+        }
+        render();
+    }
+
+    private void discard() {
+        generation++;
+        if (capture != null) capture.discard();
+        stopping = capture != null;
+        if (clip != null) {
+            clip.close();
+            clip = null;
+        }
+        if (active != null) active.cancel();
+    }
+
+    private void recordClick() {
+        if (!visible || active != null) return;
+        if (capture != null) {
+            if (!stopping) {
+                stopping = true;
+                capture.finishClip();
+                message = "Завершение захвата…";
+                render();
+            }
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC_PERMISSION);
+            message = "После разрешения нажмите кнопку записи ещё раз.";
+            render();
+            return;
+        }
+        if (clip != null) clip.close();
+        clip = null;
+        long id = ++generation;
+        capture = new ManualCapture(result -> ui.post(() -> captureFinished(id, result)));
+        message = "Запись. Произнесите тестовую фразу.";
+        new Thread(capture, "cloud-lab-capture").start();
+        ui.postDelayed(() -> {
+            if (id == generation && capture != null) capture.finishClip();
+        }, 10_500);
+        render();
+    }
+
+    private void captureFinished(long id, ManualCapture.Result result) {
+        capture = null;
+        stopping = false;
+        if (!visible || generation != id) {
+            if (result.clip() != null) result.clip().close();
+        } else {
+            clip = result.clip();
+            message = clip != null ? "Фрагмент готов."
+                    : result.failed() ? "Ошибка микрофона." : "Фрагмент короче 250 мс.";
+        }
+        render();
+    }
+
+    private void startTrial() {
+        if (!visible || clip == null || capture != null || active != null) return;
+        TrialRunner.Mode selected = selectedMode();
+        var scenario = scenario();
+        var profiles = TrialRunner.Variant.values();
+        int index = variant.getSelectedItemPosition();
+        var chosen = index == profiles.length ? profiles : new TrialRunner.Variant[]{profiles[index]};
+        var client = new CloudClient(origin.getText().toString().strip(), token.getText().toString().strip(), timer);
+        Run job = new Run(client);
+        active = job;
+        PcmClip sample = clip;
+        clip = null;
+        message = "Обработка…";
+        var context = getApplicationContext();
+        worker.execute(() -> {
+            try {
+                TrialRunner.run(selected, chosen, scenario, sample,
+                        pcm -> vosk.recognize(context, pcm, job.cancelled::get),
+                        client, job.cancelled::get, result -> ui.post(() -> {
+                            if (visible && active == job && !job.cancelled.get()) update(scenario, result);
+                        }));
+            } finally {
+                ui.post(() -> {
+                    if (active != job) return;
+                    active = null;
+                    if (visible) message = job.cancelled.get() ? "Сеанс очищен." : "Проба завершена.";
+                    render();
+                });
+            }
+        });
+        render();
+    }
+
+    private void update(LabScore.Scenario scenario, TrialRunner.Result result) {
+        Stats[] rows = stats.computeIfAbsent(scenario, unused -> new Stats[]{new Stats(), new Stats(), new Stats(), new Stats()});
+        Stats row = rows[result.variant() == null ? 0 : result.variant().ordinal() + 1];
+        if (result.error() != null) {
+            row.failures++;
+            row.recentFailure = result.error();
+            return;
+        }
+        var cloud = result.cloud();
+        if (cloud != null && cloud.mock()) {
+            row.mocked++;
+            return;
+        }
+        row.recentFailure = null;
+        var score = result.score();
+        row.done++;
+        if (score.exact()) row.exact++;
+        if (score.name()) row.names++;
+        if (score.insertedName()) row.inserted++;
+        if (score.falseCommand()) row.falseCommands++;
+        row.errors += score.errors();
+        row.words += score.referenceWords();
+        row.elapsed += result.totalMs();
+        if (cloud != null) {
+            row.provider += cloud.providerMs();
+            row.gateway += cloud.gatewayMs();
+            row.transport += Math.max(0L, result.totalMs() - cloud.gatewayMs());
+            row.estimates += cloud.estimatedMicros();
+            if (cloud.fromProviderDuration()) row.providerEstimates++;
+            reservedMicros = Math.max(reservedMicros, cloud.reservedMicros());
+        }
+    }
+
+    private LabScore.Scenario scenario() {
+        return LabScore.Scenario.values()[condition.getSelectedItemPosition()];
+    }
+
+    private TrialRunner.Mode selectedMode() {
+        return TrialRunner.Mode.values()[mode.getSelectedItemPosition()];
+    }
+
+    private void render() {
+        if (run == null || !visible) return;
+        var scenario = scenario();
+        boolean cloud = selectedMode() != TrialRunner.Mode.LOCAL;
+        boolean busy = capture != null || active != null;
+        prompt.setText(scenario.reference.isEmpty() ? "Сохраняйте тишину." : "Фраза: «" + scenario.reference + "»");
+        mode.setEnabled(!busy);
+        condition.setEnabled(!busy && clip == null);
+        variant.setVisibility(cloud ? View.VISIBLE : View.GONE);
+        origin.setVisibility(cloud ? View.VISIBLE : View.GONE);
+        token.setVisibility(cloud ? View.VISIBLE : View.GONE);
+        saveGateway.setVisibility(cloud ? View.VISIBLE : View.GONE);
+        loadGateway.setVisibility(cloud && credentials.hasSaved() ? View.VISIBLE : View.GONE);
+        forgetGateway.setVisibility(cloud && credentials.hasSaved() ? View.VISIBLE : View.GONE);
+        saveGateway.setEnabled(!busy);
+        loadGateway.setEnabled(!busy);
+        forgetGateway.setEnabled(!busy);
+        variant.setEnabled(!busy);
+        origin.setEnabled(!busy);
+        token.setEnabled(!busy);
+        record.setEnabled(active == null && !stopping);
+        record.setText(capture == null ? "Записать фрагмент" : "Закончить запись");
+        run.setEnabled(clip != null && !busy);
+        run.setText(cloud ? "Обработать и отправить в шлюз" : "Обработать локально");
+        clear.setEnabled(capture != null || active != null || clip != null || !stats.isEmpty());
+        state.setText(clip == null ? message : String.format(Locale.ROOT, "%s %.2f с.",
+                message, clip.length / (2.0 * PcmClip.RATE)));
+        StringBuilder summary = new StringBuilder();
+        Stats[] rows = stats.get(scenario);
+        if (rows != null) {
+            for (int i = 0; i < rows.length; i++) {
+                Stats data = rows[i];
+                if (data.done + data.mocked + data.failures == 0) continue;
+                summary.append(PROFILES[i]).append('\n');
+                if (data.done > 0) {
+                    summary.append(String.format(Locale.ROOT,
+                            "Точно %d/%d · имя %d · вставка имени %d · ложная команда %d\n",
+                            data.exact, data.done, data.names, data.inserted, data.falseCommands));
+                    if (data.words > 0) summary.append(String.format(Locale.ROOT,
+                            "WER %.1f%% · ", 100.0 * data.errors / data.words));
+                    summary.append("Среднее ").append(data.elapsed / data.done).append(" мс\n");
+                    if (i != 0) summary.append(String.format(Locale.ROOT,
+                            "Провайдер %d мс · шлюз %d мс · сеть и клиент ≈ %d мс\n"
+                                    + "Оценка $%.6f · по длительности API %d/%d\n",
+                            data.provider / data.done, data.gateway / data.done, data.transport / data.done,
+                            data.estimates / 1e6, data.providerEstimates, data.done));
+                }
+                if (data.mocked > 0) summary.append("Имитация API, без оценки точности: ").append(data.mocked).append('\n');
+                if (data.failures > 0) summary.append("Ошибки: ").append(data.failures).append(' ')
+                        .append(errorText(data.recentFailure)).append('\n');
+                summary.append('\n');
+            }
+        }
+        if (reservedMicros > 0) summary.append(String.format(Locale.ROOT, "Резерв шлюза $%.3f", reservedMicros / 1e6));
+        counters.setText(summary);
+    }
+
+    private static String errorText(TrialRunner.Error error) {
+        if (error == null) return "";
+        return switch (error) {
+            case CONFIG -> "Проверьте HTTPS, сертификат и токен.";
+            case OFFLINE -> "Шлюз недоступен. Проверьте подключение.";
+            case TIMEOUT -> "Время ожидания истекло.";
+            case AUTH -> "Шлюз отклонил токен.";
+            case BUDGET -> "Лимит расходов исчерпан.";
+            case RATE -> "Слишком много запросов в минуту.";
+            case API -> "Ошибка шлюза или провайдера.";
+            case RESPONSE -> "Некорректный ответ шлюза.";
+            case LOCAL -> "Ошибка локального Vosk.";
+        };
+    }
+}
