@@ -36,7 +36,7 @@ final class RussianWakeEngine {
     }
     private final java.util.Set<String> tdPhrases;
     private final String tdGrammar;
-    private static String tdGrammar(java.util.Set<String> phrases)throws Exception{
+    static String tdGrammar(java.util.Set<String> phrases)throws Exception{
         JSONArray a=new JSONArray(GRAMMAR);for(String phrase:phrases)a.put(phrase);return a.toString();
     }
     private final Context context;
@@ -55,6 +55,7 @@ final class RussianWakeEngine {
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "russian-asr"));
     private final float[] window = new float[WINDOW];
     private int length;
+    private long vadSamples;
     private long generation, pendingGeneration;
     private Future<String> pending;
     private final VoiceDiagnostics diagnostics;
@@ -193,7 +194,7 @@ final class RussianWakeEngine {
 
     void releaseStream() {
         finish(pendingMetrics, ASR_STALE);
-        active = false; generation++; length = 0; lastDictation=null;
+        active = false; generation++; length = 0; vadSamples = 0; lastDictation=null;
         Arrays.fill(window, 0f);
         if (!closed) vad.reset();
     }
@@ -207,7 +208,7 @@ final class RussianWakeEngine {
         // Start with a fresh VAD window; never reinterpret an older command or buffered segment.
         if(!java.util.Objects.equals(lastDictation,dictation)){
             finish(pendingMetrics, ASR_STALE);
-            lastDictation=dictation;generation++;length=0;Arrays.fill(window,0f);vad.reset();
+            lastDictation=dictation;generation++;length=0;vadSamples=0;Arrays.fill(window,0f);vad.reset();
         }
         if (pending != null && pending.isDone()) {
             String hit;
@@ -240,12 +241,20 @@ final class RussianWakeEngine {
             Session session = diagnostics == null ? null : diagnostics.session();
             try {
                 vad.acceptWaveform(window);
+                vadSamples += WINDOW;
             } catch (RuntimeException | LinkageError error) {
                 record(session, VAD_ERROR);
                 throw error;
             }
             while (!vad.empty()) {
-                float[] speech = vad.front().getSamples();
+                var segment = vad.front();
+                float[] speech = segment.getSamples();
+                if (session != null) {
+                    session.segmentEmitted();
+                    long tail = vadSamples - segment.getStart() - speech.length;
+                    if (tail >= 0 && tail <= RATE * 60L)
+                        session.timing(Timing.VAD_END_ESTIMATE, tail * 1000 / RATE);
+                }
                 vad.pop();
                 // Drop overloaded or long segments rather than queue ambient audio.
                 Event disposition = segmentDisposition(pending != null, speech.length);
@@ -280,78 +289,83 @@ final class RussianWakeEngine {
                             }
                             return null;
                         }
-                        long start = System.nanoTime();
-                        String free = decodeCommand(pcm, null, metrics);
-                        String hit=null;
-                        boolean hf=TdHandsFree.armed();
-                        if(hf)TdHandsFree.segment();
-                        boolean otherCandidate=(customHealthy&&commands.candidate(free))||(timerHealthy&&timers.candidate(free))||(alarmHealthy&&alarms.candidate(free));
-                        boolean customConflict=TdHandsFree.alias(free)&&otherCandidate;
-                        boolean inbox=hf&&TdHandsFree.inboxMode()&&TdHandsFree.allowed(context);
-                        boolean inboxAttempt=false;
-                        if (metrics != null && customConflict && TdHandsFree.CHECK.equals(TdHandsFree.canonical(free))) {
-                            recordCurrent(metrics, INBOX_CONFLICT);
-                        }
-                        if(tdPhrases.contains(free)&&(!TdHandsFree.alias(free)||hf)&&!customConflict){
-                            TdHandsFree.asrStatus("CANDIDATE");
-                            try{
-                                String restricted=decodeCommand(pcm,tdGrammar,metrics);hit=TdHandsFree.match(free,restricted);
-                                if (TdHandsFree.CHECK.equals(hit)) recordCurrent(metrics, INBOX_EXACT);
-                                if(hit==null&&inbox&&TdHandsFree.CHECK.equals(TdHandsFree.canonical(free))){
-                                    inboxAttempt=true;
-                                    if(!otherCommand(restricted))hit=TdHandsFree.inboxReadMatch(free,restricted);
-                                    recordCurrent(metrics, hit == null ? INBOX_REJECTED : INBOX_FALLBACK);
-                                }
-                                if (hit == null && !inboxAttempt && TdHandsFree.CHECK.equals(TdHandsFree.canonical(free))) {
-                                    recordCurrent(metrics, INBOX_REJECTED);
-                                }
-                                TdHandsFree.asrStatus(hit==null?"REJECTED":inboxAttempt?"INBOX_CHECK_MATCHED":"MATCHED");
-                            }catch(Exception|LinkageError ignored){
-                                hit=null;
-                                if (TdHandsFree.CHECK.equals(TdHandsFree.canonical(free))) recordCurrent(metrics, INBOX_REJECTED);
-                                TdHandsFree.asrStatus("GRAMMAR_ERROR");
-                            }
-                        }else if(RussianWakeGate.allowed(free)){
-                            recordCurrent(metrics, GATE_CANDIDATE);
-                            hit=RussianWakeGate.command(free,decodeCommand(pcm,GRAMMAR,metrics));
-                            recordCurrent(metrics, hit == null ? GATE_MISMATCH : GATE_MATCH);
-                        }else if(customHealthy&&commands.candidate(free)){
-                            try{
-                                hit=commands.match(free,decodeCommand(pcm,customGrammar,metrics));
-                            }catch(Exception|LinkageError err){
-                                customHealthy=false;
-                                L.i("CUSTOM_RULES_DISABLED decode="+err.getClass().getSimpleName());
-                            }
-                        }else if(timerHealthy&&timers.candidate(free)){
-                            try{hit=timers.match(free,decodeCommand(pcm,timerGrammar,metrics));}
-                            catch(Exception|LinkageError err){timerHealthy=false;L.i("TIMER_RULES_DISABLED decode="+err.getClass().getSimpleName());}
-                        }else if(alarmHealthy&&alarms.candidate(free)){
-                            try{hit=alarms.match(free,decodeCommand(pcm,alarmGrammar,metrics));}
-                            catch(Exception|LinkageError err){alarmHealthy=false;L.i("ALARM_RULES_DISABLED decode="+err.getClass().getSimpleName());}
-                        }
-                        if(hit==null&&inbox&&!otherCandidate&&!RussianWakeGate.allowed(free)&&!tdPhrases.contains(free)&&TdHandsFree.inboxReadCandidate(free)){
-                            inboxAttempt=true;TdHandsFree.asrStatus("INBOX_CHECK_CANDIDATE");
-                            try{
-                                String restricted=decodeCommand(pcm,tdGrammar,metrics);
-                                if(tdPhrases.contains(restricted)&&!otherCommand(restricted)&&TdHandsFree.inboxMode()&&TdHandsFree.allowed(context))hit=TdHandsFree.inboxReadMatch(free,restricted);
-                                recordCurrent(metrics, hit == null ? INBOX_REJECTED : INBOX_FALLBACK);
-                                TdHandsFree.asrStatus(hit==null?"INBOX_CHECK_REJECTED":"INBOX_CHECK_MATCHED");
-                            }catch(Exception|LinkageError ignored){
-                                recordCurrent(metrics, INBOX_REJECTED);
-                                TdHandsFree.asrStatus("INBOX_CHECK_GRAMMAR_ERROR");
-                            }
-                        }
-                        if (metrics != null && hit == null && !free.isEmpty() && !RussianWakeGate.allowed(free)) {
-                            recordCurrent(metrics, GATE_NO_RULE);
-                        }
-                        if(hf&&hit==null&&!inboxAttempt&&!tdPhrases.contains(free)&&free.startsWith("джарвис "))TdHandsFree.asrStatus("NO_SUPPORTED_PHRASE");
-                        L.i("RU_ASR_STATS decodeMs="+(System.nanoTime()-start)/1000000+" matched="+(hit!=null));
-                        return hit;
+                        return decodeRoutedCommand(pcm, metrics);
                     } finally { Arrays.fill(pcm,(short)0); }
                 });
             }
         }
         return null;
+    }
+
+    private String decodeRoutedCommand(short[] pcm, Operation metrics) throws Exception {
+        long start = System.nanoTime();
+        String free = decodeCommand(pcm, null, metrics);
+        String hit=null;
+        boolean hf=TdHandsFree.armed();
+        if(hf)TdHandsFree.segment();
+        boolean otherCandidate=(customHealthy&&commands.candidate(free))||(timerHealthy&&timers.candidate(free))||(alarmHealthy&&alarms.candidate(free));
+        boolean customConflict=TdHandsFree.alias(free)&&otherCandidate;
+        boolean inbox=hf&&TdHandsFree.inboxMode()&&TdHandsFree.allowed(context);
+        boolean inboxAttempt=false;
+        if (metrics != null && TdHandsFree.CHECK.equals(TdHandsFree.canonical(free))) {
+            if (customConflict) recordCurrent(metrics, INBOX_CONFLICT);
+            if (!tdPhrases.contains(free)) recordCurrent(metrics, INBOX_PHRASE_UNAVAILABLE);
+        }
+        if(tdPhrases.contains(free)&&(!TdHandsFree.alias(free)||hf)&&!customConflict){
+            TdHandsFree.asrStatus("CANDIDATE");
+            try{
+                String restricted=decodeCommand(pcm,tdGrammar,metrics);hit=TdHandsFree.match(free,restricted);
+                if (TdHandsFree.CHECK.equals(hit)) recordCurrent(metrics, INBOX_EXACT);
+                if(hit==null&&inbox&&TdHandsFree.CHECK.equals(TdHandsFree.canonical(free))){
+                    inboxAttempt=true;
+                    if(!otherCommand(restricted))hit=TdHandsFree.inboxReadMatch(free,restricted);
+                    recordCurrent(metrics, hit == null ? INBOX_REJECTED : INBOX_FALLBACK);
+                }
+                if (hit == null && !inboxAttempt && TdHandsFree.CHECK.equals(TdHandsFree.canonical(free))) {
+                    recordCurrent(metrics, INBOX_REJECTED);
+                }
+                TdHandsFree.asrStatus(hit==null?"REJECTED":inboxAttempt?"INBOX_CHECK_MATCHED":"MATCHED");
+            }catch(Exception|LinkageError ignored){
+                hit=null;
+                if (TdHandsFree.CHECK.equals(TdHandsFree.canonical(free))) recordCurrent(metrics, INBOX_REJECTED);
+                TdHandsFree.asrStatus("GRAMMAR_ERROR");
+            }
+        }else if(RussianWakeGate.allowed(free)){
+            recordCurrent(metrics, GATE_CANDIDATE);
+            hit=RussianWakeGate.command(free,decodeCommand(pcm,GRAMMAR,metrics));
+            recordCurrent(metrics, hit == null ? GATE_MISMATCH : GATE_MATCH);
+        }else if(customHealthy&&commands.candidate(free)){
+            try{
+                hit=commands.match(free,decodeCommand(pcm,customGrammar,metrics));
+            }catch(Exception|LinkageError err){
+                customHealthy=false;
+                L.i("CUSTOM_RULES_DISABLED decode="+err.getClass().getSimpleName());
+            }
+        }else if(timerHealthy&&timers.candidate(free)){
+            try{hit=timers.match(free,decodeCommand(pcm,timerGrammar,metrics));}
+            catch(Exception|LinkageError err){timerHealthy=false;L.i("TIMER_RULES_DISABLED decode="+err.getClass().getSimpleName());}
+        }else if(alarmHealthy&&alarms.candidate(free)){
+            try{hit=alarms.match(free,decodeCommand(pcm,alarmGrammar,metrics));}
+            catch(Exception|LinkageError err){alarmHealthy=false;L.i("ALARM_RULES_DISABLED decode="+err.getClass().getSimpleName());}
+        }
+        if(hit==null&&inbox&&!otherCandidate&&!RussianWakeGate.allowed(free)&&!tdPhrases.contains(free)&&TdHandsFree.inboxReadCandidate(free)){
+            inboxAttempt=true;TdHandsFree.asrStatus("INBOX_CHECK_CANDIDATE");
+            try{
+                String restricted=decodeCommand(pcm,tdGrammar,metrics);
+                if(tdPhrases.contains(restricted)&&!otherCommand(restricted)&&TdHandsFree.inboxMode()&&TdHandsFree.allowed(context))hit=TdHandsFree.inboxReadMatch(free,restricted);
+                recordCurrent(metrics, hit == null ? INBOX_REJECTED : INBOX_FALLBACK);
+                TdHandsFree.asrStatus(hit==null?"INBOX_CHECK_REJECTED":"INBOX_CHECK_MATCHED");
+            }catch(Exception|LinkageError ignored){
+                recordCurrent(metrics, INBOX_REJECTED);
+                TdHandsFree.asrStatus("INBOX_CHECK_GRAMMAR_ERROR");
+            }
+        }
+        if (metrics != null && hit == null && !free.isEmpty() && !RussianWakeGate.allowed(free)) {
+            recordCurrent(metrics, GATE_NO_RULE);
+        }
+        if(hf&&hit==null&&!inboxAttempt&&!tdPhrases.contains(free)&&free.startsWith("джарвис "))TdHandsFree.asrStatus("NO_SUPPORTED_PHRASE");
+        L.i("RU_ASR_STATS decodeMs="+(System.nanoTime()-start)/1000000+" matched="+(hit!=null));
+        return hit;
     }
 
     static Event segmentDisposition(boolean busy, int samples) {
@@ -397,6 +411,10 @@ final class RussianWakeEngine {
     }
 
     private String decode(short[] pcm, String grammar) throws Exception {
+        return decode(model, pcm, grammar);
+    }
+
+    static String decode(Model model, short[] pcm, String grammar) throws Exception {
         StringBuilder out = new StringBuilder();
         try (Recognizer rec = grammar != null ? new Recognizer(model,RATE,grammar) : new Recognizer(model,RATE)) {
             short[] chunk = new short[4000];

@@ -106,4 +106,20 @@
     <string name="voice_diag_return_capture_error">Reacquisition failed</string>
     <string name="voice_diag_return_timeout">Reacquisition timed out</string>
     <string name="voice_diag_return_cancelled">Attempt replaced</string>
+    <string name="voice_diag_trial_start">Mark a trial (12 s)</string>
+    <string name="voice_diag_trial_active">Trial in progress</string>
+    <string name="voice_diag_histogram">%1$s · p50 %2$s · p95 %3$s · n=%4$d</string>
+    <string name="voice_diag_bucket">≤ %1$d ms</string>
+    <string name="voice_diag_bucket_overflow">&gt; 20000 ms</string>
+    <string name="voice_diag_trial_marked">Trial marked</string>
+    <string name="voice_diag_trial_no_segment">Marked trial without a segment</string>
+    <string name="voice_diag_trial_one_segment">Marked trial with one segment</string>
+    <string name="voice_diag_trial_multiple_segments">Marked trial with multiple segments</string>
+    <string name="voice_diag_timing_vad_end_estimate">VAD boundary to emission (estimate)</string>
+    <string name="voice_diag_timing_asr_queue">ASR worker queue</string>
+    <string name="voice_diag_timing_asr_result">ASR submission to result consumption</string>
+    <string name="voice_diag_timing_controller_queue">Controller queue</string>
+    <string name="voice_diag_timing_sound_start">Playback request to start</string>
+    <string name="voice_diag_timing_mic_return">Microphone reacquisition to live capture</string>
+    <string name="voice_diag_inbox_phrase_unavailable">Exact Inbox phrase unavailable in the loaded grammar</string>
 </resources>

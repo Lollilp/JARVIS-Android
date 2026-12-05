@@ -25,6 +25,7 @@ import com.desmond.gptwake.R
 import com.desmond.gptwake.VoiceDiagnostics.Capture
 import com.desmond.gptwake.VoiceDiagnostics.Event
 import com.desmond.gptwake.VoiceDiagnostics.Stage
+import com.desmond.gptwake.VoiceDiagnostics.Timing
 import com.desmond.gptwake.WakeService
 
 @Composable
@@ -39,6 +40,7 @@ internal fun VoiceDiagnosticsEntry(russian: Boolean) {
             onToggle = { WakeService.controller()?.setVoiceDiagnostics(it) },
             onReset = { WakeService.controller()?.resetVoiceDiagnostics() },
             onClose = { open = false },
+            onMarkTrial = { WakeService.controller()?.markVoiceDiagnosticTrial() },
         )
     }
 }
@@ -50,6 +52,7 @@ internal fun VoiceDiagnosticsPanel(
     onToggle: (Boolean) -> Unit,
     onReset: () -> Unit,
     onClose: () -> Unit,
+    onMarkTrial: () -> Unit = {},
 ) {
     val snapshot = ui.snapshot
     var expanded by remember { mutableStateOf<Stage?>(null) }
@@ -81,6 +84,12 @@ internal fun VoiceDiagnosticsPanel(
                 if (snapshot == null) {
                     Text(stringResource(R.string.voice_diag_off))
                 } else {
+                    if (russian) {
+                        TextButton(onClick = onMarkTrial, enabled = !snapshot.trialActive()) {
+                            Text(stringResource(if (snapshot.trialActive()) R.string.voice_diag_trial_active
+                                                else R.string.voice_diag_trial_start))
+                        }
+                    }
                     for (stage in Stage.values()) {
                         val applicable = russian || stage in listOf(Stage.MIC, Stage.SOUND, Stage.REACQUIRE)
                         val event = snapshot.last(stage)
@@ -104,6 +113,14 @@ internal fun VoiceDiagnosticsPanel(
                                     -1 -> stringResource(R.string.voice_diag_vocab_pending)
                                     else -> stringResource(R.string.voice_diag_vocab, ui.vocabulary)
                                 })
+                            }
+                            for (timing in Timing.values()) {
+                                val samples = snapshot.timingCount(timing)
+                                if (timing.stage() != stage || samples == 0L) continue
+                                val p50 = bucketLabel(snapshot.timingUpperMs(timing, 50))
+                                val p95 = bucketLabel(snapshot.timingUpperMs(timing, 95))
+                                Text(stringResource(R.string.voice_diag_histogram,
+                                    stringResource(timingLabel(timing)), p50, p95, samples))
                             }
                             for (entry in Event.values()) {
                                 val relevant = entry.stage() == stage ||
@@ -157,6 +174,10 @@ private fun eventLabel(event: Event): Int = when (event) {
     Event.VAD_SHORT -> R.string.voice_diag_vad_short
     Event.VAD_LONG -> R.string.voice_diag_vad_long
     Event.VAD_BUSY -> R.string.voice_diag_vad_busy
+    Event.TRIAL_MARKED -> R.string.voice_diag_trial_marked
+    Event.TRIAL_NO_SEGMENT -> R.string.voice_diag_trial_no_segment
+    Event.TRIAL_ONE_SEGMENT -> R.string.voice_diag_trial_one_segment
+    Event.TRIAL_MULTIPLE_SEGMENTS -> R.string.voice_diag_trial_multiple_segments
     Event.VAD_ERROR -> R.string.voice_diag_vad_error
     Event.ASR_SUBMITTED -> R.string.voice_diag_asr_submitted
     Event.ASR_RUNNING -> R.string.voice_diag_asr_running
@@ -184,6 +205,7 @@ private fun eventLabel(event: Event): Int = when (event) {
     Event.INBOX_EXACT -> R.string.voice_diag_inbox_exact
     Event.INBOX_FALLBACK -> R.string.voice_diag_inbox_fallback
     Event.INBOX_REJECTED -> R.string.voice_diag_inbox_rejected
+    Event.INBOX_PHRASE_UNAVAILABLE -> R.string.voice_diag_inbox_phrase_unavailable
     Event.INBOX_CONFLICT -> R.string.voice_diag_inbox_conflict
     Event.INBOX_DISPATCH -> R.string.voice_diag_inbox_dispatch
     Event.INBOX_ALLOWED -> R.string.voice_diag_inbox_allowed
@@ -224,4 +246,19 @@ private fun eventLabel(event: Event): Int = when (event) {
     Event.RETURN_CAPTURE_ERROR -> R.string.voice_diag_return_capture_error
     Event.RETURN_TIMEOUT -> R.string.voice_diag_return_timeout
     Event.RETURN_CANCELLED -> R.string.voice_diag_return_cancelled
+}
+
+@Composable
+private fun bucketLabel(upper: Int): String =
+    if (upper == -2) stringResource(R.string.voice_diag_bucket_overflow)
+    else stringResource(R.string.voice_diag_bucket, upper)
+
+@StringRes
+private fun timingLabel(timing: Timing): Int = when (timing) {
+    Timing.VAD_END_ESTIMATE -> R.string.voice_diag_timing_vad_end_estimate
+    Timing.ASR_QUEUE -> R.string.voice_diag_timing_asr_queue
+    Timing.ASR_RESULT -> R.string.voice_diag_timing_asr_result
+    Timing.CONTROLLER_QUEUE -> R.string.voice_diag_timing_controller_queue
+    Timing.SOUND_START -> R.string.voice_diag_timing_sound_start
+    Timing.MIC_RETURN -> R.string.voice_diag_timing_mic_return
 }

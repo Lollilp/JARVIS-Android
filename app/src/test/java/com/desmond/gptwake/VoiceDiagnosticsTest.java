@@ -87,9 +87,51 @@ public class VoiceDiagnosticsTest {
     }
 
     @Test public void snapshotSchemaAllowsOnlyNumericCountersAndFixedCodes() {
-        Set<Class<?>> allowed = Set.of(long[].class, VoiceDiagnostics.Event[].class);
+        Set<Class<?>> allowed = Set.of(long[].class, long[][].class, boolean.class, VoiceDiagnostics.Event[].class);
         for (Field field : VoiceDiagnostics.Snapshot.class.getDeclaredFields()) {
             assertTrue(allowed.contains(field.getType()));
         }
+    }
+    @Test public void explicitTrialsCountSilenceAndMultipleSegmentsOnlyInTheirOwnWindow() {
+        var diagnostics = new VoiceDiagnostics();
+        diagnostics.setEnabled(true);
+        var session = diagnostics.session();
+        session.segmentEmitted();
+        assertEquals(0, diagnostics.snapshot().count(TRIAL_MARKED));
+        var silent = session.markTrial();
+        assertTrue(diagnostics.snapshot().trialActive());
+        assertEquals(0, session.markTrial());
+        session.finishTrial(silent);
+        assertEquals(1, diagnostics.snapshot().count(TRIAL_NO_SEGMENT));
+        var split = session.markTrial();
+        session.segmentEmitted();
+        session.segmentEmitted();
+        session.finishTrial(silent);
+        assertTrue(diagnostics.snapshot().trialActive());
+        session.finishTrial(split);
+        assertEquals(1, diagnostics.snapshot().count(TRIAL_MULTIPLE_SEGMENTS));
+        diagnostics.reset();
+        session.finishTrial(split);
+        assertEquals(0, diagnostics.snapshot().count(TRIAL_MULTIPLE_SEGMENTS));
+    }
+
+    @Test public void estimatedAndMeasuredTimingsHaveSeparateBoundedBuckets() {
+        var diagnostics = new VoiceDiagnostics();
+        diagnostics.setEnabled(true);
+        var session = diagnostics.session();
+        var estimate = VoiceDiagnostics.Timing.VAD_END_ESTIMATE;
+        var measured = VoiceDiagnostics.Timing.ASR_RESULT;
+        session.timing(estimate, 501);
+        session.timing(estimate, 701);
+        session.timing(estimate, 20001);
+        session.timing(measured, 40);
+        var snap = diagnostics.snapshot();
+        assertEquals(3, snap.timingCount(estimate));
+        assertEquals(800, snap.timingUpperMs(estimate, 50));
+        assertEquals(-2, snap.timingUpperMs(estimate, 95));
+        assertEquals(50, snap.timingUpperMs(measured, 95));
+        diagnostics.setEnabled(false);
+        session.timing(measured, 20);
+        assertNull(diagnostics.snapshot());
     }
 }

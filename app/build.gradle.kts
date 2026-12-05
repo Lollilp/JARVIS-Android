@@ -39,11 +39,11 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.desmond.gptwake.jarvis24tdlibbeta504"
+        applicationId = "com.desmond.gptwake.jarvis24tdlibbeta505"
         minSdk = 32
         targetSdk = 36
-        versionCode = 43
-        versionName = "2.4-tdlib-beta5.0.4"
+        versionCode = 44
+        versionName = "2.4-tdlib-beta5.0.5-voice-benchmark"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += "arm64-v8a"
@@ -60,6 +60,16 @@ android {
     sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/tdlib/jniLibs").get().asFile)
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/tdlib/assets").get().asFile)
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("tools/fixtures/japanese"))
+    sourceSets.getByName("androidTest").java.srcDir(rootProject.file("tools/voice-stability"))
+    providers.gradleProperty("voiceStabilityFixtures").orNull?.let { fixtureDirectory ->
+        sourceSets.getByName("androidTest").assets.srcDir(rootProject.file(fixtureDirectory))
+    }
+
+    // Instrument the exact non-debuggable APK distributed for the benchmark.
+    if (providers.gradleProperty("voiceBenchmarkReleaseTests").orNull == "true") {
+        testBuildType = "release"
+    }
+    sourceSets.getByName("test").java.srcDir(rootProject.file("tools/voice-stability"))
 
     buildFeatures {
         viewBinding = false

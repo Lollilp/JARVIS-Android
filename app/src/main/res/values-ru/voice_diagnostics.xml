@@ -106,4 +106,20 @@
     <string name="voice_diag_return_capture_error">Ошибка повторного захвата</string>
     <string name="voice_diag_return_timeout">Тайм-аут повторного захвата</string>
     <string name="voice_diag_return_cancelled">Попытка заменена</string>
+    <string name="voice_diag_trial_start">Отметить пробу (12 с)</string>
+    <string name="voice_diag_trial_active">Идёт проба</string>
+    <string name="voice_diag_histogram">%1$s · p50 %2$s · p95 %3$s · n=%4$d</string>
+    <string name="voice_diag_bucket">≤ %1$d мс</string>
+    <string name="voice_diag_bucket_overflow">&gt; 20000 мс</string>
+    <string name="voice_diag_trial_marked">Попытка отмечена</string>
+    <string name="voice_diag_trial_no_segment">В отмеченной попытке сегментов нет</string>
+    <string name="voice_diag_trial_one_segment">В отмеченной попытке один сегмент</string>
+    <string name="voice_diag_trial_multiple_segments">В отмеченной попытке несколько сегментов</string>
+    <string name="voice_diag_timing_vad_end_estimate">От границы VAD до выдачи сегмента (оценка)</string>
+    <string name="voice_diag_timing_asr_queue">Ожидание воркера ASR</string>
+    <string name="voice_diag_timing_asr_result">От передачи в ASR до получения результата</string>
+    <string name="voice_diag_timing_controller_queue">Очередь контроллера</string>
+    <string name="voice_diag_timing_sound_start">От запроса звука до запуска</string>
+    <string name="voice_diag_timing_mic_return">От запроса возврата до живого захвата</string>
+    <string name="voice_diag_inbox_phrase_unavailable">Точная фраза недоступна в загруженной грамматике Inbox</string>
 </resources>

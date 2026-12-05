@@ -72,6 +72,14 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     public void resetVoiceDiagnostics() { diagnostics.reset(); }
 
+    public void markVoiceDiagnosticTrial() {
+        VoiceDiagnostics.Session session = diagnostics.session();
+        if (session == null || state != State.KWS_LISTENING
+                || WakeWordStore.read(ctx).language != WakeLanguage.RUSSIAN) return;
+        long trial = session.markTrial();
+        if (trial != 0) later(() -> session.finishTrial(trial), 12000);
+    }
+
     public WakeController(Context c) {
         this(c, new KwsEngine(), EXEC, new WakeFeedback(c));
     }
@@ -187,7 +195,10 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     @Override
     public void onKeyword(String hit, VoiceDiagnostics.Session session) {
+        long queued = session == null ? 0 : System.nanoTime();
         post(() -> {
+            if (session != null) session.timing(VoiceDiagnostics.Timing.CONTROLLER_QUEUE,
+                    (System.nanoTime() - queued) / 1_000_000L);
             if (state != State.KWS_LISTENING) {
                 VoiceDiagnostics.record(session, VoiceDiagnostics.Event.HIT_IGNORED);
                 L.i("KWS_HIT_IGNORED state=" + state);

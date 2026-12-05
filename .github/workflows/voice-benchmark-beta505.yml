@@ -1,0 +1,175 @@
+name: JARVIS Beta 5.0.5 Voice Benchmark
+
+on:
+  push:
+    branches:
+      - jarvis-beta5.0.5-voice-stability
+
+concurrency:
+  group: voice-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    if: github.ref == 'refs/heads/jarvis-beta5.0.5-voice-stability'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check the benchmark base and protected source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=94103ad7af8eae51397f1fa48ec34b3fc3251292
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --exit-code "$base" HEAD -- app/src/main/AndroidManifest.xml app/src/main/assets \
+            'app/src/main/java/com/desmond/gptwake/Td*.java' \
+            'app/src/main/java/com/desmond/gptwake/Telegram*.java' \
+            app/src/main/java/com/desmond/gptwake/RussianWakeGate.java \
+            app/src/main/java/com/desmond/gptwake/WakeService.java \
+            app/src/main/java/com/desmond/gptwake/WakeFeedback.java \
+            tools/generate-inbox-voice.py tools/generate-jarvis-greeting.py tools/generate-clock-voice.py
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0" || sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0"
+      - name: Validate Gradle configuration before native compilation
+        run: ./gradlew --no-daemon :app:tasks --all
+      - name: Build pinned TDLib and OpenSSL for ARM64
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y gperf php-cli ninja-build perl make
+          sdkmanager "ndk;28.2.13676358" "cmake;3.22.1" "platforms;android-34"
+          bash tools/build-tdlib-android.sh
+          test -s app/build/generated/tdlib/java/org/drinkless/tdlib/JsonClient.java
+          test -s app/build/generated/tdlib/jniLibs/arm64-v8a/libtdjsonjava.so
+      - name: Fetch pinned offline Vosk Russian model
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ru-model" app/src/main/assets/ru-vosk
+          curl --fail --location --retry 3 --max-time 180 https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip -o "$RUNNER_TEMP/ru-model/model.zip"
+          (cd "$RUNNER_TEMP/ru-model" && echo '961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4  model.zip' | sha256sum -c)
+          sha256sum "$RUNNER_TEMP/ru-model/model.zip" | tee model-archive-sha256.txt
+          unzip -q "$RUNNER_TEMP/ru-model/model.zip" -d "$RUNNER_TEMP/ru-model"
+          cp -a "$RUNNER_TEMP/ru-model/vosk-model-small-ru-0.22/." app/src/main/assets/ru-vosk/
+          test -f app/src/main/assets/ru-vosk/am/final.mdl
+          test -f app/src/main/assets/ru-vosk/graph/HCLr.fst
+      - name: Generate local Russian greeting
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng ffmpeg
+          python3 tools/generate-jarvis-greeting.py
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Generate test-only PCM and verify the replay tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install -r tools/requirements-voice-stability.txt
+          PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tools/voice-stability
+          voice_dir="$RUNNER_TEMP/benchmark-voices"
+          mkdir -p "$voice_dir"
+          revision="$(python -c 'import json; print(json.load(open("tools/fixtures/russian/manifest.json"))["piper_voice_revision"])')"
+          for voice in denis dmitri; do
+            for ext in onnx onnx.json; do
+              file="ru_RU-$voice-medium.$ext"
+              curl --fail --location --retry 3 --max-time 180 \
+                "https://huggingface.co/rhasspy/piper-voices/resolve/$revision/ru/ru_RU/$voice/medium/$file" \
+                -o "$voice_dir/$voice-$file"
+            done
+          done
+          bash tools/voice-stability/fetch-espeak.sh "$RUNNER_TEMP/benchmark-espeak"
+          python tools/generate_russian_fixtures.py --voices "$voice_dir" \
+            --espeak "$RUNNER_TEMP/benchmark-espeak/bin/espeak-ng" --out "$RUNNER_TEMP/benchmark-pcm"
+      - name: Generate offline speech from the pinned Dmitri model
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CLOCK_VOICE_DIR="$RUNNER_TEMP/clock-voice"
+          mkdir -p "$CLOCK_VOICE_DIR"
+          for ext in onnx onnx.json; do
+            file="ru_RU-dmitri-medium.$ext"
+            cp "$RUNNER_TEMP/benchmark-voices/dmitri-$file" "$CLOCK_VOICE_DIR/$file"
+          done
+          python tools/generate-clock-voice.py | tee clock-voice-report.txt
+          python tools/generate-inbox-voice.py | tee inbox-voice-report.txt
+          test "$(find app/src/main/res/raw -name 'clock_*.wav' | wc -l)" -eq 84
+      - name: Run unit tests and release Lint
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            log="$RUNNER_TEMP/gradle-attempt-$attempt.log"
+            rm -rf app/build/reports/tests/testDebugUnitTest
+            if ./gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            if ! grep -Eq 'Received status code 429|Too Many Requests|HTTP response code: 429' "$log" && ! grep -rEq 'Server returned HTTP response code: 429' app/build/reports/tests/testDebugUnitTest; then
+              exit 1
+            fi
+            sleep "$((60 * attempt))"
+          done
+      - name: Build the release target and its instrumentation APK
+        run: |
+          ./gradlew --no-daemon -PvoiceBenchmarkReleaseTests=true \
+            -PvoiceStabilityFixtures="$RUNNER_TEMP/benchmark-pcm" :app:assembleRelease :app:assembleReleaseAndroidTest
+      - name: Sign both APKs and verify package IDs, permissions and asset isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test_apk="$(find app/build/outputs/apk/androidTest/release -name '*.apk' -print -quit)"
+          test -n "$test_apk"
+          bash tools/voice-stability/package-benchmark.sh app/build/outputs/apk/release/app-release-unsigned.apk \
+            "$test_apk" "$RUNNER_TEMP/voice-benchmark"
+      - name: Upload the smartphone APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: JARVIS-Beta5.0.5-Voice-Benchmark-APK
+          path: ${{ runner.temp }}/voice-benchmark/application/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - name: Upload the instrumentation APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: JARVIS-Beta5.0.5-Voice-Benchmark-Instrumentation
+          path: ${{ runner.temp }}/voice-benchmark/instrumentation/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - name: Upload verification reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: JARVIS-Beta5.0.5-Voice-Benchmark-Reports
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            tdlib-build-info.txt
+            clock-voice-report.txt
+            inbox-voice-report.txt
+            model-archive-sha256.txt
+            app/build/reports/lint-results-release.*
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/testDebugUnitTest/

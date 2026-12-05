@@ -1,0 +1,96 @@
+package com.desmond.gptwake;
+
+import android.content.Context;
+import com.k2fsa.sherpa.onnx.Vad;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Set;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.vosk.Model;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34)
+public class RussianGateOracleParityTest {
+    private static final String WAKE = "привет джарвис", INBOX = "джарвис сообщения";
+    private static final String NEAR_INBOX = "джарвис сообщени";
+    private static final Set<String> SUPPORTED = Set.of(INBOX, TdHandsFree.CHECK, TdHandsFree.REPLY);
+    private static final List<String> TEXTS = List.of("", "[unk]", "джарвис", WAKE,
+            "привет джар вис", "привет тебя весь", "Привет, Джарвис", "джарвис время",
+            INBOX, TdHandsFree.CHECK, NEAR_INBOX, "джарвис почта", "джарвис не проверяй сообщения",
+            "джарвис без сообщений", "джарвис ответ", TdHandsFree.REPLY);
+
+    @Test public void oracleMatchesProductionRouteAndGrammarForStableTestStates() throws Exception {
+        for (Set<String> vocabulary : List.of(SUPPORTED, Set.of(TdHandsFree.CHECK), Set.<String>of())) {
+            String builtIn = RussianGateOracle.grammar(), telegram = RussianWakeEngine.tdGrammar(vocabulary);
+            for (boolean armed : new boolean[]{false, true}) {
+                for (boolean allowed : new boolean[]{false, true}) {
+                    boolean inbox = armed && allowed;
+                    try (var handsFree = mockStatic(TdHandsFree.class, CALLS_REAL_METHODS)) {
+                        handsFree.when(TdHandsFree::armed).thenReturn(armed);
+                        handsFree.when(TdHandsFree::inboxMode).thenReturn(armed);
+                        handsFree.when(() -> TdHandsFree.allowed(null)).thenReturn(allowed);
+                        for (String free : TEXTS) {
+                            for (String restricted : TEXTS) {
+                                String route = RussianGateOracle.candidate(free, vocabulary, armed, inbox);
+                                String expected = RussianGateOracle.match(route, free, restricted, vocabulary, inbox);
+                                List<String> grammars = new ArrayList<>();
+                                String actual = decode(vocabulary, (pcm, grammar) -> {
+                                    grammars.add(grammar);
+                                    return grammar == null ? free : restricted;
+                                });
+                                assertEquals(switch (route) {
+                                    case "built-in" -> Arrays.asList(null, builtIn);
+                                    case "telegram", "fallback" -> Arrays.asList(null, telegram);
+                                    default -> Arrays.asList((String) null);
+                                }, grammars);
+                                assertEquals(expected, classify(actual));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test public void nearInboxRejectsRevokedAccessBetweenFreeDecodeAndDispatchCandidate() throws Exception {
+        try (var handsFree = mockStatic(TdHandsFree.class, CALLS_REAL_METHODS)) {
+            handsFree.when(TdHandsFree::armed).thenReturn(true);
+            handsFree.when(TdHandsFree::inboxMode).thenReturn(true);
+            handsFree.when(() -> TdHandsFree.allowed(null)).thenReturn(true, false);
+            String actual = decode(SUPPORTED, (pcm, grammar) -> grammar == null ? NEAR_INBOX : INBOX);
+            assertNull(actual);
+        }
+    }
+
+    private static String decode(Set<String> vocabulary, RussianWakeEngine.Decoder decoder) throws Exception {
+        var constructor = RussianWakeEngine.class.getDeclaredConstructor(Context.class, Model.class, Vad.class,
+                CommandSnapshot.class, String.class, TimerCatalog.class, String.class, AlarmCatalog.class,
+                String.class, Set.class, String.class, VoiceDiagnostics.class, int.class);
+        constructor.setAccessible(true);
+        String builtIn = RussianGateOracle.grammar();
+        var engine = constructor.newInstance(null, null, null, CommandSnapshot.empty(), builtIn,
+                TimerCatalog.empty(), builtIn, AlarmCatalog.empty(), builtIn, vocabulary,
+                RussianWakeEngine.tdGrammar(vocabulary), null, vocabulary.size());
+        var field = RussianWakeEngine.class.getDeclaredField("commandDecoder");
+        field.setAccessible(true);
+        field.set(engine, decoder);
+        var method = RussianWakeEngine.class.getDeclaredMethod("decodeRoutedCommand", short[].class,
+                VoiceDiagnostics.Operation.class);
+        method.setAccessible(true);
+        return (String) method.invoke(engine, new short[0], null);
+    }
+
+    private static String classify(String hit) {
+        if (hit == null) return "none";
+        if (WAKE.equals(hit)) return "wake";
+        return TdHandsFree.CHECK.equals(hit) ? "inbox" : "other";
+    }
+}

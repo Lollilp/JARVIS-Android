@@ -1,0 +1,4 @@
+-r requirements-native.txt
+piper-tts==1.8.0
+onnxruntime==1.32.0
+vosk==0.3.45
