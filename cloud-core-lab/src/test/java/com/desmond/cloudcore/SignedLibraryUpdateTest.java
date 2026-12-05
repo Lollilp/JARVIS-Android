@@ -29,7 +29,7 @@ public class SignedLibraryUpdateTest {
 
     @Test public void publicChannelBundleVerifiesWithTheProductionPinAndExtendsMorphology() throws Exception {
         byte[] bytes;
-        try (var source = getClass().getResourceAsStream("/latest.jarlib")) {
+        try (var source = getClass().getResourceAsStream("/library-v5.jarlib")) {
             assertNotNull(source);
             bytes = LanguageLibraryStore.readLimited(source, SignedLibraryUpdate.MAX_BUNDLE_BYTES);
         }
@@ -54,7 +54,7 @@ public class SignedLibraryUpdateTest {
         String regression = "джарвис покажи новое сообщение";
         assertEquals(IntentEngine.Reason.UNSUPPORTED_COMMAND,
                 store.current().engine().evaluate(regression, 85)[1].decision().reason());
-        var v5 = store.install(publicBundle("latest.jarlib")).engine();
+        var v5 = store.install(publicBundle("library-v5.jarlib")).engine();
         var score = LabScore.evaluate(LabScore.Scenario.INBOX_DYNAMIC_V4, regression).score();
         assertEquals(2, score.errors());
         assertEquals(4, score.referenceWords());
@@ -66,11 +66,11 @@ public class SignedLibraryUpdateTest {
         }
         assertEquals(4, store.rollback().engine().libraryVersion);
         assertEquals(5, store.current().highest());
-        assertThrows(GeneralSecurityException.class, () -> store.install(publicBundle("latest.jarlib")));
+        assertThrows(GeneralSecurityException.class, () -> store.install(publicBundle("library-v5.jarlib")));
     }
 
     @Test public void v5RunsIndependentPositiveAndNegativeAgreementCasesAcrossTheFourIntents() throws Exception {
-        var v5 = SignedLibraryUpdate.verify(SignedLibraryUpdate.trustedKey(), publicBundle("latest.jarlib"), builtIn());
+        var v5 = SignedLibraryUpdate.verify(SignedLibraryUpdate.trustedKey(), publicBundle("library-v5.jarlib"), builtIn());
         var positive = java.util.Map.of("прочитай непрочитанное сообщение", "SMART_INBOX",
                 "проверь входящее сообщение", "SMART_INBOX", "скажи текущее время", "SHOW_TIME",
                 "подскажи текущую дату", "SHOW_DATE", "назови сегодняшнюю дату", "SHOW_DATE",
@@ -94,7 +94,8 @@ public class SignedLibraryUpdateTest {
         for (var item : negatives.entrySet()) {
             var outcomes = v5.evaluate(item.getKey(), 80);
             assertFalse(item.getKey(), IntentRouter.plan(outcomes).isPresent());
-            for (var outcome : outcomes) {
+            for (int i = 0; i < IntentEngine.Profile.SEMANTIC.ordinal(); i++) {
+                var outcome = outcomes[i];
                 assertEquals(item.getKey(), item.getValue(), outcome.decision().reason());
                 assertEquals(IntentEngine.Intent.NONE, outcome.decision().intent());
             }

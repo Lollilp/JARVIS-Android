@@ -31,7 +31,10 @@ final class LabScore {
         INBOX_DYNAMIC_V4("Smart Inbox · покажи новые сообщения (V4+)", "джарвис покажи новые сообщения", IntentEngine.Intent.SMART_INBOX),
         INBOX_CONFLICT("Конфликт · сообщения или заряд", "джарвис сообщения или заряд батареи"),
         INBOX_DYNAMIC_V5("Smart Inbox · покажи новое сообщение (V5)", "джарвис покажи новое сообщение", IntentEngine.Intent.SMART_INBOX),
-        INBOX_AGREEMENT_NEGATIVE("Несогласованная форма · новое сообщения", "джарвис покажи новое сообщения");
+        INBOX_AGREEMENT_NEGATIVE("Несогласованная форма · новое сообщения", "джарвис покажи новое сообщения"),
+        SEMANTIC_INBOX("Семантика · открой список сообщений", "джарвис открой список сообщений", IntentEngine.Intent.SMART_INBOX),
+        SEMANTIC_CLARIFY("Уточнение · сообщи текущие данные", "джарвис сообщи текущие данные"),
+        SEMANTIC_ACTION_BLOCKED("Неизвестное действие · удали входящие", "джарвис удали входящие");
 
         final String title, reference;
         final IntentEngine.Intent expectedIntent;

@@ -8,9 +8,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Compares complete transcripts in three diagnostic profiles. Has no command dispatcher. */
+/** Compares complete transcripts in diagnostic profiles. Has no command dispatcher. */
 final class IntentEngine {
-    enum Profile { STRICT, MORPHOLOGICAL, FUZZY }
+    enum Profile { STRICT, MORPHOLOGICAL, FUZZY, SEMANTIC }
     record Intent(String id) {
         static final Intent NONE = new Intent("NONE");
         static final Intent SMART_INBOX = new Intent("SMART_INBOX");
@@ -19,7 +19,8 @@ final class IntentEngine {
     enum Reason {
         ALLOWED_PHRASE, INFLECTED_FORM, SYNONYM, ALTERNATIVE, PHONETIC_FORM, EMPTY, NEGATION,
         NAME_REQUIRED, COMMAND_MISSING, EXTRA_WORDS, UNSUPPORTED_COMMAND, AMBIGUOUS_FORM, TOO_LONG,
-        CONFLICT, FUZZY_CANDIDATE, FUZZY_AMBIGUOUS, LIBRARY_UNAVAILABLE
+        CONFLICT, FUZZY_CANDIDATE, FUZZY_AMBIGUOUS, LIBRARY_UNAVAILABLE,
+        AGREEMENT_MISMATCH, CLARIFICATION_REQUIRED, SEMANTIC_HYPOTHESIS, PROFILE_UNAVAILABLE
     }
 
     record Decision(Intent intent, Reason reason) {}
@@ -41,10 +42,19 @@ final class IntentEngine {
     private static final Set<String> CONJUNCTIONS = Set.of("и", "или", "либо");
     private final Map<String, List<Phrase>> index = new HashMap<>();
     private final List<Phrase> fuzzyTargets = new ArrayList<>();
+    private final Set<String> agreementMismatches;
+    private final SemanticProfile semantic;
     final int libraryVersion;
 
     IntentEngine(int libraryVersion, List<Phrase> phrases) {
+        this(libraryVersion, phrases, Set.of(), List.of());
+    }
+
+    IntentEngine(int libraryVersion, List<Phrase> phrases, Set<String> agreementMismatches,
+                 List<SemanticProfile.Frame> frames) {
         this.libraryVersion = libraryVersion;
+        this.agreementMismatches = Set.copyOf(agreementMismatches);
+        semantic = new SemanticProfile(frames);
         for (Phrase phrase : phrases) {
             index.computeIfAbsent(phrase.words(), ignored -> new ArrayList<>()).add(phrase);
             if (phrase.fuzzyTarget()) fuzzyTargets.add(phrase);
@@ -107,11 +117,13 @@ final class IntentEngine {
                 || exact.stream().anyMatch(phrase -> !phrase.intent().equals(exact.get(0).intent())))) {
             rejected = Reason.CONFLICT;
         }
+        if (rejected == null && agreementMismatches.contains(arguments)) rejected = Reason.AGREEMENT_MISMATCH;
         long preparation = System.nanoTime() - start;
 
         if (rejected != null) {
             var outcome = new Outcome(reject(rejected), null, preparation);
-            return new Outcome[]{outcome, outcome, outcome};
+            return new Outcome[]{outcome, outcome, outcome,
+                    semantic.available() || rejected == Reason.LIBRARY_UNAVAILABLE ? outcome : unavailableProfile()};
         }
         Reason unknown = exact.isEmpty() && hasCommandPrefix(arguments) ? Reason.EXTRA_WORDS : Reason.UNSUPPORTED_COMMAND;
         start = System.nanoTime();
@@ -129,7 +141,18 @@ final class IntentEngine {
                 : unknown == Reason.EXTRA_WORDS ? new Outcome(reject(unknown), null, 0) : propose(arguments, threshold, unknown);
         var fuzzyOutcome = new Outcome(fuzzy.decision(), fuzzy.candidate(),
                 morphologyOutcome.elapsedNs() + System.nanoTime() - start);
-        return new Outcome[]{strictOutcome, morphologyOutcome, fuzzyOutcome};
+        start = System.nanoTime();
+        var semanticOutcome = unavailableProfile();
+        if (semantic.available()) {
+            Decision projected = morphologyOutcome.decision();
+            if (extended == null && unknown == Reason.UNSUPPORTED_COMMAND) projected = semantic.evaluate(arguments);
+            semanticOutcome = new Outcome(projected, null, morphologyOutcome.elapsedNs() + System.nanoTime() - start);
+        }
+        return new Outcome[]{strictOutcome, morphologyOutcome, fuzzyOutcome, semanticOutcome};
+    }
+
+    private static Outcome unavailableProfile() {
+        return new Outcome(reject(Reason.PROFILE_UNAVAILABLE), null, 0);
     }
 
     private record CommandSpan(int endExclusive, Intent intent) {}

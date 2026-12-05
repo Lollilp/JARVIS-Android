@@ -10,8 +10,7 @@ import java.util.TreeMap;
 
 final class IntentBenchmark {
     private static final class Suite {
-        final TrialStats.IntentStats[] profiles = {new TrialStats.IntentStats(), new TrialStats.IntentStats(),
-                new TrialStats.IntentStats()};
+        final TrialStats.IntentStats[] profiles = TrialStats.profileCounters();
         int words, errors, exactNameFirst, total;
     }
 

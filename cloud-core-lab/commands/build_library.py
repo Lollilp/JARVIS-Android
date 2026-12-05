@@ -12,6 +12,7 @@ NOUN_FORM = re.compile(r"(nom|gen|dat|acc|ins|prep)_(sg|pl)")
 GENDERS = {"masculine", "feminine", "neuter"}
 BLOCKED = {"джарвис", "не", "ни", "нет", "без", "нельзя", "никаких", "никогда", "и", "или", "либо"}
 CATEGORIES = ("strict", "synonyms", "alternatives", "phonetic")
+SEMANTIC_ACTIONS = {"открой", "отобрази", "покажи", "проверь", "прочитай", "сообщи", "уточни", "скажи", "глянь"}
 
 
 def require(condition, message):
@@ -39,7 +40,7 @@ def agreeing_form(adjective, head, noun_form, dictionary):
     return dictionary["agreement"]["adjectives"][adjective][key]
 
 
-def expand(rule, dictionary):
+def expand(rule, dictionary, mismatches=None):
     slots = rule["slots"]
     template = rule["template"]
     placeholders = [(field, spec, conv) for _, field, spec, conv in Formatter().parse(template) if field is not None]
@@ -70,6 +71,11 @@ def expand(rule, dictionary):
             head = entry["agreeWith"]
             words[field] = agreeing_form(entry["adjective"], slots[head]["lemma"], tags[head], dictionary)
         expansions.append(template.format(**words))
+        if mismatches is not None:
+            for field, entry in dependents.items():
+                forms = dictionary["agreement"]["adjectives"][entry["adjective"]].values()
+                for wrong_form in set(forms) - {words[field]}:
+                    mismatches.add(template.format(**{**words, field: wrong_form}))
     return expansions
 
 
@@ -79,13 +85,14 @@ def compile_library(source, dictionary):
     require(type(version) is int and version > 0, "Invalid library version")
     seen = set()
     commands = []
+    agreement = set() if source.get("emitAgreementDiagnostics") is True else None
     for item in source["commands"]:
         identifier = item["id"]
         require(ID.fullmatch(identifier) and identifier not in seen and identifier != "NONE", "Invalid command ID")
         seen.add(identifier)
         groups = {category: sorted(set(item[category])) for category in CATEGORIES}
         groups["morphology"] = sorted({phrase for rule in item["morphology"]
-                                      for phrase in expand(rule, dictionary)})
+                                      for phrase in expand(rule, dictionary, agreement)})
         groups["fuzzy"] = sorted(set(item["fuzzy"]))
         require(groups["strict"], "Missing strict phrases")
         for phrases in groups.values():
@@ -97,7 +104,37 @@ def compile_library(source, dictionary):
     require(0 < len(commands) <= 32, "Invalid command count")
     require(sum(len(item[group]) for item in commands for group in (*CATEGORIES, "morphology")) <= 512,
             "Compiled library exceeds Android phrase limit")
-    return {"schemaVersion": 1, "libraryVersion": version, "commands": sorted(commands, key=lambda item: item["id"])}
+    compiled = {"schemaVersion": 1, "libraryVersion": version, "commands": sorted(commands, key=lambda item: item["id"])}
+    allowed = {phrase for item in commands for group in (*CATEGORIES, "morphology") for phrase in item[group]}
+    frames = []
+    for frame in source.get("semanticFrames", ()):
+        require(frame["id"] in seen, "Semantic frames must refer to a declared intent")
+        actions = sorted(set(frame["actions"]))
+        require(0 < len(actions) and set(actions) <= SEMANTIC_ACTIONS, "Unsupported semantic action")
+        objects, wrong_objects = set(), set()
+        for item in frame["objects"]:
+            if isinstance(item, str):
+                objects.add(item)
+            else:
+                objects.update(expand(item, dictionary, wrong_objects if agreement is not None else None))
+        require(0 < len(objects) <= 64, "Invalid semantic object count")
+        for action, obj in itertools.product(actions, objects):
+            phrase = f"{action} {obj}"
+            validate_phrase(phrase)
+            allowed.add(phrase)
+        if agreement is not None:
+            agreement.update(f"{action} {obj}" for action, obj in itertools.product(actions, wrong_objects))
+        frames.append({"id": frame["id"], "actions": actions, "objects": sorted(objects)})
+    if frames:
+        require(len(frames) <= 16, "Too many semantic frames")
+        compiled["semanticFrames"] = sorted(frames, key=lambda frame: (frame["id"], frame["actions"], frame["objects"]))
+    if agreement is not None:
+        rejected = sorted(agreement - allowed)
+        require(len(rejected) <= 512, "Too many agreement diagnostics")
+        for phrase in rejected:
+            validate_phrase(phrase)
+        compiled["agreementMismatches"] = rejected
+    return compiled
 
 
 def main():

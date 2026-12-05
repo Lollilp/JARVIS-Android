@@ -50,7 +50,40 @@ final class CommandLibrary {
             append(phrases, words(command, "phonetic"), Set.of(), intent, IntentEngine.Reason.PHONETIC_FORM);
             if (phrases.size() > MAX_PHRASES) throw new JSONException("Too many command phrases");
         }
-        return new IntentEngine(root.getInt("libraryVersion"), phrases);
+        Set<String> mismatches = root.has("agreementMismatches") ? words(root, "agreementMismatches") : Set.of();
+        for (var phrase : phrases) {
+            if (mismatches.contains(phrase.words())) throw new JSONException("An allowed phrase cannot be an agreement mismatch");
+        }
+        var frames = readFrames(root, ids, mismatches);
+        return new IntentEngine(root.getInt("libraryVersion"), phrases, mismatches, frames);
+    }
+
+    private static java.util.List<SemanticProfile.Frame> readFrames(JSONObject root, Set<String> ids,
+                                                                   Set<String> mismatches) throws JSONException {
+        var frames = new ArrayList<SemanticProfile.Frame>();
+        if (!root.has("semanticFrames")) return frames;
+        JSONArray definitions = root.getJSONArray("semanticFrames");
+        if (definitions.length() > 16) throw new JSONException("Too many semantic frames");
+        for (int i = 0; i < definitions.length(); i++) {
+            JSONObject definition = definitions.getJSONObject(i);
+            String id = definition.getString("id");
+            var actions = words(definition, "actions");
+            var objects = words(definition, "objects");
+            if (!ids.contains(id) || actions.isEmpty() || objects.isEmpty() || objects.size() > 64
+                    || !actions.stream().allMatch(SemanticProfile::validAction)) {
+                throw new JSONException("Invalid semantic frame");
+            }
+            for (String action : actions) {
+                for (String object : objects) {
+                    String phrase = action + " " + object;
+                    if (!IntentEngine.validLibraryPhrase(phrase) || mismatches.contains(phrase)) {
+                        throw new JSONException("Invalid semantic phrase");
+                    }
+                }
+            }
+            frames.add(new SemanticProfile.Frame(new IntentEngine.Intent(id), actions, objects));
+        }
+        return frames;
     }
 
     private static Set<String> words(JSONObject command, String key) throws JSONException {

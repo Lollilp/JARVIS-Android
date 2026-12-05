@@ -66,7 +66,7 @@ public class VoicePrivacyTest {
         String export = DiagnosticReport.create(stats,
                 TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 5), 85);
         var root = new JSONObject(export);
-        assertEquals(3, root.getInt("schemaVersion"));
+        assertEquals(4, root.getInt("schemaVersion"));
         var row = root.getJSONArray("rows").getJSONObject(0);
         assertEquals(1, row.getInt("asrMock"));
         for (int i = 0; i < 3; i++) {
@@ -88,5 +88,30 @@ public class VoicePrivacyTest {
         decoder.add("{\"alternatives\":[{\"text\":\"пожалуйста\"},{\"text\":\"сейчас\"}]}");
         assertEquals("дарвис сообщения пожалуйста", decoder.decoded().top());
         assertTrue(decoder.decoded().lower().isEmpty());
+    }
+
+    @Test public void distinguishesAsrChangedToAllowedFormFromVerbatimAgreementRejectionInTheExport() throws Exception {
+        var scenario = LabScore.Scenario.INBOX_AGREEMENT_NEGATIVE;
+        var data = new TrialStats(scenario);
+        var engine = SemanticProfileTest.activeV6();
+        String allowed = "джарвис покажи новое сообщение";
+        for (String transcript : List.of(scenario.reference, allowed)) {
+            data.add(TrialRunner.Result.recognized(null, LabScore.evaluate(scenario, transcript), 12, null, engine, 85));
+        }
+        var lanes = new TrialStats[VoiceExperiment.Lane.values().length];
+        lanes[0] = data;
+        var series = TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 6);
+        String export = DiagnosticReport.create(java.util.Map.of(scenario, lanes), series, 85);
+        var row = new JSONObject(export).getJSONArray("rows").getJSONObject(0);
+        assertEquals(1, row.getInt("asrExact"));
+        assertEquals(1, row.getJSONObject("asrGrammar").getInt("AGREEMENT_MISMATCH"));
+        assertEquals(1, row.getJSONObject("asrGrammar").getInt("APPROVED_TEMPLATE"));
+        var different = row.getJSONObject("asrGrammarDifferentFromReference");
+        assertEquals(1, different.length());
+        assertEquals(1, different.getInt("APPROVED_TEMPLATE"));
+        assertEquals(1, row.getJSONArray("intentProfiles").getJSONObject(1).getInt("falseAccepts"));
+        assertTrue(row.getJSONArray("intentProfiles").getJSONObject(3).getBoolean("diagnosticProjection"));
+        assertFalse(export.contains(scenario.reference));
+        assertFalse(export.contains(allowed));
     }
 }

@@ -15,4 +15,4 @@ done
 python3 "$work/build_library.py" "$work/library.json" "$work/ru-morphology.json" "$work/builtin.json"
 javac -cp "$json_jar:$bc_jar" -d "$work/classes" "$work"/*.java cloud-core-lab/commands/LegacyLibraryProbe.java
 java -cp "$work/classes:$json_jar:$bc_jar" com.desmond.cloudcore.LegacyLibraryProbe "$work/builtin.json" \
-  cloud-core-lab/commands/updates/library-v4.jarlib cloud-core-lab/commands/updates/latest.jarlib "$work/store"
+  cloud-core-lab/commands/updates/library-v4.jarlib cloud-core-lab/commands/updates/library-v5.jarlib "$work/store"

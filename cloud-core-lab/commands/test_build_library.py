@@ -45,7 +45,7 @@ class CommandLibraryCompilerTest(unittest.TestCase):
 
     def test_public_update_contains_the_reproducible_compiler_output(self):
         updates = Path(__file__).parent / "updates"
-        for version, artifact in ((4, "library-v4.jarlib"), (5, "latest.jarlib")):
+        for version, artifact in ((4, "library-v4.jarlib"), (5, "library-v5.jarlib"), (6, "latest.jarlib")):
             with self.subTest(version=version):
                 source = json.loads((updates / f"library-v{version}.source.json").read_text(encoding="utf-8"))
                 compiled = compile_library(source, self.dictionary)
@@ -90,3 +90,23 @@ class CommandLibraryCompilerTest(unittest.TestCase):
         rule["slots"]["a"]["agreeWith"] = "a"
         with self.assertRaises(ValueError):
             expand(rule, dialect)
+
+    def test_v6_preserves_routes_and_binds_semantic_object_agreement(self):
+        updates = Path(__file__).parent / "updates"
+        v5, v6 = [compile_library(json.loads((updates / f"library-v{version}.source.json")
+             .read_text(encoding="utf-8")), self.dictionary) for version in (5, 6)]
+        self.assertEqual(v5["commands"], v6["commands"])
+        wrong = set(v6["agreementMismatches"])
+        self.assertIn("покажи новое сообщения", wrong)
+        self.assertIn("открой новые сообщение", wrong)
+        self.assertNotIn("покажи новое сообщение", wrong)
+        inbox = next(frame for frame in v6["semanticFrames"] if frame["id"] == "SMART_INBOX")
+        self.assertIn("новое сообщение", inbox["objects"])
+        self.assertIn("новые сообщения", inbox["objects"])
+        self.assertNotIn("новое сообщения", inbox["objects"])
+
+    def test_compiler_rejects_semantic_action_outside_read_only_vocabulary(self):
+        unsafe = copy.deepcopy(self.source)
+        unsafe["semanticFrames"] = [{"id": "SMART_INBOX", "actions": ["удали"], "objects": ["сообщения"]}]
+        with self.assertRaises(ValueError):
+            compile_library(unsafe, self.dictionary)

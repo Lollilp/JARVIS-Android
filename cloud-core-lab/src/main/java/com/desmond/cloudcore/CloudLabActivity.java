@@ -39,7 +39,9 @@ public final class CloudLabActivity extends Activity {
     private static final int EXPORT_REPORT = 2;
     private static final int IMPORT_LIBRARY = 3;
     private static final VoiceExperiment.Lane[] LANES = VoiceExperiment.Lane.values();
-    private static final String[] INTENT_PROFILES = {"Строгий", "Морфологический · основной кандидат", "Нечёткий"};
+    private static final String[] INTENT_PROFILES = {
+            "Строгий", "Морфологический · основной кандидат", "Нечёткий", "Семантический · диагностическая оценка"
+    };
     private static final int[] INTENT_THRESHOLDS = {80, IntentEngine.DEFAULT_THRESHOLD, 90, 95};
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -278,6 +280,8 @@ public final class CloudLabActivity extends Activity {
             label(columns, displayTranscript(recognition.raw()));
             label(columns, "После нормализации");
             label(columns, displayTranscript(recognition.normalized()));
+            label(columns, "Форма ASR · " + grammarTitle(GrammarEvidence.from(item.intents()))
+                    + (recognition.score().exact() ? " · совпала с эталоном" : " · отличается от эталона"));
             IntentRouter.plan(item.intents()).ifPresent(route ->
                     label(columns, "Маршрут диагностики · " + route.intentId()));
             if (experimental != null && LANES[i] == VoiceExperiment.Lane.NBEST) {
@@ -288,7 +292,9 @@ public final class CloudLabActivity extends Activity {
             for (int profile = 0; profile < item.intents().length; profile++) {
                 var outcome = item.intents()[profile];
                 var intent = outcome.decision();
-                label(columns, INTENT_PROFILES[profile] + " · " + intentTitle(intent.intent()));
+                String decision = intent.reason() == IntentEngine.Reason.CLARIFICATION_REQUIRED
+                        ? "требуется уточнение" : intentTitle(intent.intent());
+                label(columns, INTENT_PROFILES[profile] + " · " + decision);
                 label(columns, intentReasonText(intent.reason()));
                 if (outcome.candidate() != null) label(columns, "Гипотеза · "
                         + intentTitle(outcome.candidate().intent()) + " · " + outcome.candidate().score() + "%");
@@ -316,6 +322,18 @@ public final class CloudLabActivity extends Activity {
         return intent.equals(IntentEngine.Intent.NONE) ? "нет команды" : intent.id();
     }
 
+    private static String grammarTitle(GrammarEvidence evidence) {
+        return switch (evidence) {
+            case APPROVED_TEMPLATE -> "совпала со скомпилированным шаблоном";
+            case APPROVED_LITERAL -> "совпала с явной разрешённой фразой";
+            case AGREEMENT_MISMATCH -> "распознано нарушение согласования";
+            case SAFETY_REJECTED -> "отклонена защитными правилами";
+            case INVALID_FORMAT -> "неподдерживаемый формат";
+            case UNREGISTERED -> "формулировка вне известных шаблонов";
+            case UNAVAILABLE -> "библиотека недоступна";
+        };
+    }
+
     private static String intentReasonText(IntentEngine.Reason reason) {
         return switch (reason) {
             case ALLOWED_PHRASE -> "Полная фраза совпала с разрешённой формой. Результат диагностики.";
@@ -332,6 +350,10 @@ public final class CloudLabActivity extends Activity {
             case AMBIGUOUS_FORM -> "Формат фразы неоднозначен. Проверьте знаки препинания и разделители.";
             case TOO_LONG -> "Фраза превышает лимит длины.";
             case CONFLICT -> "Обнаружен конфликт намерений или несколько команд.";
+            case AGREEMENT_MISMATCH -> "Распознанные словоформы не согласованы в известном шаблоне.";
+            case CLARIFICATION_REQUIRED -> "Эта фраза соответствует нескольким диагностическим намерениям.";
+            case SEMANTIC_HYPOTHESIS -> "Подходит диагностическая гипотеза. Допуск команды не предоставлен.";
+            case PROFILE_UNAVAILABLE -> "Для семантической оценки нужна библиотека V6.";
             case FUZZY_CANDIDATE -> "Найдена текстовая гипотеза. Допуска команды нет.";
             case FUZZY_AMBIGUOUS -> "Оценки нескольких намерений слишком близки.";
             case LIBRARY_UNAVAILABLE -> "Библиотека команд недоступна.";

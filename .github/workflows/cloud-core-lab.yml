@@ -1,5 +1,5 @@
 name: JARVIS Cloud Core Lab
-run-name: JARVIS Cloud Core Lab 0.1.6 Morphological Intelligence ARM64
+run-name: JARVIS Cloud Core Lab 0.1.7 Semantic Intelligence ARM64
 
 on:
   push:
@@ -27,7 +27,7 @@ jobs:
           git merge-base --is-ancestor "$base" HEAD
           git diff --exit-code "$base" HEAD -- app/ voice-core-lab/ tools/voice-core/ tools/voice-recognition/ \
             .github/workflows/voice-core-lab.yml docs/voice-core-lab.md docs/voice-recognition-p2.md
-          previous=70a6cab40052704f2b4d4163de2721a5199b5a88
+          previous=51c0ab390c6986190e7f4b0c1d463f5fc9f11c32
           git merge-base --is-ancestor "$previous" HEAD
           git diff --exit-code "$previous" HEAD -- cloud-core-gateway/ render.yaml \
             cloud-core-lab/signing-certificate.sha256 cloud-core-lab/verify-apk-certificate.sh \
@@ -97,7 +97,7 @@ jobs:
       - name: Upload signed APK and SHA-256
         uses: actions/upload-artifact@v7
         with:
-          name: JARVIS-Cloud-Core-Lab-0.1.6-ARM64-APK
+          name: JARVIS-Cloud-Core-Lab-0.1.7-ARM64-APK
           path: ${{ runner.temp }}/cloud-core-apk/
           if-no-files-found: error
           compression-level: 0
@@ -110,7 +110,7 @@ jobs:
       - name: Upload the public language update
         uses: actions/upload-artifact@v7
         with:
-          name: JARVIS-Cloud-Core-Lab-0.1.6-Language-v5
+          name: JARVIS-Cloud-Core-Lab-0.1.7-Language-v6
           path: ${{ runner.temp }}/language-update/
           if-no-files-found: error
           retention-days: 14
@@ -118,7 +118,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: jarvis-cloud-core-lab-0.1.6-reports
+          name: jarvis-cloud-core-lab-0.1.7-reports
           path: |
             ${{ runner.temp }}/gateway-tests.txt
             ${{ runner.temp }}/command-library-tests.txt

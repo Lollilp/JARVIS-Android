@@ -23,8 +23,8 @@ final class DiagnosticReport {
             }
         }
         return new JSONObject()
-                .put("schemaVersion", 3)
-                .put("appVersion", "0.1.6")
+                .put("schemaVersion", 4)
+                .put("appVersion", "0.1.7")
                 .put("seriesId", series.id().toString())
                 .put("snapshotRevision", revision)
                 .put("conditions", new JSONObject().put("environment", series.environment().name())
@@ -40,12 +40,9 @@ final class DiagnosticReport {
         var profiles = new JSONArray();
         for (var profile : IntentEngine.Profile.values()) {
             var intent = data.intents[profile.ordinal()];
-            var reasons = new JSONObject();
-            for (var entry : intent.rejectionReasons.entrySet()) {
-                reasons.put(entry.getKey().name(), entry.getValue());
-            }
             profiles.put(new JSONObject()
                     .put("profile", profile.name())
+                    .put("diagnosticProjection", profile == IntentEngine.Profile.SEMANTIC)
                     .put("positive", intent.positives)
                     .put("negative", intent.negatives)
                     .put("correct", intent.correct)
@@ -54,7 +51,7 @@ final class DiagnosticReport {
                     .put("wrongIntents", intent.wrongIntents)
                     .put("candidates", intent.candidates)
                     .put("correctCandidates", intent.correctCandidates)
-                    .put("rejectionsByReason", reasons)
+                    .put("rejectionsByReason", counts(intent.rejectionReasons))
                     .put("processingNsTotal", intent.elapsedNs));
         }
         var row = new JSONObject()
@@ -73,6 +70,8 @@ final class DiagnosticReport {
                 .put("falseAsrCommand", data.falseCommands)
                 .put("asrElapsedMsTotal", data.elapsed)
                 .put("pcmPreparationNsTotal", data.preparationNs)
+                .put("asrGrammar", counts(data.asrGrammar))
+                .put("asrGrammarDifferentFromReference", counts(data.asrGrammarDifferentFromReference))
                 .put("intentProfiles", profiles);
         if (lane == VoiceExperiment.Lane.NBEST) {
             row.put("lowerAlternatives", data.lowerAlternatives)
@@ -81,5 +80,11 @@ final class DiagnosticReport {
                     .put("trialsWithLowerCommand", data.lowerCommands);
         }
         return row;
+    }
+
+    private static JSONObject counts(Map<? extends Enum<?>, Long> values) throws JSONException {
+        var counts = new JSONObject();
+        for (var entry : values.entrySet()) counts.put(entry.getKey().name(), entry.getValue());
+        return counts;
     }
 }

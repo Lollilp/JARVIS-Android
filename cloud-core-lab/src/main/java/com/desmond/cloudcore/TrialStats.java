@@ -1,6 +1,7 @@
 package com.desmond.cloudcore;
 
 import java.util.EnumMap;
+import java.util.Arrays;
 
 /** Aggregate values for one reference scenario and one engine profile. */
 final class TrialStats {
@@ -9,7 +10,15 @@ final class TrialStats {
     long elapsed, provider, gateway, transport, estimates, providerEstimates;
     TrialRunner.Error recentFailure;
     private final IntentEngine.Intent expectedIntent;
-    final IntentStats[] intents = {new IntentStats(), new IntentStats(), new IntentStats()};
+    final IntentStats[] intents = profileCounters();
+    final EnumMap<GrammarEvidence, Long> asrGrammar = new EnumMap<>(GrammarEvidence.class);
+    final EnumMap<GrammarEvidence, Long> asrGrammarDifferentFromReference = new EnumMap<>(GrammarEvidence.class);
+
+    static IntentStats[] profileCounters() {
+        var profiles = new IntentStats[IntentEngine.Profile.values().length];
+        Arrays.setAll(profiles, ignored -> new IntentStats());
+        return profiles;
+    }
 
     TrialStats(LabScore.Scenario scenario) {
         expectedIntent = scenario.expectedIntent;
@@ -30,6 +39,9 @@ final class TrialStats {
         var score = recognition.score();
         done++;
         for (int i = 0; i < intents.length; i++) intents[i].add(expectedIntent, result.intents()[i]);
+        var grammar = GrammarEvidence.from(result.intents());
+        asrGrammar.merge(grammar, 1L, Long::sum);
+        if (!score.exact()) asrGrammarDifferentFromReference.merge(grammar, 1L, Long::sum);
         if (score.exact()) exact++;
         if (score.name()) names++;
         if (LabScore.startsWithExactName(recognition.normalized())) namesFirst++;
@@ -69,6 +81,7 @@ final class TrialStats {
 
         void add(IntentEngine.Intent expected, IntentEngine.Outcome outcome) {
             var decision = outcome.decision();
+            if (decision.reason() == IntentEngine.Reason.PROFILE_UNAVAILABLE) return;
             var actual = decision.intent();
             if (actual.equals(IntentEngine.Intent.NONE)) rejectionReasons.merge(decision.reason(), 1L, Long::sum);
             if (decision.reason() == IntentEngine.Reason.LIBRARY_UNAVAILABLE) return;
