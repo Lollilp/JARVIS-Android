@@ -852,8 +852,8 @@ public class CloudLabActivity extends Activity {
         dialogueStatus.setVisibility(View.VISIBLE);
         if (status.remainingMs() > 0) {
             long seconds = (status.remainingMs() + 999) / 1000;
-            String instruction = status.finishing() ? "Завершите начатый ответ" : "Уточните: «Джарвис, …»";
-            dialogueStatus.setText(instruction + " · " + seconds + " с · " + choicesText(status.offered()));
+            int instruction = status.finishing() ? R.string.dialogue_finish_countdown : R.string.dialogue_reply_countdown;
+            dialogueStatus.setText(getString(instruction, seconds, choicesText(status.offered())));
             long untilNextSecond = status.remainingMs() - (seconds - 1) * 1000;
             ui.postDelayed(dialogueTick, untilNextSecond);
         } else if (status.lastEnd() == ContextualDialogue.End.TIMEOUT) {
