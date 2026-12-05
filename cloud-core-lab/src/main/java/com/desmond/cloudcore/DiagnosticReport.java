@@ -1,0 +1,72 @@
+package com.desmond.cloudcore;
+
+import java.util.Map;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Explicit allowlist of numeric aggregates and fixed, application-defined enum identifiers. */
+final class DiagnosticReport {
+    static String create(Map<LabScore.Scenario, TrialStats[]> stats, int libraryVersion, int fuzzyThreshold)
+            throws JSONException {
+        var rows = new JSONArray();
+        for (var scenario : LabScore.Scenario.values()) {
+            var byLane = stats.get(scenario);
+            if (byLane == null) continue;
+            for (var lane : VoiceExperiment.Lane.values()) {
+                TrialStats data = byLane[lane.ordinal()];
+                if (data != null) rows.put(row(scenario, lane, data));
+            }
+        }
+        return new JSONObject()
+                .put("schemaVersion", 1)
+                .put("appVersion", "0.1.4")
+                .put("libraryVersion", libraryVersion)
+                .put("fuzzyThreshold", fuzzyThreshold)
+                .put("rows", rows)
+                .toString(2) + "\n";
+    }
+
+    private static JSONObject row(LabScore.Scenario scenario, VoiceExperiment.Lane lane, TrialStats data)
+            throws JSONException {
+        var profiles = new JSONArray();
+        for (var profile : IntentEngine.Profile.values()) {
+            var intent = data.intents[profile.ordinal()];
+            profiles.put(new JSONObject()
+                    .put("profile", profile.name())
+                    .put("positive", intent.positives)
+                    .put("negative", intent.negatives)
+                    .put("correct", intent.correct)
+                    .put("falseAccepts", intent.falseAccepts)
+                    .put("falseRejects", intent.falseRejects)
+                    .put("wrongIntents", intent.wrongIntents)
+                    .put("candidates", intent.candidates)
+                    .put("correctCandidates", intent.correctCandidates)
+                    .put("processingNsTotal", intent.elapsedNs));
+        }
+        var row = new JSONObject()
+                .put("scenario", scenario.name())
+                .put("lane", lane.name())
+                .put("asrCompleted", data.done)
+                .put("asrExact", data.exact)
+                .put("asrEmpty", data.empty)
+                .put("asrFailed", data.failures)
+                .put("asrMock", data.mocked)
+                .put("wordErrors", data.errors)
+                .put("referenceWords", data.words)
+                .put("exactName", data.names)
+                .put("exactNameFirst", data.namesFirst)
+                .put("insertedName", data.inserted)
+                .put("falseAsrCommand", data.falseCommands)
+                .put("asrElapsedMsTotal", data.elapsed)
+                .put("pcmPreparationNsTotal", data.preparationNs)
+                .put("intentProfiles", profiles);
+        if (lane == VoiceExperiment.Lane.NBEST) {
+            row.put("lowerAlternatives", data.lowerAlternatives)
+                    .put("trialsWithLowerName", data.lowerNames)
+                    .put("trialsWithNameOnlyBelowTop", data.lowerNameOnly)
+                    .put("trialsWithLowerCommand", data.lowerCommands);
+        }
+        return row;
+    }
+}

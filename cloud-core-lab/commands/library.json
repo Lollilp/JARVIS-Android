@@ -1,24 +1,146 @@
 {
   "schemaVersion": 1,
-  "libraryVersion": 1,
+  "libraryVersion": 2,
   "commands": [
     {
       "id": "SMART_INBOX",
-      "strict": ["сообщения", "сообщение"],
-      "synonyms": ["входящие", "непрочитанные сообщения"],
-      "alternatives": ["проверь сообщения", "проверить входящие"],
-      "phonetic": ["саобщения"],
-      "morphology": [{"template": "покажи {inbox}", "slots": {"inbox": {"lemma": "сообщение", "forms": ["acc_sg", "acc_pl"]}}}],
-      "fuzzy": ["сообщения", "сообщение", "входящие"]
+      "strict": [
+        "сообщения",
+        "сообщение"
+      ],
+      "synonyms": [
+        "входящие",
+        "непрочитанные сообщения",
+        "новые сообщения"
+      ],
+      "alternatives": [
+        "проверь сообщения",
+        "проверить входящие",
+        "есть новые сообщения",
+        "прочитай входящие"
+      ],
+      "phonetic": [
+        "саобщения"
+      ],
+      "morphology": [
+        {
+          "template": "покажи {inbox}",
+          "slots": {
+            "inbox": {
+              "lemma": "сообщение",
+              "forms": [
+                "acc_sg",
+                "acc_pl"
+              ]
+            }
+          }
+        },
+        {
+          "template": "прочитай {inbox}",
+          "slots": {
+            "inbox": {
+              "lemma": "сообщение",
+              "forms": [
+                "acc_sg",
+                "acc_pl"
+              ]
+            }
+          }
+        }
+      ],
+      "fuzzy": [
+        "сообщения",
+        "сообщение",
+        "входящие"
+      ]
     },
     {
       "id": "SHOW_TIME",
-      "strict": ["который час"],
-      "synonyms": ["текущее время"],
-      "alternatives": ["скажи время"],
+      "strict": [
+        "который час"
+      ],
+      "synonyms": [
+        "текущее время"
+      ],
+      "alternatives": [
+        "скажи время",
+        "который сейчас час"
+      ],
       "phonetic": [],
-      "morphology": [{"template": "сколько {time}", "slots": {"time": {"lemma": "время", "forms": ["gen_sg"]}}}],
-      "fuzzy": ["текущее время"]
+      "morphology": [
+        {
+          "template": "сколько {time}",
+          "slots": {
+            "time": {
+              "lemma": "время",
+              "forms": [
+                "gen_sg"
+              ]
+            }
+          }
+        }
+      ],
+      "fuzzy": [
+        "текущее время"
+      ]
+    },
+    {
+      "id": "SHOW_DATE",
+      "strict": [
+        "какая сегодня дата"
+      ],
+      "synonyms": [
+        "сегодняшняя дата"
+      ],
+      "alternatives": [
+        "какое сегодня число"
+      ],
+      "phonetic": [],
+      "morphology": [
+        {
+          "template": "назови {date}",
+          "slots": {
+            "date": {
+              "lemma": "дата",
+              "forms": [
+                "acc_sg"
+              ]
+            }
+          }
+        }
+      ],
+      "fuzzy": [
+        "какое сегодня число"
+      ]
+    },
+    {
+      "id": "BATTERY_STATUS",
+      "strict": [
+        "заряд батареи"
+      ],
+      "synonyms": [
+        "уровень заряда"
+      ],
+      "alternatives": [
+        "сколько осталось заряда"
+      ],
+      "phonetic": [],
+      "morphology": [
+        {
+          "template": "покажи заряд {battery}",
+          "slots": {
+            "battery": {
+              "lemma": "батарея",
+              "forms": [
+                "gen_sg"
+              ]
+            }
+          }
+        }
+      ],
+      "fuzzy": [
+        "уровень заряда"
+      ]
     }
   ]
 }

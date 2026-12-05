@@ -14,7 +14,7 @@ umask 077
 printf '%s' "$CLOUD_LAB_SIGNING_P12_BASE64" | base64 --decode > "$temp/signing.p12"
 unset CLOUD_LAB_SIGNING_P12_BASE64
 mkdir "$temp/artifact"
-apk="$temp/artifact/JARVIS-Cloud-Core-Lab-0.1.3-arm64.apk"
+apk="$temp/artifact/JARVIS-Cloud-Core-Lab-0.1.4-arm64.apk"
 "$bt/zipalign" -P 16 -f 4 "$unsigned" "$apk"
 "$bt/apksigner" sign --ks "$temp/signing.p12" --ks-key-alias cloud-core-lab \
   --ks-pass env:CLOUD_LAB_SIGNING_PASSWORD --v4-signing-enabled false "$apk"
@@ -22,7 +22,7 @@ unset CLOUD_LAB_SIGNING_PASSWORD
 bash "$here/verify-apk-certificate.sh" "$apk" > "$temp/artifact/signature.txt"
 "$bt/zipalign" -c -P 16 4 "$apk"
 "$bt/aapt2" dump badging "$apk" > "$temp/badging.txt"
-grep -F "package: name='com.desmond.cloudcore.lab' versionCode='5' versionName='0.1.3'" "$temp/badging.txt"
+grep -F "package: name='com.desmond.cloudcore.lab' versionCode='6' versionName='0.1.4'" "$temp/badging.txt"
 grep -Fx "native-code: 'arm64-v8a'" "$temp/badging.txt"
 grep -Fx "minSdkVersion:'32'" "$temp/badging.txt"
 if grep -q application-debuggable "$temp/badging.txt"; then exit 1; fi

@@ -1,5 +1,5 @@
 name: JARVIS Cloud Core Lab
-run-name: JARVIS Cloud Core Lab 0.1.3 Adaptive Command Engine ARM64
+run-name: JARVIS Cloud Core Lab 0.1.4 Adaptive Voice Intelligence ARM64
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           git merge-base --is-ancestor "$base" HEAD
           git diff --exit-code "$base" HEAD -- app/ voice-core-lab/ tools/voice-core/ tools/voice-recognition/ \
             .github/workflows/voice-core-lab.yml docs/voice-core-lab.md docs/voice-recognition-p2.md
-          previous=1ff412b635716dcbb3907359251fefae1dcbe3bb
+          previous=9dfb9ffacdfefe3d937ef8d1bbbd089d6395b6bb
           git merge-base --is-ancestor "$previous" HEAD
           git diff --exit-code "$previous" HEAD -- cloud-core-gateway/ render.yaml \
             cloud-core-lab/signing-certificate.sha256 cloud-core-lab/verify-apk-certificate.sh \
             cloud-core-lab/src/main/AndroidManifest.xml \
-            cloud-core-lab/src/main/java/com/desmond/cloudcore/{ClipPlayback,CloudClient,GatewayCredentials,LocalVosk,ManualCapture,PcmClip,PcmDiagnostics}.java
+            cloud-core-lab/src/main/java/com/desmond/cloudcore/{ClipPlayback,CloudClient,GatewayCredentials,ManualCapture,PcmClip,PcmDiagnostics}.java
       - name: Test gateway with loopback and simulated OpenAI
         shell: bash
         run: |
@@ -86,7 +86,7 @@ jobs:
       - name: Upload signed APK and SHA-256
         uses: actions/upload-artifact@v7
         with:
-          name: JARVIS-Cloud-Core-Lab-0.1.3-ARM64-APK
+          name: JARVIS-Cloud-Core-Lab-0.1.4-ARM64-APK
           path: ${{ runner.temp }}/cloud-core-apk/
           if-no-files-found: error
           compression-level: 0
@@ -95,7 +95,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: jarvis-cloud-core-lab-0.1.3-reports
+          name: jarvis-cloud-core-lab-0.1.4-reports
           path: |
             ${{ runner.temp }}/gateway-tests.txt
             ${{ runner.temp }}/command-library-tests.txt

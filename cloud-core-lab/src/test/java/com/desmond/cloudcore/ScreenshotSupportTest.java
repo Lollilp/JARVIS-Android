@@ -81,7 +81,7 @@ public class ScreenshotSupportTest {
             var scenario = LabScore.Scenario.INBOX;
             ReflectionHelpers.setField(activity, "lastScenario", scenario);
             IntentEngine engine = ReflectionHelpers.getField(activity, "intentEngine");
-            assertEquals(1, engine.libraryVersion);
+            assertEquals(2, engine.libraryVersion);
             TrialRunner.Result[] rows = ReflectionHelpers.getField(activity, "lastResults");
             rows[0] = TrialRunner.Result.recognized(null, LabScore.evaluate(scenario, "Джарвис, сообщения!"), 10, null, engine, 85);
             rows[1] = TrialRunner.Result.recognized(TrialRunner.Variant.NONE,

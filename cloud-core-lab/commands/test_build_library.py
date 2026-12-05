@@ -14,7 +14,7 @@ class CommandLibraryCompilerTest(unittest.TestCase):
 
     def test_dictionary_expansion_preserves_named_grammatical_cases(self):
         commands = {item["id"]: item for item in compile_library(self.source, self.dictionary)["commands"]}
-        self.assertEqual(commands["SMART_INBOX"]["morphology"], ["покажи сообщение", "покажи сообщения"])
+        self.assertEqual(commands["SMART_INBOX"]["morphology"], ["покажи сообщение", "покажи сообщения", "прочитай сообщение", "прочитай сообщения"])
         self.assertEqual(commands["SHOW_TIME"]["morphology"], ["сколько времени"])
 
     def test_output_is_deterministic(self):

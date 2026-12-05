@@ -21,7 +21,12 @@ final class LabScore {
         INBOX_AMBIGUOUS("Smart Inbox · неоднозначная фраза", "джарвис сообщения или музыка"),
         INBOX_INFLECTED("Smart Inbox · запрос со словоформой", "джарвис покажи сообщения", IntentEngine.Intent.SMART_INBOX),
         INBOX_EXTRA("Smart Inbox · лишние слова", "джарвис сообщения пожалуйста"),
-        CLOCK("Время · другая команда", "джарвис который час", IntentEngine.Intent.SHOW_TIME);
+        CLOCK("Время · другая команда", "джарвис который час", IntentEngine.Intent.SHOW_TIME),
+        INBOX_NATURAL("Smart Inbox · естественная формулировка", "джарвис прочитай сообщения", IntentEngine.Intent.SMART_INBOX),
+        NAME_NOISE("Точное имя на фоне шума", "джарвис"),
+        SIMILAR_INBOX_NOISE("Похожее имя на фоне шума", "дарвис сообщения"),
+        DATE("Дата · другая команда", "джарвис какая сегодня дата", new IntentEngine.Intent("SHOW_DATE")),
+        BATTERY("Заряд · другая команда", "джарвис заряд батареи", new IntentEngine.Intent("BATTERY_STATUS"));
 
         final String title, reference;
         final IntentEngine.Intent expectedIntent;
@@ -73,6 +78,10 @@ final class LabScore {
 
     private static boolean containsName(String[] words) {
         return Arrays.asList(words).contains("джарвис");
+    }
+
+    static boolean startsWithExactName(String normalized) {
+        return normalized.equals("джарвис") || normalized.startsWith("джарвис ");
     }
 
     private static int distance(String[] reference, String[] actual) {

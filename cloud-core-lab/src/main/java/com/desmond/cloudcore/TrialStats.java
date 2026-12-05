@@ -2,7 +2,8 @@ package com.desmond.cloudcore;
 
 /** Aggregate values for one reference scenario and one engine profile. */
 final class TrialStats {
-    long done, exact, names, inserted, falseCommands, errors, words, empty, failures, mocked;
+    long done, exact, names, namesFirst, inserted, falseCommands, errors, words, empty, failures, mocked;
+    long preparationNs, lowerAlternatives, lowerNames, lowerNameOnly, lowerCommands;
     long elapsed, provider, gateway, transport, estimates, providerEstimates;
     TrialRunner.Error recentFailure;
     private final IntentEngine.Intent expectedIntent;
@@ -29,6 +30,7 @@ final class TrialStats {
         for (int i = 0; i < intents.length; i++) intents[i].add(expectedIntent, result.intents()[i]);
         if (score.exact()) exact++;
         if (score.name()) names++;
+        if (LabScore.startsWithExactName(recognition.normalized())) namesFirst++;
         if (score.insertedName()) inserted++;
         if (score.falseCommand()) falseCommands++;
         if (recognition.normalized().isEmpty()) empty++;
@@ -42,6 +44,16 @@ final class TrialStats {
             estimates += cloud.estimatedMicros();
             if (cloud.fromProviderDuration()) providerEstimates++;
         }
+    }
+
+    void add(VoiceExperiment.Observation observation) {
+        add(observation.result());
+        if (observation.result().error() != null) return;
+        preparationNs += observation.preparationNs();
+        lowerAlternatives += observation.alternatives();
+        if (observation.lowerName()) lowerNames++;
+        if (observation.lowerNameOnly()) lowerNameOnly++;
+        if (observation.lowerCommand()) lowerCommands++;
     }
 
     double werPercent() {

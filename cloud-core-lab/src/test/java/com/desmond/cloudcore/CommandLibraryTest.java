@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config;
 public class CommandLibraryTest {
     @Test public void generatedAssetClassifiesIndependentPositivePhrasesInTheExtendedProfile() throws Exception {
         var engine = loadAsset();
-        assertEquals(1, engine.libraryVersion);
+        assertEquals(2, engine.libraryVersion);
         try (var cases = holdout("positive")) {
             int accepted = 0, strict = 0;
             for (String line; (line = cases.readLine()) != null;) {

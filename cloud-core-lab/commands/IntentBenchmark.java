@@ -12,7 +12,7 @@ final class IntentBenchmark {
     private static final class Suite {
         final TrialStats.IntentStats[] profiles = {new TrialStats.IntentStats(), new TrialStats.IntentStats(),
                 new TrialStats.IntentStats()};
-        int words, errors;
+        int words, errors, exactNameFirst, total;
     }
 
     public static void main(String[] args) throws Exception {
@@ -28,6 +28,8 @@ final class IntentBenchmark {
                 var score = LabScore.compareText(row[2], row[3]);
                 suite.errors += score.errors();
                 suite.words += score.referenceWords();
+                suite.total++;
+                if (LabScore.startsWithExactName(LabScore.normalize(row[3]))) suite.exactNameFirst++;
                 var outcomes = engine.evaluate(row[3], IntentEngine.DEFAULT_THRESHOLD);
                 for (int i = 0; i < outcomes.length; i++) {
                     suite.profiles[i].add(new IntentEngine.Intent(row[1]), outcomes[i]);
@@ -39,10 +41,11 @@ final class IntentBenchmark {
             for (int i = 0; i < suite.profiles.length; i++) {
                 var stats = suite.profiles[i];
                 System.out.printf(Locale.ROOT,
-                        "%s %s WER=%.1f%% (%d/%d) intent=%d/%d FAR=%d/%d FRR=%d/%d hypotheses=%d/%d latency=%.3fms%n",
+                        "%s %s WER=%.1f%% (%d/%d) intent=%d/%d FAR=%d/%d FRR=%d/%d name-first=%d/%d hypotheses=%d/%d latency=%.3fms%n",
                         entry.getKey(), IntentEngine.Profile.values()[i], 100.0 * suite.errors / suite.words,
                         suite.errors, suite.words, stats.correct, stats.total(), stats.falseAccepts, stats.negatives,
-                        stats.falseRejects, stats.positives, stats.correctCandidates, stats.candidates,
+                        stats.falseRejects, stats.positives, suite.exactNameFirst, suite.total,
+                        stats.correctCandidates, stats.candidates,
                         (double) stats.elapsedNs / stats.total() / 1_000_000);
             }
         }

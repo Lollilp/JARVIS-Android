@@ -18,6 +18,21 @@ final class LocalVosk implements AutoCloseable {
     private Model model;
 
     String recognize(Context context, PcmClip clip, BooleanSupplier cancelled) throws Exception {
+        var words = new StringBuilder();
+        readFrames(context, clip, false, cancelled, part -> append(words, part));
+        return words.toString();
+    }
+
+    VoskAlternatives.Decoded alternatives(Context context, PcmClip clip, BooleanSupplier cancelled) throws Exception {
+        var result = new VoskAlternatives();
+        readFrames(context, clip, true, cancelled, result::add);
+        return result.decoded();
+    }
+
+    private interface ResultPart { void accept(String json) throws Exception; }
+
+    private void readFrames(Context context, PcmClip clip, boolean alternatives, BooleanSupplier cancelled,
+                            ResultPart output) throws Exception {
         if (model == null) {
             LibVosk.vosk_set_log_level(-1);
             Path path = context.getCacheDir().toPath().resolve("vosk-ru-0.22");
@@ -32,15 +47,15 @@ final class LocalVosk implements AutoCloseable {
             model = new Model(path.toString());
         }
         byte[] chunk = new byte[8000];
-        StringBuilder words = new StringBuilder();
         try (Recognizer recognizer = new Recognizer(model, PcmClip.RATE)) {
+            if (alternatives) recognizer.setMaxAlternatives(3);
             for (int start = 0; start < clip.length; start += chunk.length) {
                 if (cancelled.getAsBoolean()) throw new IOException("Cancelled");
                 int count = clip.copyChunk(start, chunk);
-                if (recognizer.acceptWaveForm(chunk, count)) append(words, recognizer.getResult());
+                if (recognizer.acceptWaveForm(chunk, count)) output.accept(recognizer.getResult());
             }
-            append(words, recognizer.getFinalResult());
-            return words.toString();
+            if (cancelled.getAsBoolean()) throw new IOException("Cancelled");
+            output.accept(recognizer.getFinalResult());
         } finally {
             Arrays.fill(chunk, (byte) 0);
         }

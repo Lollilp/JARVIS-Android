@@ -3,6 +3,7 @@ package com.desmond.cloudcore;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -22,6 +23,9 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Locale;
@@ -32,18 +36,20 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class CloudLabActivity extends Activity {
     private static final int MIC_PERMISSION = 1;
-    private static final String[] PROFILES = {"Vosk", "OpenAI · без подсказок", "OpenAI · язык ru", "OpenAI · язык ru и имя"};
-    private static final String[] INTENT_PROFILES = {"Строгий", "Морфологический", "Нечёткий"};
+    private static final int EXPORT_REPORT = 2;
+    private static final VoiceExperiment.Lane[] LANES = VoiceExperiment.Lane.values();
+    private static final String[] INTENT_PROFILES = {"Строгий", "Морфологический · основной кандидат", "Нечёткий"};
     private static final int[] INTENT_THRESHOLDS = {80, IntentEngine.DEFAULT_THRESHOLD, 90, 95};
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
     private final LocalVosk vosk = new LocalVosk();
     private final EnumMap<LabScore.Scenario, TrialStats[]> stats = new EnumMap<>(LabScore.Scenario.class);
-    private final TrialRunner.Result[] lastResults = new TrialRunner.Result[PROFILES.length];
-    private Spinner mode, condition, variant, intentThreshold;
+    private final TrialRunner.Result[] lastResults = new TrialRunner.Result[LANES.length];
+    private final VoiceExperiment.Observation[] lastExperiments = new VoiceExperiment.Observation[LANES.length];
+    private Spinner mode, condition, variant, intentThreshold, voiceExperiment;
     private IntentEngine intentEngine;
-    private Button record, play, run, viewTranscript, clear, editGatewayToken, saveGateway, loadGateway, forgetGateway;
+    private Button record, play, run, viewTranscript, clear, export, editGatewayToken, saveGateway, loadGateway, forgetGateway;
     private GatewayCredentials credentials;
     private EditText origin;
     private TextView tokenStatus, prompt, state, pcmStatus, counters;
@@ -59,6 +65,7 @@ public final class CloudLabActivity extends Activity {
     private long generation;
     private boolean visible, captureReady, stopping;
     private String message = "";
+    private String pendingReport;
     private long reservedMicros;
 
     private static final class Run {
@@ -88,6 +95,9 @@ public final class CloudLabActivity extends Activity {
         mode = spinner(content, new String[]{"Local · Vosk", "Cloud · шлюз", "Compare · Vosk и шлюз"});
         mode.setId(R.id.lab_mode);
         mode.setSaveEnabled(false);
+        voiceExperiment = spinner(content, new String[]{"Штатный PCM · без экспериментов",
+                "Сравнить исходный PCM, громкость и шумоподавление", "То же сравнение и N-best Vosk"});
+        voiceExperiment.setSaveEnabled(false);
         String[] scenarios = Arrays.stream(LabScore.Scenario.values())
                 .map(item -> item.title).toArray(String[]::new);
         condition = spinner(content, scenarios);
@@ -131,9 +141,11 @@ public final class CloudLabActivity extends Activity {
         run = button(content, "Обработать фрагмент", view -> startTrial());
         viewTranscript = button(content, "Текст последней пробы", view -> showTranscript());
         viewTranscript.setId(R.id.last_transcript);
+        export = button(content, "Сохранить обезличенный отчёт JSON", view -> exportReport());
         clear = button(content, "Отменить и очистить", view -> {
             discard();
             stats.clear();
+            pendingReport = null;
             reservedMicros = 0;
             message = "Сеанс очищен.";
             render();
@@ -150,6 +162,7 @@ public final class CloudLabActivity extends Activity {
         mode.setOnItemSelectedListener(callback);
         condition.setOnItemSelectedListener(callback);
         variant.setOnItemSelectedListener(callback);
+        voiceExperiment.setOnItemSelectedListener(callback);
     }
 
     private static TextView label(LinearLayout layout, String text) {
@@ -230,7 +243,12 @@ public final class CloudLabActivity extends Activity {
             var item = lastResults[i];
             if (item == null) continue;
             boolean mock = item.cloud() != null && item.cloud().mock();
-            label(columns, "\n" + PROFILES[i] + (mock ? " · имитация" : ""));
+            label(columns, "\n" + LANES[i].title + (mock ? " · имитация" : ""));
+            var experimental = lastExperiments[i];
+            if (experimental != null && experimental.pcm() != null) {
+                label(columns, formatPcm(experimental.pcm()));
+                label(columns, String.format(Locale.ROOT, "Подготовка PCM %.2f мс", experimental.preparationNs() / 1e6));
+            }
             if (item.error() != null) {
                 label(columns, errorText(item.error()));
                 continue;
@@ -240,6 +258,11 @@ public final class CloudLabActivity extends Activity {
             label(columns, displayTranscript(recognition.raw()));
             label(columns, "После нормализации");
             label(columns, displayTranscript(recognition.normalized()));
+            if (experimental != null && LANES[i] == VoiceExperiment.Lane.NBEST) {
+                label(columns, "Нижние гипотезы · " + experimental.alternatives()
+                        + (experimental.lowerNameOnly() ? " · точное имя найдено только ниже первого варианта" : "")
+                        + (experimental.lowerCommand() ? " · найдена полная фраза в нижней гипотезе" : ""));
+            }
             for (int profile = 0; profile < item.intents().length; profile++) {
                 var outcome = item.intents()[profile];
                 var intent = outcome.decision();
@@ -385,6 +408,7 @@ public final class CloudLabActivity extends Activity {
         audioDiagnostics = null;
         lastScenario = null;
         Arrays.fill(lastResults, null);
+        Arrays.fill(lastExperiments, null);
     }
 
     private void playClick() {
@@ -459,6 +483,9 @@ public final class CloudLabActivity extends Activity {
         int index = variant.getSelectedItemPosition();
         var chosen = index == profiles.length ? profiles : new TrialRunner.Variant[]{profiles[index]};
         int threshold = INTENT_THRESHOLDS[intentThreshold.getSelectedItemPosition()];
+        var experiment = selected == TrialRunner.Mode.LOCAL
+                ? VoiceExperiment.Selection.values()[voiceExperiment.getSelectedItemPosition()]
+                : VoiceExperiment.Selection.OFF;
         var client = new CloudClient(origin.getText().toString().strip(), gatewayToken, timer);
         Run job = new Run(client);
         active = job;
@@ -469,11 +496,29 @@ public final class CloudLabActivity extends Activity {
         var context = getApplicationContext();
         worker.execute(() -> {
             try {
-                TrialRunner.run(selected, chosen, scenario, sample,
-                        pcm -> vosk.recognize(context, pcm, job.cancelled::get),
-                        client, intentEngine, threshold, job.cancelled::get, result -> job.deliver(ui, () -> {
-                            if (visible && active == job && !job.cancelled.get()) update(scenario, result);
-                        }));
+                if (experiment == VoiceExperiment.Selection.OFF) {
+                    TrialRunner.run(selected, chosen, scenario, sample,
+                            pcm -> vosk.recognize(context, pcm, job.cancelled::get),
+                            client, intentEngine, threshold, job.cancelled::get, result -> job.deliver(ui, () -> {
+                                if (visible && active == job && !job.cancelled.get()) update(scenario, result);
+                            }));
+                } else {
+                    var comparison = new ArrayList<VoiceExperiment.Observation>();
+                    VoiceExperiment.run(experiment, scenario, sample,
+                            (pcm, nbest) -> nbest ? vosk.alternatives(context, pcm, job.cancelled::get)
+                                    : new VoskAlternatives.Decoded(vosk.recognize(context, pcm, job.cancelled::get),
+                                            java.util.List.of()),
+                            intentEngine, threshold, job.cancelled::get, comparison::add);
+                    job.deliver(ui, () -> {
+                        if (!visible || active != job || job.cancelled.get()) return;
+                        for (var row : comparison) {
+                            int laneIndex = row.lane().ordinal();
+                            statsRow(scenario, laneIndex).add(row);
+                            lastResults[laneIndex] = row.result();
+                            lastExperiments[laneIndex] = row;
+                        }
+                    });
+                }
             } finally {
                 ui.post(() -> {
                     if (active != job) return;
@@ -487,13 +532,60 @@ public final class CloudLabActivity extends Activity {
     }
 
     private void update(LabScore.Scenario scenario, TrialRunner.Result result) {
-        int index = result.variant() == null ? 0 : result.variant().ordinal() + 1;
-        var rows = stats.computeIfAbsent(scenario, unused -> new TrialStats[PROFILES.length]);
-        if (rows[index] == null) rows[index] = new TrialStats(scenario);
-        rows[index].add(result);
+        int index = VoiceExperiment.Lane.forVariant(result.variant()).ordinal();
+        statsRow(scenario, index).add(result);
         lastResults[index] = result;
         var cloud = result.cloud();
         if (cloud != null && !cloud.mock()) reservedMicros = Math.max(reservedMicros, cloud.reservedMicros());
+    }
+
+    private TrialStats statsRow(LabScore.Scenario scenario, int index) {
+        var rows = stats.computeIfAbsent(scenario, unused -> new TrialStats[LANES.length]);
+        if (rows[index] == null) rows[index] = new TrialStats(scenario);
+        return rows[index];
+    }
+
+    private void exportReport() {
+        if (!visible || active != null || capture != null || playback.isPlaying() || stats.isEmpty()
+                || clip != null || pendingReport != null) return;
+        try {
+            pendingReport = DiagnosticReport.create(stats, intentEngine.libraryVersion,
+                    INTENT_THRESHOLDS[intentThreshold.getSelectedItemPosition()]);
+            var file = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
+                    .putExtra(Intent.EXTRA_TITLE, "jarvis-voice-diagnostics.json");
+            startActivityForResult(file, EXPORT_REPORT);
+        } catch (org.json.JSONException | android.content.ActivityNotFoundException failure) {
+            pendingReport = null;
+            message = "Не удалось открыть сохранение отчёта.";
+            render();
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != EXPORT_REPORT) return;
+        String report = pendingReport;
+        pendingReport = null;
+        if (result != RESULT_OK || data == null || data.getData() == null || report == null) return;
+        var target = data.getData();
+        worker.execute(() -> {
+            boolean saved = false;
+            try (var stream = getContentResolver().openOutputStream(target, "wt")) {
+                if (stream == null) throw new IOException("Document unavailable");
+                stream.write(report.getBytes(StandardCharsets.UTF_8));
+                stream.flush();
+                saved = true;
+            } catch (IOException | SecurityException failure) {
+                saved = false;
+            }
+            boolean success = saved;
+            ui.post(() -> {
+                if (!visible) return;
+                message = success ? "Обезличенный отчёт сохранён." : "Не удалось сохранить отчёт.";
+                render();
+            });
+        });
     }
 
     private LabScore.Scenario scenario() {
@@ -512,6 +604,8 @@ public final class CloudLabActivity extends Activity {
         boolean busy = capture != null || active != null || playing;
         prompt.setText(scenario.reference.isEmpty() ? "Сохраняйте тишину." : "Фраза: «" + scenario.reference + "»");
         mode.setEnabled(!busy);
+        voiceExperiment.setVisibility(cloud ? View.GONE : View.VISIBLE);
+        voiceExperiment.setEnabled(!busy && stats.isEmpty());
         condition.setEnabled(!busy && clip == null);
         intentThreshold.setEnabled(!busy && stats.isEmpty() && intentEngine.libraryVersion != 0);
         variant.setVisibility(cloud ? View.VISIBLE : View.GONE);
@@ -536,6 +630,7 @@ public final class CloudLabActivity extends Activity {
         run.setText(cloud ? "Обработать и отправить в шлюз" : "Обработать локально");
         viewTranscript.setEnabled(!busy && Arrays.stream(lastResults).anyMatch(java.util.Objects::nonNull));
         clear.setEnabled(capture != null || active != null || audioDiagnostics != null || !stats.isEmpty());
+        export.setEnabled(!busy && clip == null && !stats.isEmpty() && pendingReport == null);
         state.setText(message);
         pcmStatus.setText(formatPcm(audioDiagnostics));
         StringBuilder summary = new StringBuilder();
@@ -544,7 +639,8 @@ public final class CloudLabActivity extends Activity {
             for (int i = 0; i < rows.length; i++) {
                 TrialStats data = rows[i];
                 if (data == null) continue;
-                summary.append(PROFILES[i]).append('\n');
+                var lane = LANES[i];
+                summary.append(lane.title).append('\n');
                 if (data.done > 0) {
                     summary.append(String.format(Locale.ROOT,
                             "ASR точно %d/%d · пусто %d · имя %d · вставка имени %d · ложная фраза ASR %d\n",
@@ -553,8 +649,15 @@ public final class CloudLabActivity extends Activity {
                             "WER %.1f%% (%d ошибок / %d слов) · ", data.werPercent(), data.errors, data.words));
                     else summary.append("WER — нет слов в эталоне · вставлено слов: ").append(data.errors).append('\n');
                     summary.append("Среднее ").append(data.elapsed / data.done).append(" мс\n");
+                    if (!lane.cloud()) summary.append("Точное имя в начале ").append(data.namesFirst)
+                            .append('/').append(data.done).append('\n');
+                    if (lane == VoiceExperiment.Lane.NBEST) summary.append(String.format(Locale.ROOT,
+                            "Нижние гипотезы %d · имя %d · имя только ниже первого %d · полная фраза %d\n",
+                            data.lowerAlternatives, data.lowerNames, data.lowerNameOnly, data.lowerCommands));
+                    if (data.preparationNs > 0) summary.append(String.format(Locale.ROOT,
+                            "Подготовка PCM %.3f мс\n", (double) data.preparationNs / data.done / 1e6));
                     appendIntentSummary(summary, data.intents);
-                    if (i != 0) summary.append(String.format(Locale.ROOT,
+                    if (lane.cloud()) summary.append(String.format(Locale.ROOT,
                             "Провайдер %d мс · шлюз %d мс · сеть и клиент ≈ %d мс\n"
                                     + "Оценка $%.6f · по длительности API %d/%d\n",
                             data.provider / data.done, data.gateway / data.done, data.transport / data.done,
