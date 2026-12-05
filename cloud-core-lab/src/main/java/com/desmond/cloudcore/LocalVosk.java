@@ -36,8 +36,7 @@ final class LocalVosk implements AutoCloseable {
         try (Recognizer recognizer = new Recognizer(model, PcmClip.RATE)) {
             for (int start = 0; start < clip.length; start += chunk.length) {
                 if (cancelled.getAsBoolean()) throw new IOException("Cancelled");
-                int count = Math.min(chunk.length, clip.length - start);
-                System.arraycopy(clip.pcm, start, chunk, 0, count);
+                int count = clip.copyChunk(start, chunk);
                 if (recognizer.acceptWaveForm(chunk, count)) append(words, recognizer.getResult());
             }
             append(words, recognizer.getFinalResult());

@@ -5,4 +5,5 @@
     <item name="gateway_token_status" type="id" />
     <item name="gateway_token_edit" type="id" />
     <item name="gateway_token_input" type="id" />
+    <item name="last_transcript" type="id" />
 </resources>

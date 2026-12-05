@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -21,6 +22,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Locale;
 import java.util.concurrent.Executors;
@@ -30,24 +32,29 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class CloudLabActivity extends Activity {
     private static final int MIC_PERMISSION = 1;
-    private static final String[] PROFILES = {"Vosk", "Без подсказок", "Язык ru", "Язык ru и имя"};
+    private static final String[] PROFILES = {"Vosk", "OpenAI · без подсказок", "OpenAI · язык ru", "OpenAI · язык ru и имя"};
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
     private final LocalVosk vosk = new LocalVosk();
-    private final EnumMap<LabScore.Scenario, Stats[]> stats = new EnumMap<>(LabScore.Scenario.class);
+    private final EnumMap<LabScore.Scenario, TrialStats[]> stats = new EnumMap<>(LabScore.Scenario.class);
+    private final TrialRunner.Result[] lastResults = new TrialRunner.Result[PROFILES.length];
     private Spinner mode, condition, variant;
-    private Button record, run, clear, editGatewayToken, saveGateway, loadGateway, forgetGateway;
+    private Button record, play, run, viewTranscript, clear, editGatewayToken, saveGateway, loadGateway, forgetGateway;
     private GatewayCredentials credentials;
     private EditText origin;
-    private TextView tokenStatus, prompt, state, counters;
-    private AlertDialog tokenDialog;
+    private TextView tokenStatus, prompt, state, pcmStatus, counters;
+    private AlertDialog tokenDialog, transcriptDialog;
     private String gatewayToken = "";
     private ManualCapture capture;
+    private Runnable captureDeadline;
+    private ClipPlayback playback;
     private PcmClip clip;
+    private PcmDiagnostics audioDiagnostics;
+    private LabScore.Scenario lastScenario;
     private Run active;
     private long generation;
-    private boolean visible, stopping;
+    private boolean visible, captureReady, stopping;
     private String message = "";
     private long reservedMicros;
 
@@ -55,16 +62,14 @@ public final class CloudLabActivity extends Activity {
         final AtomicBoolean cancelled = new AtomicBoolean();
         final CloudClient cloud;
         Run(CloudClient cloud) { this.cloud = cloud; }
-        void cancel() {
+        synchronized void deliver(Handler handler, Runnable update) {
+            if (!cancelled.get()) handler.postAtTime(update, this, SystemClock.uptimeMillis());
+        }
+        synchronized void cancel(Handler handler) {
             cancelled.set(true);
+            handler.removeCallbacksAndMessages(this);
             cloud.cancel();
         }
-    }
-
-    private static final class Stats {
-        long done, exact, names, inserted, falseCommands, errors, words, failures, mocked;
-        long elapsed, provider, gateway, transport, estimates, providerEstimates;
-        TrialRunner.Error recentFailure;
     }
 
     @Override public void onCreate(Bundle bundle) {
@@ -80,7 +85,7 @@ public final class CloudLabActivity extends Activity {
         mode = spinner(content, new String[]{"Local · Vosk", "Cloud · шлюз", "Compare · Vosk и шлюз"});
         mode.setId(R.id.lab_mode);
         mode.setSaveEnabled(false);
-        String[] scenarios = java.util.Arrays.stream(LabScore.Scenario.values())
+        String[] scenarios = Arrays.stream(LabScore.Scenario.values())
                 .map(item -> item.title).toArray(String[]::new);
         condition = spinner(content, scenarios);
         prompt = label(content, "");
@@ -105,7 +110,14 @@ public final class CloudLabActivity extends Activity {
         forgetGateway = button(content, "Удалить сохранённый шлюз", view -> forgetGateway());
         label(content, "Cloud и Compare отправляют только этот фрагмент. Используйте тестовые фразы без личных данных.");
         record = button(content, "Записать фрагмент", view -> recordClick());
+        playback = new ClipPlayback(this, ui, played -> {
+            message = played ? "Прослушивание завершено." : "Прослушивание прервано.";
+            render();
+        });
+        play = button(content, "Прослушать фрагмент", view -> playClick());
         run = button(content, "Обработать фрагмент", view -> startTrial());
+        viewTranscript = button(content, "Текст последней пробы", view -> showTranscript());
+        viewTranscript.setId(R.id.last_transcript);
         clear = button(content, "Отменить и очистить", view -> {
             discard();
             stats.clear();
@@ -114,6 +126,7 @@ public final class CloudLabActivity extends Activity {
             render();
         });
         state = label(content, "");
+        pcmStatus = label(content, "");
         counters = label(content, "");
         var callback = new android.widget.AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
@@ -188,8 +201,52 @@ public final class CloudLabActivity extends Activity {
         super.onDestroy();
     }
 
+    private void showTranscript() {
+        if (!visible || active != null || capture != null || lastScenario == null || transcriptDialog != null) return;
+        var columns = new LinearLayout(this);
+        columns.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        columns.setPadding(pad, pad / 2, pad, pad / 2);
+        columns.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS);
+        columns.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        var body = new ScrollView(this);
+        body.addView(columns);
+        label(columns, lastScenario.title + (lastScenario.reference.isEmpty() ? "" : "\nЭталон: " + lastScenario.reference));
+        for (int i = 0; i < lastResults.length; i++) {
+            var item = lastResults[i];
+            if (item == null) continue;
+            boolean mock = item.cloud() != null && item.cloud().mock();
+            label(columns, "\n" + PROFILES[i] + (mock ? " · имитация" : ""));
+            if (item.error() != null) {
+                label(columns, errorText(item.error()));
+                continue;
+            }
+            var recognition = item.recognition();
+            label(columns, "Ответ движка");
+            label(columns, displayTranscript(recognition.raw()));
+            label(columns, "После нормализации");
+            label(columns, displayTranscript(recognition.normalized()));
+        }
+        var dialog = new AlertDialog.Builder(this)
+                .setTitle("Текст последней пробы")
+                .setView(body)
+                .setPositiveButton("Закрыть", null)
+                .create();
+        java.util.Objects.requireNonNull(dialog.getWindow()).addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.setOnDismissListener(ignored -> {
+            for (int i = 0; i < columns.getChildCount(); i++) ((TextView) columns.getChildAt(i)).setText("");
+            if (transcriptDialog == dialog) transcriptDialog = null;
+        });
+        transcriptDialog = dialog;
+        dialog.show();
+    }
+
+    private static String displayTranscript(String text) {
+        return text.isEmpty() ? "⟨пустой результат⟩" : text;
+    }
+
     private void showGatewayTokenDialog() {
-        if (!visible || tokenDialog != null || capture != null || active != null) return;
+        if (!visible || tokenDialog != null || capture != null || active != null || playback.isPlaying()) return;
         var content = new LinearLayout(this);
         int padding = (int) (24 * getResources().getDisplayMetrics().density);
         content.setPadding(padding, 0, padding, 0);
@@ -263,19 +320,41 @@ public final class CloudLabActivity extends Activity {
 
     private void discard() {
         generation++;
+        playback.stop();
+        if (captureDeadline != null) ui.removeCallbacks(captureDeadline);
         if (capture != null) capture.discard();
         stopping = capture != null;
         if (clip != null) {
             clip.close();
             clip = null;
         }
-        if (active != null) active.cancel();
+        if (active != null) active.cancel(ui);
+        clearLastTrial();
+        pcmStatus.setText("");
+    }
+
+    private void clearLastTrial() {
+        if (transcriptDialog != null) transcriptDialog.dismiss();
+        audioDiagnostics = null;
+        lastScenario = null;
+        Arrays.fill(lastResults, null);
+    }
+
+    private void playClick() {
+        if (!visible || clip == null || capture != null || active != null) return;
+        if (playback.isPlaying()) {
+            playback.stop();
+            message = "Прослушивание остановлено.";
+        } else {
+            message = playback.start(clip) ? "Прослушивание фрагмента…" : "Не удалось воспроизвести фрагмент.";
+        }
+        render();
     }
 
     private void recordClick() {
-        if (!visible || active != null) return;
+        if (!visible || active != null || playback.isPlaying()) return;
         if (capture != null) {
-            if (!stopping) {
+            if (captureReady && !stopping) {
                 stopping = true;
                 capture.finishClip();
                 message = "Завершение захвата…";
@@ -291,23 +370,34 @@ public final class CloudLabActivity extends Activity {
         }
         if (clip != null) clip.close();
         clip = null;
+        clearLastTrial();
         long id = ++generation;
-        capture = new ManualCapture(result -> ui.post(() -> captureFinished(id, result)));
-        message = "Запись. Произнесите тестовую фразу.";
+        captureReady = false;
+        capture = new ManualCapture(() -> ui.post(() -> {
+            if (!visible || generation != id || capture == null) return;
+            captureReady = true;
+            message = "Говорите. После фразы нажмите «Закончить запись».";
+            render();
+        }), result -> ui.post(() -> captureFinished(id, result)));
+        message = "Подготовка микрофона…";
         new Thread(capture, "cloud-lab-capture").start();
-        ui.postDelayed(() -> {
-            if (id == generation && capture != null) capture.finishClip();
-        }, 10_500);
+        captureDeadline = () -> {
+            if (id == generation && capture != null) capture.timeout();
+        };
+        ui.postDelayed(captureDeadline, 11_500);
         render();
     }
 
     private void captureFinished(long id, ManualCapture.Result result) {
+        if (captureDeadline != null) ui.removeCallbacks(captureDeadline);
+        captureDeadline = null;
         capture = null;
-        stopping = false;
+        captureReady = stopping = false;
         if (!visible || generation != id) {
             if (result.clip() != null) result.clip().close();
         } else {
             clip = result.clip();
+            audioDiagnostics = result.diagnostics();
             message = clip != null ? "Фрагмент готов."
                     : result.failed() ? "Ошибка микрофона." : "Фрагмент короче 250 мс.";
         }
@@ -315,7 +405,7 @@ public final class CloudLabActivity extends Activity {
     }
 
     private void startTrial() {
-        if (!visible || clip == null || capture != null || active != null) return;
+        if (!visible || clip == null || capture != null || active != null || playback.isPlaying()) return;
         TrialRunner.Mode selected = selectedMode();
         var scenario = scenario();
         var profiles = TrialRunner.Variant.values();
@@ -324,6 +414,7 @@ public final class CloudLabActivity extends Activity {
         var client = new CloudClient(origin.getText().toString().strip(), gatewayToken, timer);
         Run job = new Run(client);
         active = job;
+        lastScenario = scenario;
         PcmClip sample = clip;
         clip = null;
         message = "Обработка…";
@@ -332,7 +423,7 @@ public final class CloudLabActivity extends Activity {
             try {
                 TrialRunner.run(selected, chosen, scenario, sample,
                         pcm -> vosk.recognize(context, pcm, job.cancelled::get),
-                        client, job.cancelled::get, result -> ui.post(() -> {
+                        client, job.cancelled::get, result -> job.deliver(ui, () -> {
                             if (visible && active == job && !job.cancelled.get()) update(scenario, result);
                         }));
             } finally {
@@ -348,36 +439,13 @@ public final class CloudLabActivity extends Activity {
     }
 
     private void update(LabScore.Scenario scenario, TrialRunner.Result result) {
-        Stats[] rows = stats.computeIfAbsent(scenario, unused -> new Stats[]{new Stats(), new Stats(), new Stats(), new Stats()});
-        Stats row = rows[result.variant() == null ? 0 : result.variant().ordinal() + 1];
-        if (result.error() != null) {
-            row.failures++;
-            row.recentFailure = result.error();
-            return;
-        }
+        int index = result.variant() == null ? 0 : result.variant().ordinal() + 1;
+        var rows = stats.computeIfAbsent(scenario, unused -> new TrialStats[PROFILES.length]);
+        if (rows[index] == null) rows[index] = new TrialStats();
+        rows[index].add(result);
+        lastResults[index] = result;
         var cloud = result.cloud();
-        if (cloud != null && cloud.mock()) {
-            row.mocked++;
-            return;
-        }
-        row.recentFailure = null;
-        var score = result.score();
-        row.done++;
-        if (score.exact()) row.exact++;
-        if (score.name()) row.names++;
-        if (score.insertedName()) row.inserted++;
-        if (score.falseCommand()) row.falseCommands++;
-        row.errors += score.errors();
-        row.words += score.referenceWords();
-        row.elapsed += result.totalMs();
-        if (cloud != null) {
-            row.provider += cloud.providerMs();
-            row.gateway += cloud.gatewayMs();
-            row.transport += Math.max(0L, result.totalMs() - cloud.gatewayMs());
-            row.estimates += cloud.estimatedMicros();
-            if (cloud.fromProviderDuration()) row.providerEstimates++;
-            reservedMicros = Math.max(reservedMicros, cloud.reservedMicros());
-        }
+        if (cloud != null && !cloud.mock()) reservedMicros = Math.max(reservedMicros, cloud.reservedMicros());
     }
 
     private LabScore.Scenario scenario() {
@@ -392,7 +460,8 @@ public final class CloudLabActivity extends Activity {
         if (run == null || !visible) return;
         var scenario = scenario();
         boolean cloud = selectedMode() != TrialRunner.Mode.LOCAL;
-        boolean busy = capture != null || active != null;
+        boolean playing = playback.isPlaying();
+        boolean busy = capture != null || active != null || playing;
         prompt.setText(scenario.reference.isEmpty() ? "Сохраняйте тишину." : "Фраза: «" + scenario.reference + "»");
         mode.setEnabled(!busy);
         condition.setEnabled(!busy && clip == null);
@@ -410,26 +479,30 @@ public final class CloudLabActivity extends Activity {
         forgetGateway.setEnabled(!busy);
         variant.setEnabled(!busy);
         origin.setEnabled(!busy);
-        record.setEnabled(active == null && !stopping);
+        record.setEnabled(active == null && !playing && (capture == null || captureReady && !stopping));
         record.setText(capture == null ? "Записать фрагмент" : "Закончить запись");
+        play.setEnabled(clip != null && capture == null && active == null);
+        play.setText(playing ? "Остановить прослушивание" : "Прослушать фрагмент");
         run.setEnabled(clip != null && !busy);
         run.setText(cloud ? "Обработать и отправить в шлюз" : "Обработать локально");
-        clear.setEnabled(capture != null || active != null || clip != null || !stats.isEmpty());
-        state.setText(clip == null ? message : String.format(Locale.ROOT, "%s %.2f с.",
-                message, clip.length / (2.0 * PcmClip.RATE)));
+        viewTranscript.setEnabled(!busy && Arrays.stream(lastResults).anyMatch(java.util.Objects::nonNull));
+        clear.setEnabled(capture != null || active != null || audioDiagnostics != null || !stats.isEmpty());
+        state.setText(message);
+        pcmStatus.setText(formatPcm(audioDiagnostics));
         StringBuilder summary = new StringBuilder();
-        Stats[] rows = stats.get(scenario);
+        TrialStats[] rows = stats.get(scenario);
         if (rows != null) {
             for (int i = 0; i < rows.length; i++) {
-                Stats data = rows[i];
-                if (data.done + data.mocked + data.failures == 0) continue;
+                TrialStats data = rows[i];
+                if (data == null) continue;
                 summary.append(PROFILES[i]).append('\n');
                 if (data.done > 0) {
                     summary.append(String.format(Locale.ROOT,
-                            "Точно %d/%d · имя %d · вставка имени %d · ложная команда %d\n",
-                            data.exact, data.done, data.names, data.inserted, data.falseCommands));
+                            "Точно %d/%d · пусто %d · имя %d · вставка имени %d · ложная команда %d\n",
+                            data.exact, data.done, data.empty, data.names, data.inserted, data.falseCommands));
                     if (data.words > 0) summary.append(String.format(Locale.ROOT,
-                            "WER %.1f%% · ", 100.0 * data.errors / data.words));
+                            "WER %.1f%% (%d ошибок / %d слов) · ", data.werPercent(), data.errors, data.words));
+                    else summary.append("WER — нет слов в эталоне · вставлено слов: ").append(data.errors).append('\n');
                     summary.append("Среднее ").append(data.elapsed / data.done).append(" мс\n");
                     if (i != 0) summary.append(String.format(Locale.ROOT,
                             "Провайдер %d мс · шлюз %d мс · сеть и клиент ≈ %d мс\n"
@@ -445,6 +518,29 @@ public final class CloudLabActivity extends Activity {
         }
         if (reservedMicros > 0) summary.append(String.format(Locale.ROOT, "Резерв шлюза $%.3f", reservedMicros / 1e6));
         counters.setText(summary);
+    }
+
+    private static String formatPcm(PcmDiagnostics audio) {
+        if (audio == null) return "";
+        String rms = Double.isFinite(audio.rmsDbfs()) ? String.format(Locale.ROOT, "%.1f", audio.rmsDbfs()) : "−∞";
+        var details = new StringBuilder(String.format(Locale.ROOT,
+                "PCM16 моно · %d Гц · %d мс · %d отсчётов\nRMS %s dBFS · пик %d/32768 · клиппинг %d (%.2f%%)\n",
+                audio.sampleRateHz(), audio.durationMs(), audio.samples(), rms, audio.peak(), audio.clippedSamples(),
+                100.0 * audio.clippedSamples() / audio.samples()));
+        if (audio.hasSignal()) {
+            int leading = audio.signalStartMs();
+            int trailing = audio.durationMs() - audio.signalEndMs();
+            details.append(String.format(Locale.ROOT,
+                    "Активность по уровню ≈ %d–%d мс · запас у начала %d мс, у конца %d мс",
+                    audio.signalStartMs(), audio.signalEndMs(), leading, trailing));
+            if (leading < PcmDiagnostics.EDGE_MARGIN_MS || trailing < PcmDiagnostics.EDGE_MARGIN_MS) {
+                details.append("\nСигнал близок к краю записи. Проверьте фразу на слух.");
+            }
+        } else {
+            details.append("Активность выше −42 dBFS не обнаружена.");
+        }
+        if (audio.reachedLimit()) details.append("\nДостигнут предел записи 10 с.");
+        return details.toString();
     }
 
     private static String errorText(TrialRunner.Error error) {

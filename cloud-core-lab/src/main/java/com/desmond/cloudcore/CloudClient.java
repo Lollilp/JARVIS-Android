@@ -85,7 +85,7 @@ final class CloudClient implements TrialRunner.Cloud {
                 for (int start = 0; start < clip.length; start += 8192) {
                     if (timedOut.get()) throw failure(TrialRunner.Error.TIMEOUT);
                     if (cancelled.get()) throw failure(TrialRunner.Error.OFFLINE);
-                    stream.write(clip.pcm, start, Math.min(8192, clip.length - start));
+                    clip.writeChunk(stream, start, 8192);
                 }
             }
             int status = request.getResponseCode();

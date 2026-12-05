@@ -1,9 +1,12 @@
 package com.desmond.cloudcore;
 
+import java.text.Normalizer;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 final class LabScore {
+    private static final Pattern WORD_SEPARATORS = Pattern.compile("[^\\p{L}\\p{N}]+");
     enum Scenario {
         NAME("Имя отдельно", "джарвис"),
         GREETING("Обычное приветствие", "привет джарвис"),
@@ -25,17 +28,26 @@ final class LabScore {
     record Score(boolean exact, boolean name, boolean insertedName, boolean falseCommand,
                  int errors, int referenceWords) {}
 
-    static Score score(Scenario scenario, String transcript) {
+    record Recognition(String raw, String normalized, Score score) {
+        @Override public String toString() { return "Recognition[redacted]"; }
+    }
+
+    static Recognition evaluate(Scenario scenario, String transcript) {
         String expected = scenario.reference;
-        String heard = transcript.toLowerCase(Locale.ROOT).replace('ё', 'е')
-                .replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
+        String heard = normalize(transcript);
         String[] actual = words(heard);
         boolean name = containsName(actual);
         String[] reference = words(expected);
         boolean exact = expected.equals(heard);
         boolean falseCommand = !exact && (heard.equals("джарвис сообщения") || heard.equals("привет джарвис"));
-        return new Score(exact, name, name && !containsName(reference), falseCommand,
+        var score = new Score(exact, name, name && !containsName(reference), falseCommand,
                 distance(reference, actual), reference.length);
+        return new Recognition(transcript, heard, score);
+    }
+
+    static String normalize(String text) {
+        String lower = Normalizer.normalize(text, Normalizer.Form.NFC).toLowerCase(Locale.ROOT).replace('ё', 'е');
+        return WORD_SEPARATORS.matcher(lower).replaceAll(" ").trim();
     }
 
     private static String[] words(String text) {

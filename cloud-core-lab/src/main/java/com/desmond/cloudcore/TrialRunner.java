@@ -23,9 +23,11 @@ final class TrialRunner {
     }
 
     record CloudReply(String text, boolean mock, long providerMs, long gatewayMs,
-                      long estimatedMicros, boolean fromProviderDuration, long reservedMicros) {}
+                      long estimatedMicros, boolean fromProviderDuration, long reservedMicros) {
+        @Override public String toString() { return "CloudReply[redacted]"; }
+    }
 
-    record Result(Variant variant, LabScore.Score score, Error error, long totalMs, CloudReplyTimes cloud) {}
+    record Result(Variant variant, LabScore.Recognition recognition, Error error, long totalMs, CloudReplyTimes cloud) {}
     record CloudReplyTimes(boolean mock, long providerMs, long gatewayMs,
                            long estimatedMicros, boolean fromProviderDuration, long reservedMicros) {
         CloudReplyTimes(CloudReply reply) {
@@ -44,8 +46,8 @@ final class TrialRunner {
                 long start = System.nanoTime();
                 Result localResult;
                 try {
-                    var score = LabScore.score(scenario, local.recognize(clip));
-                    localResult = new Result(null, score, null, elapsed(start), null);
+                    var recognition = LabScore.evaluate(scenario, local.recognize(clip));
+                    localResult = new Result(null, recognition, null, elapsed(start), null);
                 } catch (Exception | LinkageError failure) {
                     localResult = new Result(null, null, Error.LOCAL, elapsed(start), null);
                 }
@@ -57,9 +59,9 @@ final class TrialRunner {
                 long start = System.nanoTime();
                 try {
                     CloudReply reply = cloud.recognize(clip, variant);
-                    var score = LabScore.score(scenario, reply.text());
                     if (!cancelled.getAsBoolean()) {
-                        result.accept(new Result(variant, score, null, elapsed(start), new CloudReplyTimes(reply)));
+                        var recognition = LabScore.evaluate(scenario, reply.text());
+                        result.accept(new Result(variant, recognition, null, elapsed(start), new CloudReplyTimes(reply)));
                     }
                 } catch (CloudFailure failure) {
                     if (!cancelled.getAsBoolean()) {

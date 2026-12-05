@@ -13,12 +13,15 @@ import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Button;
+import android.view.ViewGroup;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowAlertDialog;
+import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 32)
@@ -68,6 +71,42 @@ public class ScreenshotSupportTest {
             assertFalse(isSecure(activity.getWindow()));
             assertEquals("Токен шлюза не задан", status(activity));
         }
+    }
+
+    @Test public void lastTrialTextIsProtectedAndDiscardedWhenTheActivityPauses() {
+        try (var controller = Robolectric.buildActivity(CloudLabActivity.class).setup()) {
+            var activity = controller.get();
+            Button open = activity.findViewById(R.id.last_transcript);
+            assertFalse(open.isEnabled());
+            var scenario = LabScore.Scenario.INBOX;
+            ReflectionHelpers.setField(activity, "lastScenario", scenario);
+            TrialRunner.Result[] rows = ReflectionHelpers.getField(activity, "lastResults");
+            rows[0] = new TrialRunner.Result(null, LabScore.evaluate(scenario, "Джарвис, сообщения!"), null, 10, null);
+            ReflectionHelpers.callInstanceMethod(activity, "render");
+            assertTrue(open.isEnabled());
+            assertTrue(open.performClick());
+            AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+            assertTrue(isSecure(dialog.getWindow()));
+            assertFalse(isSecure(activity.getWindow()));
+            assertTrue(hasText(dialog.getWindow().getDecorView(), "Джарвис, сообщения!"));
+            assertTrue(hasText(dialog.getWindow().getDecorView(), "джарвис сообщения"));
+            controller.pause();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertFalse(dialog.isShowing());
+            assertFalse(hasText(dialog.getWindow().getDecorView(), "Джарвис, сообщения!"));
+            controller.resume();
+            assertFalse(open.isEnabled());
+        }
+    }
+
+    private static boolean hasText(android.view.View root, String expected) {
+        if (root instanceof TextView label) return expected.contentEquals(label.getText());
+        if (root instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (hasText(group.getChildAt(i), expected)) return true;
+            }
+        }
+        return false;
     }
 
     private static void selectCloud(CloudLabActivity activity) {

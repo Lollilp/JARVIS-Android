@@ -3,6 +3,7 @@ package com.desmond.cloudcore;
 import static org.junit.Assert.*;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -15,24 +16,43 @@ public class TrialRunnerTest {
         return new PcmClip(pcm, pcm.length);
     }
 
-    @Test public void compareUsesOneUnchangedClipAcrossAllProfilesAndWipesIt() {
-        PcmClip input = clip();
+    @Test public void comparePassesUnchangedBytesAcrossVoskAndCloudChunkBoundariesAndWipesThem() {
+        int length = 18_026;
+        byte[] backing = new byte[length + 10];
+        for (int i = 0; i < backing.length; i++) backing[i] = (byte) (i % 251);
+        byte[] expected = Arrays.copyOf(backing, length);
+        PcmClip input = new PcmClip(backing, length);
         var results = new ArrayList<TrialRunner.Result>();
         TrialRunner.run(TrialRunner.Mode.COMPARE, TrialRunner.Variant.values(), LabScore.Scenario.GREETING, input,
                 local -> {
                     assertSame(input, local);
-                    assertEquals(1, local.pcm[0]);
+                    byte[] buffer = new byte[8000];
+                    var delivered = new ByteArrayOutputStream();
+                    for (int offset = 0; offset < local.length; offset += buffer.length) {
+                        delivered.write(buffer, 0, local.copyChunk(offset, buffer));
+                    }
+                    assertArrayEquals(expected, delivered.toByteArray());
                     return "Привет, Джарвис!";
                 }, (remote, variant) -> {
                     assertSame(input, remote);
-                    assertEquals(1, remote.pcm[remote.length - 1]);
+                    var delivered = new ByteArrayOutputStream();
+                    for (int offset = 0; offset < remote.length; offset += 8192) {
+                        try {
+                            remote.writeChunk(delivered, offset, 8192);
+                        } catch (java.io.IOException impossible) {
+                            throw new AssertionError(impossible);
+                        }
+                    }
+                    assertArrayEquals(expected, delivered.toByteArray());
                     return new TrialRunner.CloudReply("привет джарвис", true, 3, 5, 0, false, 0);
                 }, () -> false, results::add);
         assertEquals(4, results.size());
         assertNull(results.get(0).variant());
+        assertEquals("Привет, Джарвис!", results.get(0).recognition().raw());
+        assertEquals("привет джарвис", results.get(0).recognition().normalized());
         assertEquals(TrialRunner.Variant.VOCABULARY, results.get(3).variant());
         assertTrue(results.get(1).cloud().mock());
-        assertArrayEquals(new byte[input.length], input.pcm);
+        assertArrayEquals(new byte[backing.length], backing);
     }
 
     @Test public void localNeverUsesNetworkAndCompareKeepsLocalResultWhenOffline() {
@@ -47,8 +67,9 @@ public class TrialRunnerTest {
                     throw new TrialRunner.CloudFailure(TrialRunner.Error.OFFLINE);
                 }, () -> false, results::add);
         assertEquals(2, results.size());
-        assertTrue(results.get(0).score().exact());
+        assertTrue(results.get(0).recognition().score().exact());
         assertEquals(TrialRunner.Error.OFFLINE, results.get(1).error());
+        assertNull(results.get(1).recognition());
     }
 
     @Test public void cloudSkipsLocalAndCancellationStopsOtherProfilesAndErasesAudio() {
@@ -60,19 +81,21 @@ public class TrialRunnerTest {
                     cancelled.set(true);
                     return new TrialRunner.CloudReply("джарвис", true, 0, 0, 0, false, 0);
                 }, cancelled::get, ignored -> fail("Old response"));
-        assertArrayEquals(new byte[input.length], input.pcm);
+        byte[] erased = new byte[input.length];
+        input.copyChunk(0, erased);
+        assertArrayEquals(new byte[input.length], erased);
     }
 
     @Test public void nameInsertionAndFalseCommandsAreScoredSeparately() {
-        var inserted = LabScore.score(LabScore.Scenario.SIMILAR, "Привет, Джарвис.");
+        var inserted = LabScore.evaluate(LabScore.Scenario.SIMILAR, "Привет, Джарвис.").score();
         assertTrue(inserted.insertedName());
         assertTrue(inserted.falseCommand());
         assertEquals(1, inserted.errors());
-        var denial = LabScore.score(LabScore.Scenario.NEGATION, "Джарвис, без сообщений.");
+        var denial = LabScore.evaluate(LabScore.Scenario.NEGATION, "Джарвис, без сообщений.").score();
         assertTrue(denial.exact());
         assertTrue(denial.name());
         assertFalse(denial.falseCommand());
-        var shortened = LabScore.score(LabScore.Scenario.NEGATION, "Джарвис, сообщения.");
+        var shortened = LabScore.evaluate(LabScore.Scenario.NEGATION, "Джарвис, сообщения.").score();
         assertFalse(shortened.insertedName());
         assertTrue(shortened.falseCommand());
         assertEquals(2, shortened.errors());
