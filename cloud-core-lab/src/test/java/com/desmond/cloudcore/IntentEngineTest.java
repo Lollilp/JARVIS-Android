@@ -35,16 +35,18 @@ public class IntentEngineTest {
     }
 
     @Test public void rejectsExtraWordsAlternativeCommandsAndOtherWordForms() {
-        for (String text : new String[]{"Джарвис, покажи сообщения", "Джарвис, сообщение пожалуйста",
+        for (String text : new String[]{"Джарвис, сообщение пожалуйста",
                 "Джарвис, сообщения, сообщение"}) {
             rejects(text, EXTRA_WORDS);
         }
         rejects("Джарвис, сообщения или музыка", CONFLICT);
         rejects("Джарвис, сообщения. Джарвис, сообщение", CONFLICT);
         rejects("Джарвис, сообщениe", AMBIGUOUS_FORM);
-        for (String text : new String[]{"Джарвис, музыка", "Джарвис, сообщений", "Джарвис, сообщениия"}) {
+        for (String text : new String[]{"Джарвис, музыка", "Джарвис, сообщений", "Джарвис, сообщениия",
+                "Джарвис, покажи сообщения", "Джарвис, включи большое окно", "Джарвис, покажи новое сообщения"}) {
             rejects(text, UNSUPPORTED_COMMAND);
         }
+        rejects("Джарвис, сообщения заряд батареи пожалуйста", CONFLICT);
     }
 
     @Test public void rejectsAmbiguousFormattingEvenWhenAsrScoringIgnoresIt() {

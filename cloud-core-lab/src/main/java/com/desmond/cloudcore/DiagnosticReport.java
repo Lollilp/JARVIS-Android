@@ -23,8 +23,8 @@ final class DiagnosticReport {
             }
         }
         return new JSONObject()
-                .put("schemaVersion", 2)
-                .put("appVersion", "0.1.5")
+                .put("schemaVersion", 3)
+                .put("appVersion", "0.1.6")
                 .put("seriesId", series.id().toString())
                 .put("snapshotRevision", revision)
                 .put("conditions", new JSONObject().put("environment", series.environment().name())
@@ -40,6 +40,10 @@ final class DiagnosticReport {
         var profiles = new JSONArray();
         for (var profile : IntentEngine.Profile.values()) {
             var intent = data.intents[profile.ordinal()];
+            var reasons = new JSONObject();
+            for (var entry : intent.rejectionReasons.entrySet()) {
+                reasons.put(entry.getKey().name(), entry.getValue());
+            }
             profiles.put(new JSONObject()
                     .put("profile", profile.name())
                     .put("positive", intent.positives)
@@ -50,6 +54,7 @@ final class DiagnosticReport {
                     .put("wrongIntents", intent.wrongIntents)
                     .put("candidates", intent.candidates)
                     .put("correctCandidates", intent.correctCandidates)
+                    .put("rejectionsByReason", reasons)
                     .put("processingNsTotal", intent.elapsedNs));
         }
         var row = new JSONObject()

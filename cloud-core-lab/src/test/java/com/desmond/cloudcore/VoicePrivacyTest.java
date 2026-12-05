@@ -47,6 +47,38 @@ public class VoicePrivacyTest {
         }
     }
 
+    @Test public void exportsSeparateRefusalReasonsWithoutRawTextAndExcludesMocks() throws Exception {
+        var scenario = LabScore.Scenario.INBOX_DYNAMIC_V4;
+        var lanes = new TrialStats[VoiceExperiment.Lane.values().length];
+        var stats = new EnumMap<LabScore.Scenario, TrialStats[]>(LabScore.Scenario.class);
+        stats.put(scenario, lanes);
+        lanes[0] = new TrialStats(scenario);
+        var texts = List.of("Дарвис, покажи новое сообщение", "Джарвис, покажи новое сообщения",
+                "Джарвис, не покажи новое сообщение", "Джарвис, покажи новое сообщение пожалуйста",
+                "Джарвис, покажи новое сообщение заряд батареи");
+        for (String text : texts) {
+            var score = LabScore.evaluate(scenario, text);
+            lanes[0].add(TrialRunner.Result.recognized(null, score, 30, null, EngineTestLibrary.ENGINE, 85));
+        }
+        var cloud = new TrialRunner.CloudReplyTimes(true, 0, 0, 0, false, 0);
+        lanes[0].add(TrialRunner.Result.recognized(null, LabScore.evaluate(scenario, texts.get(0)),
+                30, cloud, EngineTestLibrary.ENGINE, 85));
+        String export = DiagnosticReport.create(stats,
+                TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 5), 85);
+        var root = new JSONObject(export);
+        assertEquals(3, root.getInt("schemaVersion"));
+        var row = root.getJSONArray("rows").getJSONObject(0);
+        assertEquals(1, row.getInt("asrMock"));
+        for (int i = 0; i < 3; i++) {
+            var reasons = row.getJSONArray("intentProfiles").getJSONObject(i).getJSONObject("rejectionsByReason");
+            assertEquals(5, reasons.length());
+            for (String reason : List.of("NAME_REQUIRED", "UNSUPPORTED_COMMAND", "NEGATION", "EXTRA_WORDS", "CONFLICT")) {
+                assertEquals(1, reasons.getInt(reason));
+            }
+        }
+        for (String text : texts) assertFalse(export.contains(text));
+    }
+
     @Test public void lowerHypothesesAreOnlyKeptForACompleteSingleSpeechPart() throws Exception {
         var decoder = new VoskAlternatives();
         decoder.add("{\"alternatives\":[{\"text\":\"дарвис сообщения\"},{\"text\":\"джарвис сообщения\"}]}");

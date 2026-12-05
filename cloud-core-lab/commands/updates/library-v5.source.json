@@ -1,0 +1,519 @@
+{
+  "schemaVersion": 1,
+  "libraryVersion": 5,
+  "commands": [
+    {
+      "id": "SMART_INBOX",
+      "strict": [
+        "сообщения",
+        "сообщение"
+      ],
+      "synonyms": [
+        "входящие"
+      ],
+      "alternatives": [
+        "проверь сообщения",
+        "проверить входящие",
+        "прочитай входящие",
+        "что во входящих"
+      ],
+      "phonetic": [
+        "саобщения"
+      ],
+      "morphology": [
+        {
+          "template": "покажи {inbox}",
+          "slots": {
+            "inbox": {
+              "lemma": "сообщение",
+              "forms": [
+                "acc_sg",
+                "acc_pl"
+              ]
+            }
+          }
+        },
+        {
+          "template": "прочитай {inbox}",
+          "slots": {
+            "inbox": {
+              "lemma": "сообщение",
+              "forms": [
+                "acc_sg",
+                "acc_pl"
+              ]
+            }
+          }
+        },
+        {
+          "template": "{adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "новый",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "сообщение",
+              "forms": [
+                "nom_sg",
+                "nom_pl"
+              ]
+            }
+          }
+        },
+        {
+          "template": "покажи {adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "новый",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "сообщение",
+              "forms": [
+                "acc_sg",
+                "acc_pl"
+              ]
+            }
+          }
+        },
+        {
+          "template": "посмотри {adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "новый",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "сообщение",
+              "forms": [
+                "acc_sg",
+                "acc_pl"
+              ]
+            }
+          }
+        },
+        {
+          "template": "прочитай {adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "новый",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "сообщение",
+              "forms": [
+                "acc_sg",
+                "acc_pl"
+              ]
+            }
+          }
+        },
+        {
+          "template": "проверь {adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "новый",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "сообщение",
+              "forms": [
+                "acc_sg",
+                "acc_pl"
+              ]
+            }
+          }
+        },
+        {
+          "template": "{adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "непрочитанный",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "сообщение",
+              "forms": [
+                "nom_sg",
+                "nom_pl"
+              ]
+            }
+          }
+        },
+        {
+          "template": "покажи {adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "непрочитанный",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "сообщение",
+              "forms": [
+                "acc_sg",
+                "acc_pl"
+              ]
+            }
+          }
+        },
+        {
+          "template": "посмотри {adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "непрочитанный",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "сообщение",
+              "forms": [
+                "acc_sg",
+                "acc_pl"
+              ]
+            }
+          }
+        },
+        {
+          "template": "прочитай {adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "непрочитанный",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "сообщение",
+              "forms": [
+                "acc_sg",
+                "acc_pl"
+              ]
+            }
+          }
+        },
+        {
+          "template": "проверь {adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "непрочитанный",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "сообщение",
+              "forms": [
+                "acc_sg",
+                "acc_pl"
+              ]
+            }
+          }
+        },
+        {
+          "template": "есть {adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "новый",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "сообщение",
+              "forms": [
+                "nom_sg",
+                "nom_pl"
+              ]
+            }
+          }
+        },
+        {
+          "template": "проверь {adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "входящий",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "сообщение",
+              "forms": [
+                "acc_sg",
+                "acc_pl"
+              ]
+            }
+          }
+        }
+      ],
+      "fuzzy": [
+        "сообщения",
+        "сообщение",
+        "входящие"
+      ]
+    },
+    {
+      "id": "SHOW_TIME",
+      "strict": [
+        "который час"
+      ],
+      "synonyms": [],
+      "alternatives": [
+        "скажи время",
+        "который сейчас час",
+        "подскажи который час"
+      ],
+      "phonetic": [],
+      "morphology": [
+        {
+          "template": "сколько {time}",
+          "slots": {
+            "time": {
+              "lemma": "время",
+              "forms": [
+                "gen_sg"
+              ]
+            }
+          }
+        },
+        {
+          "template": "{adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "текущий",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "время",
+              "forms": [
+                "nom_sg"
+              ]
+            }
+          }
+        },
+        {
+          "template": "скажи {adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "точный",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "время",
+              "forms": [
+                "acc_sg"
+              ]
+            }
+          }
+        },
+        {
+          "template": "скажи {adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "текущий",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "время",
+              "forms": [
+                "acc_sg"
+              ]
+            }
+          }
+        }
+      ],
+      "fuzzy": [
+        "текущее время"
+      ]
+    },
+    {
+      "id": "SHOW_DATE",
+      "strict": [
+        "какая сегодня дата"
+      ],
+      "synonyms": [],
+      "alternatives": [
+        "какое сегодня число",
+        "скажи какое сегодня число"
+      ],
+      "phonetic": [],
+      "morphology": [
+        {
+          "template": "назови {date}",
+          "slots": {
+            "date": {
+              "lemma": "дата",
+              "forms": [
+                "acc_sg"
+              ]
+            }
+          }
+        },
+        {
+          "template": "{adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "сегодняшний",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "дата",
+              "forms": [
+                "nom_sg"
+              ]
+            }
+          }
+        },
+        {
+          "template": "назови {adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "текущий",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "дата",
+              "forms": [
+                "acc_sg"
+              ]
+            }
+          }
+        },
+        {
+          "template": "подскажи {adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "текущий",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "дата",
+              "forms": [
+                "acc_sg"
+              ]
+            }
+          }
+        },
+        {
+          "template": "назови {adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "сегодняшний",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "дата",
+              "forms": [
+                "acc_sg"
+              ]
+            }
+          }
+        },
+        {
+          "template": "подскажи {adj} {noun}",
+          "slots": {
+            "adj": {
+              "adjective": "сегодняшний",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "дата",
+              "forms": [
+                "acc_sg"
+              ]
+            }
+          }
+        }
+      ],
+      "fuzzy": [
+        "какое сегодня число"
+      ]
+    },
+    {
+      "id": "BATTERY_STATUS",
+      "strict": [
+        "заряд батареи"
+      ],
+      "synonyms": [
+        "уровень заряда"
+      ],
+      "alternatives": [
+        "сколько осталось заряда",
+        "подскажи уровень заряда",
+        "сколько процентов батареи"
+      ],
+      "phonetic": [],
+      "morphology": [
+        {
+          "template": "покажи заряд {battery}",
+          "slots": {
+            "battery": {
+              "lemma": "батарея",
+              "forms": [
+                "gen_sg"
+              ]
+            }
+          }
+        },
+        {
+          "template": "покажи {adj} {noun} {battery}",
+          "slots": {
+            "adj": {
+              "adjective": "текущий",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "заряд",
+              "forms": [
+                "acc_sg"
+              ]
+            },
+            "battery": {
+              "lemma": "батарея",
+              "forms": [
+                "gen_sg"
+              ]
+            }
+          }
+        },
+        {
+          "template": "подскажи {adj} {noun} {charge}",
+          "slots": {
+            "adj": {
+              "adjective": "текущий",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "уровень",
+              "forms": [
+                "acc_sg"
+              ]
+            },
+            "charge": {
+              "lemma": "заряд",
+              "forms": [
+                "gen_sg"
+              ]
+            }
+          }
+        },
+        {
+          "template": "{adj} {noun} {charge}",
+          "slots": {
+            "adj": {
+              "adjective": "текущий",
+              "agreeWith": "noun"
+            },
+            "noun": {
+              "lemma": "уровень",
+              "forms": [
+                "nom_sg"
+              ]
+            },
+            "charge": {
+              "lemma": "заряд",
+              "forms": [
+                "gen_sg"
+              ]
+            }
+          }
+        }
+      ],
+      "fuzzy": [
+        "уровень заряда"
+      ]
+    }
+  ]
+}

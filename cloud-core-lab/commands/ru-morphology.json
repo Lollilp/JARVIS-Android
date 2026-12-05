@@ -20,6 +20,75 @@
     "батарея": {
       "nom_sg": "батарея",
       "gen_sg": "батареи"
+    },
+    "заряд": {
+      "nom_sg": "заряд",
+      "acc_sg": "заряд",
+      "gen_sg": "заряда"
+    },
+    "уровень": {
+      "nom_sg": "уровень",
+      "acc_sg": "уровень"
+    }
+  },
+  "agreement": {
+    "nouns": {
+      "сообщение": {
+        "gender": "neuter",
+        "animate": false
+      },
+      "время": {
+        "gender": "neuter",
+        "animate": false
+      },
+      "дата": {
+        "gender": "feminine",
+        "animate": false
+      },
+      "батарея": {
+        "gender": "feminine",
+        "animate": false
+      },
+      "заряд": {
+        "gender": "masculine",
+        "animate": false
+      },
+      "уровень": {
+        "gender": "masculine",
+        "animate": false
+      }
+    },
+    "adjectives": {
+      "новый": {
+        "nom_sg_neuter": "новое",
+        "nom_pl": "новые",
+        "acc_sg_neuter": "новое",
+        "acc_pl_inanimate": "новые"
+      },
+      "непрочитанный": {
+        "nom_sg_neuter": "непрочитанное",
+        "nom_pl": "непрочитанные",
+        "acc_sg_neuter": "непрочитанное",
+        "acc_pl_inanimate": "непрочитанные"
+      },
+      "входящий": {
+        "acc_sg_neuter": "входящее",
+        "acc_pl_inanimate": "входящие"
+      },
+      "точный": {
+        "acc_sg_neuter": "точное"
+      },
+      "текущий": {
+        "nom_sg_neuter": "текущее",
+        "acc_sg_neuter": "текущее",
+        "acc_sg_feminine": "текущую",
+        "acc_sg_masculine_inanimate": "текущий",
+        "nom_sg_masculine": "текущий"
+      },
+      "сегодняшний": {
+        "nom_sg_feminine": "сегодняшняя",
+        "acc_sg_feminine": "сегодняшнюю"
+      }
     }
   }
 }

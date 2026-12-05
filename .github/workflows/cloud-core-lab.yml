@@ -1,5 +1,5 @@
 name: JARVIS Cloud Core Lab
-run-name: JARVIS Cloud Core Lab 0.1.5 Dynamic Language Intelligence ARM64
+run-name: JARVIS Cloud Core Lab 0.1.6 Morphological Intelligence ARM64
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           git merge-base --is-ancestor "$base" HEAD
           git diff --exit-code "$base" HEAD -- app/ voice-core-lab/ tools/voice-core/ tools/voice-recognition/ \
             .github/workflows/voice-core-lab.yml docs/voice-core-lab.md docs/voice-recognition-p2.md
-          previous=9beb0b1820a806e2d3a38ad7313422d8a62b54ef
+          previous=70a6cab40052704f2b4d4163de2721a5199b5a88
           git merge-base --is-ancestor "$previous" HEAD
           git diff --exit-code "$previous" HEAD -- cloud-core-gateway/ render.yaml \
             cloud-core-lab/signing-certificate.sha256 cloud-core-lab/verify-apk-certificate.sh \
             cloud-core-lab/src/main/AndroidManifest.xml \
-            cloud-core-lab/src/main/java/com/desmond/cloudcore/{ClipPlayback,CloudClient,GatewayCredentials,ManualCapture,PcmClip,PcmDiagnostics}.java
+            cloud-core-lab/src/main/java/com/desmond/cloudcore/{ClipPlayback,CloudClient,GatewayCredentials,ManualCapture,PcmClip,PcmDiagnostics,LocalVosk,LanguageLibraryStore,LibraryDownload,SignedLibraryUpdate}.java
       - name: Test gateway with loopback and simulated OpenAI
         shell: bash
         run: |
@@ -72,6 +72,17 @@ jobs:
         run: |
           ./gradlew --no-daemon -PcloudCoreLab=true -PcloudCoreAssets="$RUNNER_TEMP/cloud-core-assets" \
             :cloud-core-lab:testDebugUnitTest :cloud-core-lab:lintRelease :cloud-core-lab:assembleRelease
+      - name: Verify V5 with the archived 0.1.5 language engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          json_jar="$RUNNER_TEMP/legacy-json.jar"
+          curl --fail --silent --show-error --location --retry 2 --max-time 45 \
+            https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar -o "$json_jar"
+          (cd "$RUNNER_TEMP" && printf '%s\n' '3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796  legacy-json.jar' | sha256sum -c)
+          provider="$(find "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1/org.bouncycastle/bcprov-jdk18on/1.81" -type f -name 'bcprov-jdk18on-1.81.jar' -print -quit)"
+          test -n "$provider"
+          bash cloud-core-lab/tools/check-library-v5-on-015.sh "$json_jar" "$provider" | tee "$RUNNER_TEMP/legacy-library-check.txt"
       - name: Sign and audit the isolated test APK
         env:
           CLOUD_LAB_SIGNING_P12_BASE64: ${{ secrets.CLOUD_LAB_SIGNING_P12_BASE64 }}
@@ -86,7 +97,7 @@ jobs:
       - name: Upload signed APK and SHA-256
         uses: actions/upload-artifact@v7
         with:
-          name: JARVIS-Cloud-Core-Lab-0.1.5-ARM64-APK
+          name: JARVIS-Cloud-Core-Lab-0.1.6-ARM64-APK
           path: ${{ runner.temp }}/cloud-core-apk/
           if-no-files-found: error
           compression-level: 0
@@ -99,7 +110,7 @@ jobs:
       - name: Upload the public language update
         uses: actions/upload-artifact@v7
         with:
-          name: JARVIS-Cloud-Core-Lab-0.1.5-Language-v4
+          name: JARVIS-Cloud-Core-Lab-0.1.6-Language-v5
           path: ${{ runner.temp }}/language-update/
           if-no-files-found: error
           retention-days: 14
@@ -107,10 +118,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: jarvis-cloud-core-lab-0.1.5-reports
+          name: jarvis-cloud-core-lab-0.1.6-reports
           path: |
             ${{ runner.temp }}/gateway-tests.txt
             ${{ runner.temp }}/command-library-tests.txt
+            ${{ runner.temp }}/legacy-library-check.txt
             cloud-core-lab/build/test-results/testDebugUnitTest/
             cloud-core-lab/build/reports/lint-results-release.*
           if-no-files-found: warn

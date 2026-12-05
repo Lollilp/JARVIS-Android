@@ -35,7 +35,7 @@ public class SignedLibraryUpdateTest {
         }
         var builtIn = builtIn();
         var installed = SignedLibraryUpdate.verify(SignedLibraryUpdate.trustedKey(), bytes, builtIn);
-        assertEquals(4, installed.libraryVersion);
+        assertEquals(5, installed.libraryVersion);
         assertFalse(IntentRouter.plan(builtIn.evaluate("Джарвис, покажи новые сообщения", 85)).isPresent());
         var route = IntentRouter.plan(installed.evaluate("Джарвис, покажи новые сообщения", 85)).orElseThrow();
         assertEquals("SMART_INBOX", route.intentId());
@@ -45,6 +45,59 @@ public class SignedLibraryUpdateTest {
         for (String rejected : new String[]{"Дарвис, покажи новые сообщения", "Джарвис, не покажи новые сообщения",
                 "Джарвис, покажи новые сообщения или заряд батареи", "Джарвис, сообщеня"}) {
             assertFalse(rejected, IntentRouter.plan(installed.evaluate(rejected, 85)).isPresent());
+        }
+    }
+
+    @Test public void v5RecoversTheSingularCommandWithoutImprovingItsLiteralAsrScore() throws Exception {
+        var store = new LanguageLibraryStore(folder.getRoot().toPath(), builtIn(), SignedLibraryUpdate.trustedKey());
+        store.install(publicBundle("library-v4.jarlib"));
+        String regression = "джарвис покажи новое сообщение";
+        assertEquals(IntentEngine.Reason.UNSUPPORTED_COMMAND,
+                store.current().engine().evaluate(regression, 85)[1].decision().reason());
+        var v5 = store.install(publicBundle("latest.jarlib")).engine();
+        var score = LabScore.evaluate(LabScore.Scenario.INBOX_DYNAMIC_V4, regression).score();
+        assertEquals(2, score.errors());
+        assertEquals(4, score.referenceWords());
+        for (String phrase : new String[]{regression, "джарвис покажи новые сообщения"}) {
+            var outcomes = v5.evaluate(phrase, 85);
+            assertEquals(IntentEngine.Reason.UNSUPPORTED_COMMAND, outcomes[0].decision().reason());
+            assertEquals(IntentEngine.Reason.INFLECTED_FORM, outcomes[1].decision().reason());
+            assertEquals("SMART_INBOX", IntentRouter.plan(outcomes).orElseThrow().intentId());
+        }
+        assertEquals(4, store.rollback().engine().libraryVersion);
+        assertEquals(5, store.current().highest());
+        assertThrows(GeneralSecurityException.class, () -> store.install(publicBundle("latest.jarlib")));
+    }
+
+    @Test public void v5RunsIndependentPositiveAndNegativeAgreementCasesAcrossTheFourIntents() throws Exception {
+        var v5 = SignedLibraryUpdate.verify(SignedLibraryUpdate.trustedKey(), publicBundle("latest.jarlib"), builtIn());
+        var positive = java.util.Map.of("прочитай непрочитанное сообщение", "SMART_INBOX",
+                "проверь входящее сообщение", "SMART_INBOX", "скажи текущее время", "SHOW_TIME",
+                "подскажи текущую дату", "SHOW_DATE", "назови сегодняшнюю дату", "SHOW_DATE",
+                "покажи текущий заряд батареи", "BATTERY_STATUS", "подскажи текущий уровень заряда", "BATTERY_STATUS");
+        for (var item : positive.entrySet()) {
+            var outcomes = v5.evaluate("Джарвис, " + item.getKey(), 85);
+            assertEquals(item.getValue(), IntentRouter.plan(outcomes).orElseThrow().intentId());
+            assertEquals(IntentEngine.Reason.INFLECTED_FORM, outcomes[1].decision().reason());
+        }
+        var negatives = java.util.Map.ofEntries(
+                java.util.Map.entry("Джарвис, посмотри новое сообщения", IntentEngine.Reason.UNSUPPORTED_COMMAND),
+                java.util.Map.entry("Джарвис, прочитай непрочитанные сообщение", IntentEngine.Reason.UNSUPPORTED_COMMAND),
+                java.util.Map.entry("Джарвис, скажи текущую время", IntentEngine.Reason.UNSUPPORTED_COMMAND),
+                java.util.Map.entry("Джарвис, подскажи сегодняшний дату", IntentEngine.Reason.UNSUPPORTED_COMMAND),
+                java.util.Map.entry("Джарвис, покажи текущее заряд батареи", IntentEngine.Reason.UNSUPPORTED_COMMAND),
+                java.util.Map.entry("Джарвис, покрути облачные настройки", IntentEngine.Reason.UNSUPPORTED_COMMAND),
+                java.util.Map.entry("Джарвис, посмотри новые сообщения пожалуйста", IntentEngine.Reason.EXTRA_WORDS),
+                java.util.Map.entry("Джервис, прочитай непрочитанное сообщение", IntentEngine.Reason.NAME_REQUIRED),
+                java.util.Map.entry("Джарвис, не прочитай непрочитанные сообщения", IntentEngine.Reason.NEGATION),
+                java.util.Map.entry("Джарвис, покажи новое сообщение заряд батареи", IntentEngine.Reason.CONFLICT));
+        for (var item : negatives.entrySet()) {
+            var outcomes = v5.evaluate(item.getKey(), 80);
+            assertFalse(item.getKey(), IntentRouter.plan(outcomes).isPresent());
+            for (var outcome : outcomes) {
+                assertEquals(item.getKey(), item.getValue(), outcome.decision().reason());
+                assertEquals(IntentEngine.Intent.NONE, outcome.decision().intent());
+            }
         }
     }
 
@@ -130,6 +183,13 @@ public class SignedLibraryUpdateTest {
     private static IntentEngine builtIn() throws Exception {
         try (var input = RuntimeEnvironment.getApplication().getAssets().open(CommandLibrary.ASSET)) {
             return CommandLibrary.load(input);
+        }
+    }
+
+    private byte[] publicBundle(String asset) throws IOException {
+        try (var input = getClass().getResourceAsStream("/" + asset)) {
+            assertNotNull(input);
+            return LanguageLibraryStore.readLimited(input, SignedLibraryUpdate.MAX_BUNDLE_BYTES);
         }
     }
 

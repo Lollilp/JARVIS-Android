@@ -18,7 +18,7 @@ final class IntentEngine {
     }
     enum Reason {
         ALLOWED_PHRASE, INFLECTED_FORM, SYNONYM, ALTERNATIVE, PHONETIC_FORM, EMPTY, NEGATION,
-        NAME_REQUIRED, COMMAND_MISSING, EXTRA_WORDS, UNSUPPORTED_COMMAND, AMBIGUOUS_FORM,
+        NAME_REQUIRED, COMMAND_MISSING, EXTRA_WORDS, UNSUPPORTED_COMMAND, AMBIGUOUS_FORM, TOO_LONG,
         CONFLICT, FUZZY_CANDIDATE, FUZZY_AMBIGUOUS, LIBRARY_UNAVAILABLE
     }
 
@@ -93,7 +93,7 @@ final class IntentEngine {
         String arguments = null;
         Reason rejected = null;
         if (libraryVersion == 0) rejected = Reason.LIBRARY_UNAVAILABLE;
-        else if (text.length() > MAX_TEXT_LENGTH) rejected = Reason.EXTRA_WORDS;
+        else if (text.length() > MAX_TEXT_LENGTH) rejected = Reason.TOO_LONG;
         else {
             var matcher = FULL_PHRASE.matcher(text);
             if (matcher.matches()) {
@@ -113,7 +113,7 @@ final class IntentEngine {
             var outcome = new Outcome(reject(rejected), null, preparation);
             return new Outcome[]{outcome, outcome, outcome};
         }
-        Reason unknown = arguments.indexOf(' ') >= 0 ? Reason.EXTRA_WORDS : Reason.UNSUPPORTED_COMMAND;
+        Reason unknown = exact.isEmpty() && hasCommandPrefix(arguments) ? Reason.EXTRA_WORDS : Reason.UNSUPPORTED_COMMAND;
         start = System.nanoTime();
         var strict = exact.stream().filter(phrase -> phrase.reason() == Reason.ALLOWED_PHRASE).findFirst().orElse(null);
         var strictOutcome = new Outcome(strict == null ? reject(unknown) : accept(strict), null,
@@ -125,21 +125,37 @@ final class IntentEngine {
                 preparation + System.nanoTime() - start);
 
         start = System.nanoTime();
-        var fuzzy = extended == null ? propose(arguments, threshold, unknown) : new Outcome(accept(extended), null, 0);
+        var fuzzy = extended != null ? new Outcome(accept(extended), null, 0)
+                : unknown == Reason.EXTRA_WORDS ? new Outcome(reject(unknown), null, 0) : propose(arguments, threshold, unknown);
         var fuzzyOutcome = new Outcome(fuzzy.decision(), fuzzy.candidate(),
                 morphologyOutcome.elapsedNs() + System.nanoTime() - start);
         return new Outcome[]{strictOutcome, morphologyOutcome, fuzzyOutcome};
     }
 
+    private record CommandSpan(int endExclusive, Intent intent) {}
+
     private boolean multipleCommands(String arguments) {
-        for (int split = arguments.indexOf(' '); split != -1; split = arguments.indexOf(' ', split + 1)) {
-            var left = index.getOrDefault(arguments.substring(0, split), List.of());
-            var right = index.getOrDefault(arguments.substring(split + 1), List.of());
-            for (Phrase first : left) {
-                for (Phrase second : right) {
-                    if (!first.intent().equals(second.intent())) return true;
+        var words = arguments.split(" ");
+        var matches = new ArrayList<CommandSpan>();
+        for (int start = 0; start < words.length; start++) {
+            var phrase = new StringBuilder();
+            for (int end = start; end < Math.min(start + 5, words.length); end++) {
+                if (end > start) phrase.append(' ');
+                phrase.append(words[end]);
+                for (Phrase found : index.getOrDefault(phrase.toString(), List.of())) {
+                    for (CommandSpan earlier : matches) {
+                        if (earlier.endExclusive() <= start && !earlier.intent().equals(found.intent())) return true;
+                    }
+                    matches.add(new CommandSpan(end + 1, found.intent()));
                 }
             }
+        }
+        return false;
+    }
+
+    private boolean hasCommandPrefix(String arguments) {
+        for (int end = arguments.indexOf(' '); end != -1; end = arguments.indexOf(' ', end + 1)) {
+            if (index.containsKey(arguments.substring(0, end))) return true;
         }
         return false;
     }
@@ -187,7 +203,7 @@ final class IntentEngine {
         return i == left.length() || left.regionMatches(i + 1 - diff, right, i + 1, left.length() - i - 1 + diff);
     }
 
-    private static Reason explain(String text) {
+    private Reason explain(String text) {
         var words = new ArrayList<String>();
         boolean conflict = false;
         var tokens = WORD.matcher(text);
@@ -200,8 +216,10 @@ final class IntentEngine {
         if (words.isEmpty()) return Reason.EMPTY;
         if (!NAME.equals(words.get(0))) return Reason.NAME_REQUIRED;
         if (words.size() == 1) return Reason.COMMAND_MISSING;
-        if (conflict) return Reason.CONFLICT;
-        return words.size() > 2 ? Reason.EXTRA_WORDS : Reason.AMBIGUOUS_FORM;
+        String arguments = String.join(" ", words.subList(1, words.size()));
+        if (conflict || multipleCommands(arguments)) return Reason.CONFLICT;
+        if (!index.containsKey(arguments) && hasCommandPrefix(arguments)) return Reason.EXTRA_WORDS;
+        return Reason.AMBIGUOUS_FORM;
     }
 
     private static Decision accept(Phrase phrase) {

@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 import unittest
 
-from build_library import compile_library
+from build_library import compile_library, expand
 
 
 class CommandLibraryCompilerTest(unittest.TestCase):
@@ -40,17 +40,53 @@ class CommandLibraryCompilerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             compile_library(source, self.dictionary)
         self.source["commands"][0]["morphology"][0]["slots"]["inbox"]["forms"].append("unknown")
-        with self.assertRaises(KeyError):
+        with self.assertRaises(ValueError):
             compile_library(self.source, self.dictionary)
 
     def test_public_update_contains_the_reproducible_compiler_output(self):
         updates = Path(__file__).parent / "updates"
-        source = json.loads((updates / "library-v4.source.json").read_text(encoding="utf-8"))
-        expected = (json.dumps(compile_library(source, self.dictionary), ensure_ascii=False, indent=2) + "\n").encode()
-        envelope = (updates / "latest.jarlib").read_bytes()
-        domain = b"JARVIS-LANGUAGE-LIBRARY-V2"
-        header_end = len(domain) + 20
-        self.assertTrue(envelope.startswith(domain))
-        self.assertEqual((1, 1, 1, 4, len(expected)), struct.unpack(">5i", envelope[len(domain):header_end]))
-        self.assertEqual(sha256(expected).digest(), envelope[header_end:header_end + 32])
-        self.assertEqual(expected, envelope[header_end + 32 + 64:])
+        for version, artifact in ((4, "library-v4.jarlib"), (5, "latest.jarlib")):
+            with self.subTest(version=version):
+                source = json.loads((updates / f"library-v{version}.source.json").read_text(encoding="utf-8"))
+                compiled = compile_library(source, self.dictionary)
+                expected = (json.dumps(compiled, ensure_ascii=False, indent=2) + "\n").encode()
+                envelope = (updates / artifact).read_bytes()
+                domain = b"JARVIS-LANGUAGE-LIBRARY-V2"
+                header_end = len(domain) + 20
+                self.assertTrue(envelope.startswith(domain))
+                self.assertEqual((1, 1, 1, version, len(expected)), struct.unpack(">5i", envelope[len(domain):header_end]))
+                self.assertEqual(sha256(expected).digest(), envelope[header_end:header_end + 32])
+                self.assertEqual(expected, envelope[header_end + 32 + 64:])
+
+    def test_v5_generates_only_agreed_inbox_pairs_and_retains_each_v4_intent(self):
+        updates = Path(__file__).parent / "updates"
+        releases = [{item["id"]: item for item in compile_library(
+            json.loads((updates / f"library-v{version}.source.json").read_text(encoding="utf-8")),
+            self.dictionary)["commands"]} for version in (4, 5)]
+        before, after = releases
+        self.assertEqual(before.keys(), after.keys())
+        groups = ("strict", "morphology", "synonyms", "alternatives", "phonetic")
+        for command, item in before.items():
+            self.assertEqual(item["strict"], after[command]["strict"])
+            self.assertTrue({phrase for group in groups for phrase in item[group]}
+                            <= {phrase for group in groups for phrase in after[command][group]})
+        self.assertEqual({"покажи новое сообщение", "покажи новые сообщения"},
+                         {p for p in after["SMART_INBOX"]["morphology"] if p.startswith("покажи нов")})
+        self.assertIn("скажи текущее время", after["SHOW_TIME"]["morphology"])
+        self.assertIn("подскажи текущую дату", after["SHOW_DATE"]["morphology"])
+        self.assertIn("покажи текущий заряд батареи", after["BATTERY_STATUS"]["morphology"])
+
+    def test_gender_case_number_and_animacy_are_inherited_from_the_noun(self):
+        dialect = copy.deepcopy(self.dictionary)
+        dialect["lexemes"]["сотрудник"] = {"acc_sg": "сотрудника", "acc_pl": "сотрудников"}
+        dialect["agreement"]["nouns"]["сотрудник"] = {"gender": "masculine", "animate": True}
+        dialect["agreement"]["adjectives"]["новый"].update({
+            "acc_sg_masculine_animate": "нового", "acc_pl_animate": "новых"})
+        rule = {"template": "покажи {a} {n}", "slots": {
+            "a": {"adjective": "новый", "agreeWith": "n"},
+            "n": {"lemma": "сотрудник", "forms": ["acc_sg", "acc_pl"]},
+        }}
+        self.assertEqual(["покажи нового сотрудника", "покажи новых сотрудников"], expand(rule, dialect))
+        rule["slots"]["a"]["agreeWith"] = "a"
+        with self.assertRaises(ValueError):
+            expand(rule, dialect)

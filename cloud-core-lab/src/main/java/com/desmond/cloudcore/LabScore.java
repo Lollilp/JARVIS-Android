@@ -28,8 +28,10 @@ final class LabScore {
         DATE("Дата · другая команда", "джарвис какая сегодня дата", new IntentEngine.Intent("SHOW_DATE")),
         BATTERY("Заряд · другая команда", "джарвис заряд батареи", new IntentEngine.Intent("BATTERY_STATUS")),
         INBOX_NATURAL_V3("Smart Inbox · посмотри новые сообщения", "джарвис посмотри новые сообщения", IntentEngine.Intent.SMART_INBOX),
-        INBOX_DYNAMIC_V4("Smart Inbox · покажи новые сообщения (словарь 4)", "джарвис покажи новые сообщения", IntentEngine.Intent.SMART_INBOX),
-        INBOX_CONFLICT("Конфликт · сообщения или заряд", "джарвис сообщения или заряд батареи");
+        INBOX_DYNAMIC_V4("Smart Inbox · покажи новые сообщения (V4+)", "джарвис покажи новые сообщения", IntentEngine.Intent.SMART_INBOX),
+        INBOX_CONFLICT("Конфликт · сообщения или заряд", "джарвис сообщения или заряд батареи"),
+        INBOX_DYNAMIC_V5("Smart Inbox · покажи новое сообщение (V5)", "джарвис покажи новое сообщение", IntentEngine.Intent.SMART_INBOX),
+        INBOX_AGREEMENT_NEGATIVE("Несогласованная форма · новое сообщения", "джарвис покажи новое сообщения");
 
         final String title, reference;
         final IntentEngine.Intent expectedIntent;

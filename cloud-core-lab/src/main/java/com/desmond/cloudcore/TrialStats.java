@@ -1,5 +1,7 @@
 package com.desmond.cloudcore;
 
+import java.util.EnumMap;
+
 /** Aggregate values for one reference scenario and one engine profile. */
 final class TrialStats {
     long done, exact, names, namesFirst, inserted, falseCommands, errors, words, empty, failures, mocked;
@@ -61,12 +63,15 @@ final class TrialStats {
     }
 
     static final class IntentStats {
+        final EnumMap<IntentEngine.Reason, Long> rejectionReasons = new EnumMap<>(IntentEngine.Reason.class);
         long positives, negatives, correct, falseAccepts, falseRejects, wrongIntents;
         long candidates, correctCandidates, elapsedNs;
 
         void add(IntentEngine.Intent expected, IntentEngine.Outcome outcome) {
-            if (outcome.decision().reason() == IntentEngine.Reason.LIBRARY_UNAVAILABLE) return;
-            var actual = outcome.decision().intent();
+            var decision = outcome.decision();
+            var actual = decision.intent();
+            if (actual.equals(IntentEngine.Intent.NONE)) rejectionReasons.merge(decision.reason(), 1L, Long::sum);
+            if (decision.reason() == IntentEngine.Reason.LIBRARY_UNAVAILABLE) return;
             boolean positive = !expected.equals(IntentEngine.Intent.NONE);
             if (positive) positives++;
             else negatives++;
