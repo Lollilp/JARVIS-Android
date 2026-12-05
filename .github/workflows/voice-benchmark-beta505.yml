@@ -1,9 +1,7 @@
 name: JARVIS Beta 5.0.5 Voice Benchmark
 
 on:
-  push:
-    branches:
-      - jarvis-beta5.0.5-voice-stability
+  workflow_call:
 
 concurrency:
   group: voice-benchmark-${{ github.ref }}

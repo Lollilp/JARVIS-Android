@@ -1,9 +1,12 @@
-name: JARVIS Beta 5.0.4 Voice Diagnostics test APK
+name: JARVIS TDLib Beta 5 test APKs
+run-name: ${{ github.ref_name == 'jarvis-beta5.0.5-voice-stability' && 'JARVIS Beta 5.0.5 Voice Benchmark' || 'JARVIS Beta 5.0.4 Voice Diagnostics test APK' }}
 
 on:
   push:
     branches:
       - jarvis-beta5.0.4-voice-diagnostics
+      - jarvis-beta5.0.5-voice-stability
+  workflow_dispatch:
 
 concurrency:
   group: tdlib-beta5-${{ github.ref }}
@@ -13,6 +16,10 @@ permissions:
   contents: read
 
 jobs:
+  voice-benchmark:
+    if: github.ref == 'refs/heads/jarvis-beta5.0.5-voice-stability'
+    uses: ./.github/workflows/voice-benchmark-beta505.yml
+
   review:
     if: github.ref == 'refs/heads/jarvis-beta5.0.4-voice-diagnostics'
     runs-on: ubuntu-latest
