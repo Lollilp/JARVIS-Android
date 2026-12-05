@@ -1,0 +1,16 @@
+{
+  "engine_source_sha256": "4075d12554985ef51254fa91b238769a7cd77eff8fc73f7ad631621d11cd1599",
+  "model_sha256": "812df8100f0ab69314cdc29991b541859754482a979de758f878175bfae30c50",
+  "threshold": 0.091919,
+  "template_ids": [
+    "singleton/denis-positive-01",
+    "singleton/denis-positive-03",
+    "singleton/denis-positive-05",
+    "singleton/denis-positive-07",
+    "singleton/dmitri-positive-01",
+    "singleton/dmitri-positive-03",
+    "singleton/dmitri-positive-05",
+    "singleton/dmitri-positive-07"
+  ],
+  "pilot_manifest_sha256": "b29faddec01a8955f41ea31eb4c393bbebc27aac9e01590dc215ab912d413c95"
+}

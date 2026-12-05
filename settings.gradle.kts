@@ -14,3 +14,6 @@ dependencyResolutionManagement {
 }
 rootProject.name = "GPTWake"
 include(":app")
+if (providers.gradleProperty("voiceCoreLab").orNull == "true") {
+    include(":voice-core-lab")
+}

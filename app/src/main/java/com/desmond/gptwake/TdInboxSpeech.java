@@ -67,8 +67,10 @@ final class TdInboxSpeech {
         AudioFocusRequest focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(attrs).setOnAudioFocusChangeListener(v->{if(v<0)lost.set(true);}).build();
         AudioTrack track=null;boolean focused=false;
+        TdHandsFree.VoiceStatus status = TdHandsFree.voiceStatus("INBOX_REPORT");
+        String terminal = "INBOX_INTERRUPTED";
         try{
-            if((abortReason=blocked.get())!=null){finish(metrics,abortReason);TdHandsFree.voiceStatus("INBOX_AUDIO_BLOCKED");return false;}
+            if((abortReason=blocked.get())!=null){finish(metrics,abortReason);terminal="INBOX_AUDIO_BLOCKED";return false;}
             TdInboxSpeech a=new TdInboxSpeech(c);a.fixed("sir");
             if(!s.complete)a.fixed("partial");
             if(s.total==0){a.fixed("zero");}
@@ -87,7 +89,7 @@ final class TdInboxSpeech {
             byte[] pcm=a.audio.toByteArray();
             if((abortReason=blocked.get())!=null){finish(metrics,abortReason);return false;}
             focused=am.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-            if(!focused){finish(metrics,SOUND_FOCUS_DENIED);return false;}
+            if(!focused){finish(metrics,SOUND_FOCUS_DENIED);terminal="INBOX_FOCUS_DENIED";return false;}
             if((abortReason=blocked.get())!=null){finish(metrics,abortReason);return false;}
             track=new AudioTrack.Builder().setAudioAttributes(attrs).setAudioFormat(new AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
@@ -95,24 +97,32 @@ final class TdInboxSpeech {
             abortReason = null;
             if(track.getState()==AudioTrack.STATE_UNINITIALIZED||(abortReason=blocked.get())!=null){
                 finish(metrics,abortReason == null ? SOUND_TRACK_INIT : abortReason);
-                TdHandsFree.voiceStatus("INBOX_TRACK_INIT_FAIL");return false;
+                terminal="INBOX_TRACK_INIT_FAIL";return false;
             }
             if(track.write(pcm,0,pcm.length)!=pcm.length||track.getState()!=AudioTrack.STATE_INITIALIZED||(abortReason=blocked.get())!=null){
                 finish(metrics,abortReason == null ? SOUND_TRACK_WRITE : abortReason);
-                TdHandsFree.voiceStatus("INBOX_TRACK_WRITE_FAIL");return false;
+                terminal="INBOX_TRACK_WRITE_FAIL";return false;
             }
-            track.play();mark(metrics,SOUND_STARTED);TdHandsFree.voiceStatus("INBOX_PLAYING");
+            track.play();mark(metrics,SOUND_STARTED);status=TdHandsFree.updateVoiceStatus(status,"INBOX_PLAYING");
             long end=SystemClock.elapsedRealtime()+pcm.length*1000L/(RATE*2)+500;
             while(blocked.get()==null&&track.getPlaybackHeadPosition()<pcm.length/2&&SystemClock.elapsedRealtime()<end)Thread.sleep(40);
             abortReason=blocked.get();
             boolean completed=abortReason==null&&track.getPlaybackHeadPosition()>=pcm.length/2;
             finish(metrics,abortReason!=null ? abortReason : completed ? SOUND_DONE : SOUND_TIMEOUT);
+            terminal = completed ? "INBOX_SPOKEN" : abortReason != null ? "INBOX_INTERRUPTED" : "INBOX_TIMEOUT";
             return completed;
         }catch(Exception|LinkageError ex){
             finish(metrics,ex instanceof IOException ? SOUND_ASSET_ERROR :
                     ex instanceof InterruptedException ? SOUND_INTERRUPTED : SOUND_ERROR);
-            TdHandsFree.voiceStatus("INBOX_AUDIO_ERROR_"+ex.getClass().getSimpleName());return false;
+            terminal="INBOX_AUDIO_ERROR_"+ex.getClass().getSimpleName();return false;
         }
-        finally{if(track!=null){try{track.stop();}catch(RuntimeException ignored){}track.release();}if(focused)am.abandonAudioFocusRequest(focus);}
+        finally{
+            try {
+                if(track!=null){try{track.stop();}catch(RuntimeException ignored){}track.release();}
+                if(focused)am.abandonAudioFocusRequest(focus);
+            } finally {
+                TdHandsFree.updateVoiceStatus(status,terminal);
+            }
+        }
     }
 }

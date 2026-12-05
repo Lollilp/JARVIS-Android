@@ -1,0 +1,35 @@
+JARVIS Voice Core Lab 0.1
+
+Vosk Android SDK 0.3.75 and vosk-model-small-ru-0.22 are distributed under
+Apache License 2.0. Vosk authors and the contributors to the model retain
+their copyrights. The model archive is unmodified.
+https://github.com/alphacep/vosk-api
+https://alphacephei.com/vosk/models
+
+Sherpa-ONNX 1.13.4 is distributed under Apache License 2.0.
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.13.4
+
+Silero VAD v4 is copyright (c) 2020-present Silero Team and distributed
+under the MIT License. The packaged ONNX file is the Sherpa-ONNX
+adaptation for 16 kHz. The Silero VAD license text accompanies it.
+https://github.com/snakers4/silero-vad/tree/v4.0
+https://github.com/k2-fsa/sherpa-onnx/issues/2381
+
+ONNX Runtime 1.27.0 is copyright (c) Microsoft Corporation and distributed
+under the MIT License. Its upstream third-party notices accompany it.
+https://central.sonatype.com/artifact/com.microsoft.onnxruntime/onnxruntime/1.27.0
+
+JNA 5.18.1 is redistributed under the Apache License 2.0 option.
+See JNA.txt for the upstream dual-license terms.
+https://github.com/java-native-access/jna/tree/5.18.1
+
+Kotlin standard library 2.4.10 is distributed under Apache License 2.0.
+Copyright (c) JetBrains and Kotlin contributors.
+https://github.com/JetBrains/kotlin
+
+The experimental wake-word parameters in jarvis-templates.bin are derived
+from eight synthetic utterances produced using the ru_RU-denis-medium and
+ru_RU-dmitri-medium Piper voices. The upstream voice cards identify both
+datasets as CC0-1.0. The APK contains feature templates only.
+https://huggingface.co/rhasspy/piper-voices/tree/0e65c26a78e9a841beb05f417d0240aca74d38cb/ru/ru_RU
+https://creativecommons.org/publicdomain/zero/1.0/

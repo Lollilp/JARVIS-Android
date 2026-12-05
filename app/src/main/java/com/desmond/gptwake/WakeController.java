@@ -498,15 +498,13 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                         else {
                             VoiceDiagnostics.record(inboxMetrics, report.complete ? VoiceDiagnostics.Event.INBOX_READY
                                                                                 : VoiceDiagnostics.Event.INBOX_PARTIAL);
-                            TdHandsFree.voiceStatus("INBOX_REPORT");
                             boolean spoken=TdInboxSpeech.speak(ctx, report, () -> {
                                 if (stopped.get() || hasCommunication() || !TdHandsFree.inboxMode() || !TdHandsFree.allowed(ctx))
                                     return VoiceDiagnostics.Event.SOUND_INTERRUPTED;
                                 return TdInbox.sameReport(report, TdAuthorization.INSTANCE.inbox())
                                         ? null : VoiceDiagnostics.Event.SOUND_REPORT_CHANGED;
                             }, session);
-                            if(spoken)TdHandsFree.voiceStatus("INBOX_SPOKEN");
-                            else if(TdHandsFree.allowed(ctx)&&TdHandsFree.inboxMode()){
+                            if(!spoken&&TdHandsFree.allowed(ctx)&&TdHandsFree.inboxMode()){
                                 L.i("INBOX_REPORT_NOT_COMPLETED");tdSpeak(R.string.inbox_open,session);
                             }
                         }

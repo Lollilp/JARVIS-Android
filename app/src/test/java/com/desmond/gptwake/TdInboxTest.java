@@ -54,13 +54,7 @@ public class TdInboxTest {
         when(track.getState()).thenReturn(AudioTrack.STATE_NO_STATIC_DATA, AudioTrack.STATE_INITIALIZED);
         when(track.write(any(byte[].class), eq(0), anyInt())).thenAnswer(call -> call.getArgument(2));
         when(track.getPlaybackHeadPosition()).thenReturn(4);
-        try (var construction = mockConstruction(AudioTrack.Builder.class, (builder, call) -> {
-            when(builder.setAudioAttributes(any())).thenReturn(builder);
-            when(builder.setAudioFormat(any())).thenReturn(builder);
-            when(builder.setBufferSizeInBytes(anyInt())).thenReturn(builder);
-            when(builder.setTransferMode(AudioTrack.MODE_STATIC)).thenReturn(builder);
-            when(builder.build()).thenReturn(track);
-        })) {
+        try (var construction = audioTrackBuilder(track)) {
             var report = new TdInbox.Snapshot(Collections.emptyList(), 0, true, true, true);
             assertTrue(TdInboxSpeech.speak(context, report, () -> null, diagnostics.session()));
             assertEquals(1, construction.constructed().size());
@@ -70,9 +64,43 @@ public class TdInboxTest {
         order.verify(track).write(any(byte[].class), eq(0), eq(8));
         order.verify(track).getState();
         order.verify(track).play();
+        assertEquals("INBOX_SPOKEN", TdHandsFree.voiceDiagnostic());
         assertEquals(1, diagnostics.snapshot().count(SOUND_INBOX));
         assertEquals(1, diagnostics.snapshot().count(SOUND_STARTED));
         assertEquals(1, diagnostics.snapshot().count(SOUND_DONE));
+    }
+
+    @Test public void privateInterruptionEndsPlayingStatusAndReleasesTrack() throws Exception {
+        var diagnostics = new VoiceDiagnostics();
+        diagnostics.setEnabled(true);
+        var context = playbackContext(AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
+        var track = mock(AudioTrack.class);
+        when(track.getState()).thenReturn(AudioTrack.STATE_NO_STATIC_DATA, AudioTrack.STATE_INITIALIZED);
+        when(track.write(any(byte[].class), eq(0), anyInt())).thenAnswer(call -> call.getArgument(2));
+        try (var ignored = audioTrackBuilder(track)) {
+            var report = new TdInbox.Snapshot(Collections.emptyList(), 0, true, true, true);
+            assertFalse(TdInboxSpeech.speak(context, report,
+                    () -> "INBOX_PLAYING".equals(TdHandsFree.voiceDiagnostic()) ? SOUND_INTERRUPTED : null,
+                    diagnostics.session()));
+        }
+        assertEquals("INBOX_INTERRUPTED", TdHandsFree.voiceDiagnostic());
+        verify(track).stop();
+        verify(track).release();
+        assertEquals(1, diagnostics.snapshot().count(SOUND_INTERRUPTED));
+        assertEquals(0, diagnostics.snapshot().count(SOUND_DONE));
+    }
+
+    @Test public void oldPlaybackCannotCompleteNewPlaybackWithSameLabel() {
+        var old = TdHandsFree.voiceStatus("INBOX_PLAYING");
+        var current = TdHandsFree.voiceStatus("INBOX_PLAYING");
+        try {
+            assertNull(TdHandsFree.updateVoiceStatus(old, "INBOX_INTERRUPTED"));
+            assertEquals("INBOX_PLAYING", TdHandsFree.voiceDiagnostic());
+            assertNotNull(TdHandsFree.updateVoiceStatus(current, "INBOX_SPOKEN"));
+            assertEquals("INBOX_SPOKEN", TdHandsFree.voiceDiagnostic());
+        } finally {
+            TdHandsFree.voiceStatus("NONE");
+        }
     }
 
     @Test public void changedReportAbortsBeforeAccessingAudio() {
@@ -95,6 +123,16 @@ public class TdInboxTest {
         }
         assertEquals(1, diagnostics.snapshot().count(SOUND_FOCUS_DENIED));
         assertEquals(0, diagnostics.snapshot().count(SOUND_STARTED));
+    }
+
+    private org.mockito.MockedConstruction<AudioTrack.Builder> audioTrackBuilder(AudioTrack track) {
+        return mockConstruction(AudioTrack.Builder.class, (builder, call) -> {
+            when(builder.setAudioAttributes(any())).thenReturn(builder);
+            when(builder.setAudioFormat(any())).thenReturn(builder);
+            when(builder.setBufferSizeInBytes(anyInt())).thenReturn(builder);
+            when(builder.setTransferMode(AudioTrack.MODE_STATIC)).thenReturn(builder);
+            when(builder.build()).thenReturn(track);
+        });
     }
 
     private Context playbackContext(int focusResponse) throws Exception {

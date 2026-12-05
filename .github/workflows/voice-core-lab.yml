@@ -1,0 +1,99 @@
+name: JARVIS Voice Core Lab
+run-name: JARVIS Voice Core Lab 0.1 ARM64
+
+on:
+  push:
+    branches: [jarvis-voice-core-lab]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lab-apk:
+    if: github.ref == 'refs/heads/jarvis-voice-core-lab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check isolation from JARVIS Communications
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=3f20cbcc5036fd5e9ecd40ade37481c123cb6aa0
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --exit-code "$base" HEAD -- app/ \
+            ':(exclude)app/src/main/java/com/desmond/gptwake/TdHandsFree.java' \
+            ':(exclude)app/src/main/java/com/desmond/gptwake/TdInboxSpeech.java' \
+            ':(exclude)app/src/main/java/com/desmond/gptwake/WakeController.java' \
+            ':(exclude)app/src/test/java/com/desmond/gptwake/TdInboxTest.java'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" ||
+            sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Prepare frozen offline assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          frozen=tools/voice-core/frozen
+          models="$RUNNER_TEMP/voice-core-models"
+          mkdir -p "$models"
+          (cd "$frozen" && sha256sum -c SHA256SUMS.txt)
+          python3 -c '
+          import hashlib, json
+          from pathlib import Path
+          seal = json.loads(Path("tools/voice-core/frozen/model-seal.json").read_text())
+          engine = Path("voice-core-lab/src/main/java/com/desmond/voicecore/WakeWordEngine.java")
+          assert hashlib.sha256(engine.read_bytes()).hexdigest() == seal["engine_source_sha256"]
+          '
+          curl --fail --location --retry 3 --max-time 180 \
+            https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip -o "$models/vosk.zip"
+          (cd "$models" && echo '961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4  vosk.zip' | sha256sum -c)
+          unzip -q "$models/vosk.zip" -d "$models"
+          curl --fail --location --retry 3 --max-time 180 \
+            https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx \
+            -o "$models/silero_vad.onnx"
+          python3 tools/voice-core/prepare-bundle.py --vosk "$models/vosk-model-small-ru-0.22" \
+            --silero "$models/silero_vad.onnx" --model "$frozen/jarvis-templates.bin" \
+            --seal "$frozen/model-seal.json" --grammar "$frozen/greeting-grammar.json" --out "$RUNNER_TEMP/lab-assets"
+      - name: Run lab unit tests and Lint, build ARM64 release
+        shell: bash
+        run: |
+          ./gradlew --no-daemon -PvoiceCoreLab=true -PvoiceCoreAssets="$RUNNER_TEMP/lab-assets" \
+            :voice-core-lab:testDebugUnitTest :voice-core-lab:lintRelease :voice-core-lab:assembleRelease
+      - name: Sign and inspect isolated APK
+        shell: bash
+        run: |
+          bash tools/voice-core/package-lab.sh \
+            voice-core-lab/build/outputs/apk/release/voice-core-lab-release-unsigned.apk "$RUNNER_TEMP/lab-apk"
+      - name: Upload signed ARM64 APK and SHA-256
+        uses: actions/upload-artifact@v7
+        with:
+          name: JARVIS-Voice-Core-Lab-0.1-ARM64-APK
+          path: ${{ runner.temp }}/lab-apk/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Upload lab test and Lint reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: jarvis-voice-core-lab-0.1-reports
+          path: |
+            voice-core-lab/build/test-results/testDebugUnitTest/
+            voice-core-lab/build/reports/lint-results-release.*
+          if-no-files-found: warn
+          retention-days: 14
