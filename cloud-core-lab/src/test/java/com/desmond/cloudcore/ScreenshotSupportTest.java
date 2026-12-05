@@ -107,35 +107,6 @@ public class ScreenshotSupportTest {
         }
     }
 
-    @Test public void optionalDialogueLosesItsChoicesWhenTheActivityPauses() throws Exception {
-        try (var controller = Robolectric.buildActivity(CloudLabActivity.class).setup()) {
-            var activity = controller.get();
-            android.widget.CheckBox toggle = ReflectionHelpers.getField(activity, "useContext");
-            assertFalse(toggle.isChecked());
-            var scenario = LabScore.Scenario.CONTEXT_TIME_DATE;
-            var engine = ContextualDialogueTest.activeV7();
-            ReflectionHelpers.setField(activity, "intentEngine", engine);
-            var result = TrialRunner.Result.recognized(null,
-                    LabScore.evaluate(scenario, scenario.reference), 10, null, engine, 85);
-            ContextualDialogue dialogue = ReflectionHelpers.getField(activity, "dialogue");
-            ReflectionHelpers.callInstanceMethod(activity, "update",
-                    ReflectionHelpers.ClassParameter.from(LabScore.Scenario.class, scenario),
-                    ReflectionHelpers.ClassParameter.from(TrialRunner.Result.class, result));
-            assertTrue(dialogue.offered(android.os.SystemClock.elapsedRealtime()).isEmpty());
-
-            toggle.setChecked(true);
-            ReflectionHelpers.callInstanceMethod(activity, "update",
-                    ReflectionHelpers.ClassParameter.from(LabScore.Scenario.class, scenario),
-                    ReflectionHelpers.ClassParameter.from(TrialRunner.Result.class, result));
-            assertEquals(2, dialogue.offered(android.os.SystemClock.elapsedRealtime()).size());
-            ReflectionHelpers.callInstanceMethod(activity, "clearLastTrial");
-            assertEquals(2, dialogue.offered(android.os.SystemClock.elapsedRealtime()).size());
-            controller.pause();
-            assertTrue(dialogue.offered(android.os.SystemClock.elapsedRealtime()).isEmpty());
-            assertEquals(null, ReflectionHelpers.getField(activity, "lastContextual"));
-        }
-    }
-
     private static boolean hasText(android.view.View root, String expected) {
         if (root instanceof TextView label) return expected.contentEquals(label.getText());
         if (root instanceof ViewGroup group) {

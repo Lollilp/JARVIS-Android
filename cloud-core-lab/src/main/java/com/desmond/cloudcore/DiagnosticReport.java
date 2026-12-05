@@ -7,8 +7,8 @@ import org.json.JSONObject;
 
 /** Explicit allowlist of numeric aggregates and fixed, application-defined enum identifiers. */
 final class DiagnosticReport {
-    static String create(Map<LabScore.Scenario, TrialStats[]> stats, TestSeries series, int fuzzyThreshold)
-            throws JSONException {
+    static String create(Map<LabScore.Scenario, TrialStats[]> stats, TestSeries series, int fuzzyThreshold,
+                         ContextualDialogue.Trace trace) throws JSONException {
         var rows = new JSONArray();
         long revision = 0;
         for (var scenario : LabScore.Scenario.values()) {
@@ -22,17 +22,18 @@ final class DiagnosticReport {
                 }
             }
         }
-        return new JSONObject()
-                .put("schemaVersion", 5)
-                .put("appVersion", "0.1.8")
+        var report = new JSONObject()
+                .put("schemaVersion", 6)
+                .put("appVersion", "0.1.9")
                 .put("seriesId", series.id().toString())
-                .put("snapshotRevision", revision)
+                .put("snapshotRevision", revision + trace.revision())
                 .put("conditions", new JSONObject().put("environment", series.environment().name())
                         .put("speech", series.speech().name()))
                 .put("libraryVersion", series.libraryVersion())
                 .put("fuzzyThreshold", fuzzyThreshold)
-                .put("rows", rows)
-                .toString(2) + "\n";
+                .put("rows", rows);
+        if (trace.revision() > 0) report.put("dialogueTimeline", timeline(trace));
+        return report.toString(2) + "\n";
     }
 
     private static JSONObject row(LabScore.Scenario scenario, VoiceExperiment.Lane lane, TrialStats data)
@@ -76,7 +77,8 @@ final class DiagnosticReport {
                 .put("intentProfiles", profiles);
         if (!data.contextEvents.isEmpty()) {
             row.put("contextual", new JSONObject().put("decisionMetrics", decisions(data.contextual))
-                    .put("events", counts(data.contextEvents)));
+                    .put("events", counts(data.contextEvents))
+                    .put("rejectionsByReason", counts(data.contextualRejections)));
         }
         if (lane == VoiceExperiment.Lane.NBEST) {
             row.put("lowerAlternatives", data.lowerAlternatives)
@@ -93,7 +95,23 @@ final class DiagnosticReport {
                 .put("clarificationTrials", data.clarificationTrials).put("clarificationCorrect", data.clarificationCorrect)
                 .put("safeRejectTrials", data.safeRejectTrials).put("safeRejectCorrect", data.safeRejectCorrect)
                 .put("grammarTrials", data.grammarTrials).put("grammarRejected", data.grammarRejected)
+                .put("cancelTrials", data.cancelTrials).put("cancelCorrect", data.cancelCorrect)
+                .put("timeoutTrials", data.timeoutTrials).put("timeoutCorrect", data.timeoutCorrect)
+                .put("afterResetTrials", data.afterResetTrials).put("afterResetCorrect", data.afterResetCorrect)
                 .put("observed", counts(data.observed));
+    }
+
+    private static JSONObject timeline(ContextualDialogue.Trace trace) throws JSONException {
+        var events = new JSONArray();
+        for (var item : trace.events()) {
+            var event = new JSONObject().put("sessionId", item.sessionId()).put("offsetMs", item.offsetMs())
+                    .put("phase", item.phase().name());
+            if (item.end() != null) event.put("end", item.end().name());
+            if (item.reason() != null) event.put("reason", item.reason().name());
+            events.put(event);
+        }
+        return new JSONObject().put("revision", trace.revision()).put("dropped", trace.dropped())
+                .put("endings", counts(trace.endings())).put("events", events);
     }
 
     private static JSONObject counts(Map<? extends Enum<?>, Long> values) throws JSONException {

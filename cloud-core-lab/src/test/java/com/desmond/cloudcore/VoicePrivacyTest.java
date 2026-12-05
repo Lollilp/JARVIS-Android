@@ -24,8 +24,8 @@ public class VoicePrivacyTest {
         var stats = new EnumMap<LabScore.Scenario, TrialStats[]>(LabScore.Scenario.class);
         stats.put(scenario, profiles);
         var series = TestSeries.start(TestSeries.Environment.UNCONFIRMED, TestSeries.Speech.QUIET, 3);
-        String exported = DiagnosticReport.create(stats, series, 85);
-        assertEquals(exported, DiagnosticReport.create(stats, series, 85));
+        String exported = DiagnosticReport.create(stats, series, 85, new ContextualDialogue().trace());
+        assertEquals(exported, DiagnosticReport.create(stats, series, 85, new ContextualDialogue().trace()));
         assertFalse(exported.contains(sentinel));
         assertFalse(exported.contains("Секретная"));
         assertFalse(exported.contains("секретная"));
@@ -64,9 +64,9 @@ public class VoicePrivacyTest {
         lanes[0].add(TrialRunner.Result.recognized(null, LabScore.evaluate(scenario, texts.get(0)),
                 30, cloud, EngineTestLibrary.ENGINE, 85));
         String export = DiagnosticReport.create(stats,
-                TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 5), 85);
+                TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 5), 85, new ContextualDialogue().trace());
         var root = new JSONObject(export);
-        assertEquals(5, root.getInt("schemaVersion"));
+        assertEquals(6, root.getInt("schemaVersion"));
         var row = root.getJSONArray("rows").getJSONObject(0);
         assertEquals(1, row.getInt("asrMock"));
         for (int i = 0; i < 3; i++) {
@@ -87,12 +87,12 @@ public class VoicePrivacyTest {
         for (String heard : List.of("джарвис подскажи секретные сведения", scenario.reference)) {
             var result = TrialRunner.Result.recognized(null, LabScore.evaluate(scenario, heard), 50, null, engine, 85);
             data.add(result);
-            data.add(dialogue.turn(heard, result.intents()[3].decision(), 100));
+            data.add(dialogue.turn(null, heard, result.intents()[3].decision(), 100));
         }
         var lanes = new TrialStats[VoiceExperiment.Lane.values().length];
         lanes[0] = data;
         var series = TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 7);
-        String report = DiagnosticReport.create(java.util.Map.of(scenario, lanes), series, 85);
+        String report = DiagnosticReport.create(java.util.Map.of(scenario, lanes), series, 85, dialogue.trace());
         var row = new JSONObject(report).getJSONArray("rows").getJSONObject(0);
         var semantic = row.getJSONArray("intentProfiles").getJSONObject(3);
         assertEquals(2, semantic.getInt("correct")); // Historical Intent Accuracy projects both outcomes to NONE.
@@ -106,6 +106,11 @@ public class VoicePrivacyTest {
         assertFalse(report.contains(scenario.reference));
         assertFalse(report.contains("SHOW_DATE"));
         assertFalse(report.contains("SHOW_TIME"));
+        var opened = new JSONObject(report).getJSONObject("dialogueTimeline").getJSONArray("events").getJSONObject(0);
+        assertEquals(3, opened.length());
+        assertEquals(1, opened.getLong("sessionId"));
+        assertEquals(0, opened.getLong("offsetMs"));
+        assertEquals("OPENED", opened.getString("phase"));
     }
 
     @Test public void lowerHypothesesAreOnlyKeptForACompleteSingleSpeechPart() throws Exception {
@@ -130,7 +135,7 @@ public class VoicePrivacyTest {
         var lanes = new TrialStats[VoiceExperiment.Lane.values().length];
         lanes[0] = data;
         var series = TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 6);
-        String export = DiagnosticReport.create(java.util.Map.of(scenario, lanes), series, 85);
+        String export = DiagnosticReport.create(java.util.Map.of(scenario, lanes), series, 85, new ContextualDialogue().trace());
         var row = new JSONObject(export).getJSONArray("rows").getJSONObject(0);
         assertEquals(1, row.getInt("asrExact"));
         assertEquals(1, row.getJSONObject("asrGrammar").getInt("AGREEMENT_MISMATCH"));

@@ -40,8 +40,9 @@ final class LabScore {
         CONTEXT_SELECT_DATE("Выбор · дата", "джарвис дату", new IntentEngine.Intent("SHOW_DATE"), Target.CONTEXT_CHOICE),
         CONTEXT_SELECT_BATTERY("Выбор · заряд", "джарвис заряд", new IntentEngine.Intent("BATTERY_STATUS"), Target.CONTEXT_CHOICE),
         CONTEXT_SELECT_INBOX("Выбор · сообщения", "джарвис входящие", IntentEngine.Intent.SMART_INBOX, Target.CONTEXT_CHOICE),
-        CONTEXT_CANCEL("Отмена уточнения", "джарвис отмена"),
-        CONTEXT_NO_PENDING("Ответ без активного уточнения", "джарвис дату"),
+        CONTEXT_CANCEL("Отмена уточнения", "джарвис отмена", Target.CANCEL),
+        CONTEXT_NO_PENDING("Ответ после сброса уточнения", "джарвис дату", Target.AFTER_RESET),
+        CONTEXT_EXPIRED_REPLY("Ответ после тайм-аута", "джарвис дату", Target.AFTER_TIMEOUT),
         CONTEXT_UNKNOWN("Похожий запрос · неизвестный объект", "джарвис подскажи соседние данные"),
         SEMANTIC_ACTION_BLOCKED("Неизвестное действие · удали входящие", "джарвис удали входящие");
 
@@ -68,7 +69,7 @@ final class LabScore {
         }
     }
 
-    enum Target { INTENT, CLARIFICATION, SAFE_REJECT, GRAMMAR_REJECT, CONTEXT_CHOICE }
+    enum Target { INTENT, CLARIFICATION, SAFE_REJECT, GRAMMAR_REJECT, CONTEXT_CHOICE, CANCEL, AFTER_TIMEOUT, AFTER_RESET }
 
     record Score(boolean exact, boolean name, boolean insertedName, boolean falseCommand,
                  int errors, int referenceWords) {}

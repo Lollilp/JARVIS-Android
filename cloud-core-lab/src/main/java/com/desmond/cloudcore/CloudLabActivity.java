@@ -35,7 +35,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-public final class CloudLabActivity extends Activity {
+public class CloudLabActivity extends Activity {
     private static final int MIC_PERMISSION = 1;
     private static final int EXPORT_REPORT = 2;
     private static final int IMPORT_LIBRARY = 3;
@@ -53,7 +53,7 @@ public final class CloudLabActivity extends Activity {
     private final VoiceExperiment.Observation[] lastExperiments = new VoiceExperiment.Observation[LANES.length];
     private Spinner mode, condition, variant, intentThreshold, voiceExperiment, seriesEnvironment, seriesSpeech;
     private final ContextualDialogue dialogue = new ContextualDialogue();
-    private final Runnable dialogueExpiry = this::render;
+    private final Runnable dialogueTick = this::renderDialogue;
     private IntentEngine intentEngine;
     private CheckBox useContext;
     private Button cancelDialogue;
@@ -76,7 +76,10 @@ public final class CloudLabActivity extends Activity {
     private PcmDiagnostics audioDiagnostics;
     private LabScore.Scenario lastScenario;
     private Run active;
-    private long generation;
+    private long generation, captureOwner;
+    private DialogueCapture capturedDialogue;
+
+    private record DialogueCapture(ContextualDialogue.Ticket ticket) {}
     private boolean visible, captureReady, stopping;
     private boolean libraryBusy, choosingLibrary;
     private final AtomicBoolean destroyed = new AtomicBoolean();
@@ -120,12 +123,12 @@ public final class CloudLabActivity extends Activity {
         content.addView(useContext);
         dialogueStatus = label(content, "");
         cancelDialogue = button(content, "Закончить уточнение", view -> {
-            resetDialogue();
+            endDialogue(ContextualDialogue.End.MANUAL_RESET);
             lastContextual = null;
             render();
         });
         useContext.setOnCheckedChangeListener((button, enabled) -> {
-            resetDialogue();
+            endDialogue(ContextualDialogue.End.MODE_CHANGED);
             lastContextual = null;
             render();
         });
@@ -185,7 +188,8 @@ public final class CloudLabActivity extends Activity {
         viewTranscript.setId(R.id.last_transcript);
         export = button(content, "Сохранить обезличенный отчёт JSON", view -> exportReport());
         clear = button(content, "Отменить и очистить", view -> {
-            discard();
+            discard(ContextualDialogue.End.MANUAL_RESET);
+            dialogue.clearHistory();
             stats.clear();
             testSeries = null;
             pendingReport = null;
@@ -198,6 +202,10 @@ public final class CloudLabActivity extends Activity {
         counters = label(content, "");
         var callback = new android.widget.AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                if ((parent == mode || parent == voiceExperiment) && !contextAvailable()) {
+                    endDialogue(ContextualDialogue.End.MODE_CHANGED);
+                    lastContextual = null;
+                }
                 render();
             }
             @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
@@ -253,7 +261,7 @@ public final class CloudLabActivity extends Activity {
     @Override protected void onPause() {
         visible = false;
         if (tokenDialog != null) tokenDialog.dismiss();
-        discard();
+        discard(ContextualDialogue.End.BACKGROUND);
         message = "";
         super.onPause();
     }
@@ -402,6 +410,8 @@ public final class CloudLabActivity extends Activity {
             case CONTEXT_CHOICE -> "Распознан выбор из предложенных вариантов.";
             case CONTEXT_INVALID_CHOICE -> "Ответ не совпал с одним из предложенных вариантов.";
             case CONTEXT_CANCELLED -> "Уточнение отменено.";
+            case CONTEXT_NO_PENDING -> "Для этого ответа нет открытого уточнения.";
+            case CONTEXT_STALE_REPLY -> "Запись относится к завершившемуся уточнению.";
         };
     }
 
@@ -478,14 +488,15 @@ public final class CloudLabActivity extends Activity {
         render();
     }
 
-    private void resetDialogue() {
-        dialogue.reset();
-        ui.removeCallbacks(dialogueExpiry);
+    private void endDialogue(ContextualDialogue.End reason) {
+        dialogue.end(reason, SystemClock.elapsedRealtime());
+        ui.removeCallbacks(dialogueTick);
     }
 
-    private void discard() {
+    private void discard(ContextualDialogue.End reason) {
         generation++;
-        resetDialogue();
+        endDialogue(reason);
+        capturedDialogue = null;
         playback.stop();
         if (captureDeadline != null) ui.removeCallbacks(captureDeadline);
         if (capture != null) capture.discard();
@@ -524,6 +535,8 @@ public final class CloudLabActivity extends Activity {
         if (capture != null) {
             if (captureReady && !stopping) {
                 stopping = true;
+                if (capturedDialogue != null) dialogue.progress(capturedDialogue.ticket(), SystemClock.elapsedRealtime(),
+                        ContextualDialogue.Phase.STOP_REQUESTED);
                 capture.finishClip();
                 message = "Завершение захвата…";
                 render();
@@ -536,13 +549,20 @@ public final class CloudLabActivity extends Activity {
             render();
             return;
         }
-        if (clip != null) clip.close();
+        long now = SystemClock.elapsedRealtime();
+        if (clip != null) {
+            clip.close();
+            if (capturedDialogue != null) dialogue.abandon(capturedDialogue.ticket(), now, null);
+        }
         clip = null;
         clearLastTrial();
         long id = ++generation;
+        captureOwner = id;
+        capturedDialogue = contextEnabled() ? new DialogueCapture(dialogue.captureRequested(now)) : null;
         captureReady = false;
         capture = new ManualCapture(() -> ui.post(() -> {
-            if (!visible || generation != id || capture == null) return;
+            if (!visible || generation != id || captureOwner != id || capture == null) return;
+            if (capturedDialogue != null) dialogue.captureReady(capturedDialogue.ticket(), SystemClock.elapsedRealtime());
             captureReady = true;
             message = "Говорите. После фразы нажмите «Закончить запись».";
             render();
@@ -557,6 +577,10 @@ public final class CloudLabActivity extends Activity {
     }
 
     private void captureFinished(long id, ManualCapture.Result result) {
+        if (capture == null || captureOwner != id) {
+            if (result.clip() != null) result.clip().close();
+            return;
+        }
         if (captureDeadline != null) ui.removeCallbacks(captureDeadline);
         captureDeadline = null;
         capture = null;
@@ -565,6 +589,13 @@ public final class CloudLabActivity extends Activity {
             if (result.clip() != null) result.clip().close();
         } else {
             clip = result.clip();
+            if (capturedDialogue != null) {
+                long now = SystemClock.elapsedRealtime();
+                if (clip == null) {
+                    dialogue.abandon(capturedDialogue.ticket(), now, ContextualDialogue.Phase.CAPTURE_FAILED);
+                    capturedDialogue = null;
+                } else dialogue.progress(capturedDialogue.ticket(), now, ContextualDialogue.Phase.CLIP_READY);
+            }
             audioDiagnostics = result.diagnostics();
             message = clip != null ? "Фрагмент готов."
                     : result.failed() ? "Ошибка микрофона." : "Фрагмент короче 250 мс.";
@@ -595,15 +626,20 @@ public final class CloudLabActivity extends Activity {
         lastScenario = scenario;
         PcmClip sample = clip;
         clip = null;
+        var dialogCapture = contextEnabled() ? capturedDialogue : null;
+        capturedDialogue = null;
+        if (dialogCapture != null) {
+            dialogue.progress(dialogCapture.ticket(), SystemClock.elapsedRealtime(), ContextualDialogue.Phase.ASR_STARTED);
+        }
         message = "Обработка…";
         var context = getApplicationContext();
         worker.execute(() -> {
             try {
                 if (experiment == VoiceExperiment.Selection.OFF) {
                     TrialRunner.run(selected, chosen, scenario, sample,
-                            pcm -> vosk.recognize(context, pcm, job.cancelled::get),
+                            pcm -> recognizeLocal(pcm, job.cancelled::get),
                             client, engine, threshold, job.cancelled::get, result -> job.deliver(ui, () -> {
-                                if (visible && active == job && !job.cancelled.get()) update(scenario, result);
+                                if (visible && active == job && !job.cancelled.get()) update(scenario, result, dialogCapture);
                             }));
                 } else {
                     var comparison = new ArrayList<VoiceExperiment.Observation>();
@@ -634,20 +670,21 @@ public final class CloudLabActivity extends Activity {
         render();
     }
 
-    private void update(LabScore.Scenario scenario, TrialRunner.Result result) {
+    String recognizeLocal(PcmClip clip, java.util.function.BooleanSupplier cancelled) throws Exception {
+        return vosk.recognize(getApplicationContext(), clip, cancelled);
+    }
+
+    private void update(LabScore.Scenario scenario, TrialRunner.Result result, DialogueCapture captured) {
         int index = VoiceExperiment.Lane.forVariant(result.variant()).ordinal();
         var statsRow = statsRow(scenario, index);
         statsRow.add(result);
-        if (contextAvailable() && useContext.isChecked() && result.variant() == null) {
-            ui.removeCallbacks(dialogueExpiry);
+        if (captured != null && contextEnabled() && result.variant() == null) {
+            long now = SystemClock.elapsedRealtime();
             if (result.error() == null) {
-                lastContextual = dialogue.turn(result.recognition().raw(),
-                        result.intents()[IntentEngine.Profile.SEMANTIC.ordinal()].decision(), SystemClock.elapsedRealtime());
+                lastContextual = dialogue.turn(captured.ticket(), result.recognition().raw(),
+                        result.intents()[IntentEngine.Profile.SEMANTIC.ordinal()].decision(), now);
                 statsRow.add(lastContextual);
-                if (lastContextual.event() == ContextualDialogue.Event.OPENED) {
-                    ui.postDelayed(dialogueExpiry, ContextualDialogue.TTL_MS);
-                }
-            } else resetDialogue();
+            } else dialogue.abandon(captured.ticket(), now, ContextualDialogue.Phase.ASR_FAILED);
         }
         lastResults[index] = result;
         var cloud = result.cloud();
@@ -717,7 +754,7 @@ public final class CloudLabActivity extends Activity {
                 libraryBusy = false;
                 librarySelection = selection;
                 intentEngine = selection.engine();
-                resetDialogue();
+                endDialogue(ContextualDialogue.End.MODE_CHANGED);
                 testSeries = null;
                 message = finalStatus;
                 render();
@@ -730,8 +767,9 @@ public final class CloudLabActivity extends Activity {
         if (!visible || active != null || capture != null || playback.isPlaying() || stats.isEmpty()
                 || clip != null || pendingReport != null) return;
         try {
+            endDialogue(ContextualDialogue.End.BACKGROUND);
             pendingReport = DiagnosticReport.create(stats, testSeries,
-                    INTENT_THRESHOLDS[intentThreshold.getSelectedItemPosition()]);
+                    INTENT_THRESHOLDS[intentThreshold.getSelectedItemPosition()], dialogue.trace());
             var file = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
                     .putExtra(Intent.EXTRA_TITLE, "jarvis-voice-diagnostics.json");
@@ -799,6 +837,34 @@ public final class CloudLabActivity extends Activity {
                 && voiceExperiment.getSelectedItemPosition() == VoiceExperiment.Selection.OFF.ordinal();
     }
 
+    private boolean contextEnabled() {
+        return contextAvailable() && useContext.isChecked();
+    }
+
+    private void renderDialogue() {
+        ui.removeCallbacks(dialogueTick);
+        if (!visible || !contextEnabled()) {
+            dialogueStatus.setVisibility(View.GONE);
+            cancelDialogue.setVisibility(View.GONE);
+            return;
+        }
+        var status = dialogue.status(SystemClock.elapsedRealtime());
+        dialogueStatus.setVisibility(View.VISIBLE);
+        if (status.remainingMs() > 0) {
+            long seconds = (status.remainingMs() + 999) / 1000;
+            String instruction = status.finishing() ? "Завершите начатый ответ" : "Уточните: «Джарвис, …»";
+            dialogueStatus.setText(instruction + " · " + seconds + " с · " + choicesText(status.offered()));
+            long untilNextSecond = status.remainingMs() - (seconds - 1) * 1000;
+            ui.postDelayed(dialogueTick, untilNextSecond);
+        } else if (status.lastEnd() == ContextualDialogue.End.TIMEOUT) {
+            dialogueStatus.setText("Время уточнения истекло.");
+        } else {
+            dialogueStatus.setText(lastContextual == null || lastContextual.event() == ContextualDialogue.Event.OPENED
+                    ? "Контекст не активен." : "Контекст · " + decisionText(lastContextual.decision()));
+        }
+        cancelDialogue.setVisibility(status.remainingMs() == 0 ? View.GONE : View.VISIBLE);
+    }
+
     private void render() {
         if (run == null || !visible) return;
         var scenario = scenario();
@@ -810,21 +876,9 @@ public final class CloudLabActivity extends Activity {
         mode.setEnabled(!busy);
         voiceExperiment.setVisibility(cloud ? View.GONE : View.VISIBLE);
         voiceExperiment.setEnabled(!busy && stats.isEmpty());
-        boolean contextual = contextAvailable();
-        if (!contextual) {
-            resetDialogue();
-            lastContextual = null;
-        }
-        useContext.setVisibility(contextual ? View.VISIBLE : View.GONE);
+        useContext.setVisibility(contextAvailable() ? View.VISIBLE : View.GONE);
         useContext.setEnabled(!busy && clip == null && stats.isEmpty());
-        var choices = dialogue.offered(SystemClock.elapsedRealtime());
-        dialogueStatus.setVisibility(contextual && useContext.isChecked() ? View.VISIBLE : View.GONE);
-        dialogueStatus.setText(choices.isEmpty()
-                ? (lastContextual == null || lastContextual.event() == ContextualDialogue.Event.OPENED
-                    ? "Контекст не активен." : "Контекст · " + decisionText(lastContextual.decision()))
-                : "Уточните в течение 20 секунд: «Джарвис, …» · " + choicesText(choices));
-        cancelDialogue.setVisibility(choices.isEmpty() ? View.GONE : View.VISIBLE);
-        cancelDialogue.setEnabled(!busy);
+        renderDialogue();
         condition.setEnabled(!busy && clip == null);
         seriesEnvironment.setEnabled(!busy && clip == null && stats.isEmpty());
         seriesSpeech.setEnabled(!busy && clip == null && stats.isEmpty());
@@ -928,6 +982,11 @@ public final class CloudLabActivity extends Activity {
                 "%s · намерение %d/%d · уточнение %d/%d · безопасный отказ %d/%d · грамматика: отказ %d/%d\n",
                 title, data.intentCorrect, data.intentTrials, data.clarificationCorrect, data.clarificationTrials,
                 data.safeRejectCorrect, data.safeRejectTrials, data.grammarRejected, data.grammarTrials));
+        if (data.cancelTrials + data.timeoutTrials + data.afterResetTrials > 0) {
+            summary.append(String.format(Locale.ROOT, "Отмена %d/%d · тайм-аут %d/%d · отказ после сброса %d/%d\n",
+                    data.cancelCorrect, data.cancelTrials, data.timeoutCorrect, data.timeoutTrials,
+                    data.afterResetCorrect, data.afterResetTrials));
+        }
     }
 
     private static String rate(double percent, long numerator, long denominator) {

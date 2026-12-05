@@ -1,0 +1,245 @@
+package com.desmond.cloudcore;
+
+import static com.desmond.cloudcore.ContextualDialogue.End.*;
+import static com.desmond.cloudcore.ContextualDialogue.Event.*;
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+
+import android.Manifest;
+import android.os.Looper;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.Spinner;
+import android.widget.TextView;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.BooleanSupplier;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowAudioRecord;
+import org.robolectric.util.ReflectionHelpers;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 32)
+public class ContextualActivityTest {
+    public static class TestLabActivity extends CloudLabActivity {
+        volatile String decoded;
+        volatile CountDownLatch decoding;
+        volatile CountDownLatch resumeAsr;
+
+        @Override String recognizeLocal(PcmClip clip, BooleanSupplier cancelled) throws Exception {
+            assertTrue(clip.length >= PcmClip.MIN_BYTES);
+            String result = decoded;
+            var resume = resumeAsr;
+            if (resume != null) {
+                decoding.countDown();
+                if (!resume.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("Test decoder stalled");
+            }
+            return result;
+        }
+    }
+
+    private ActivityController<TestLabActivity> controller;
+    private TestLabActivity activity;
+
+    @Before public void setup() throws Exception {
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.RECORD_AUDIO);
+        ShadowAudioRecord.setSource(new ShadowAudioRecord.AudioRecordSource() {
+            @Override public int readInShortArray(short[] data, int offset, int size, boolean blocking) {
+                Arrays.fill(data, offset, offset + size, (short) 1200);
+                LockSupport.parkNanos(1_000_000);
+                return size;
+            }
+        });
+        controller = Robolectric.buildActivity(TestLabActivity.class).setup();
+        activity = controller.get();
+        ReflectionHelpers.setField(activity, "intentEngine", ContextualDialogueTest.activeV7());
+        CheckBox optIn = field("useContext");
+        assertFalse(optIn.isChecked());
+        optIn.setChecked(true);
+    }
+
+    @After public void close() {
+        if (activity != null && activity.resumeAsr != null) activity.resumeAsr.countDown();
+        if (controller != null) controller.close();
+        ShadowAudioRecord.clearSource();
+    }
+
+    @Test public void captureAndDecoderUseTheActualWordsAcrossCategoryChangesAndShowTheCountdown() throws Exception {
+        var wrongQuestionLabel = LabScore.Scenario.CONTEXT_UNKNOWN;
+        speak(wrongQuestionLabel, LabScore.Scenario.CONTEXT_TIME_DATE.reference);
+        assertEquals(OPENED, result().event());
+        TextView status = field("dialogueStatus");
+        assertTrue(status.getText().toString().contains("20 с"));
+        advance(1_000);
+        assertTrue(status.getText().toString().contains("19 с"));
+        var wrongReplyLabel = LabScore.Scenario.CONTEXT_SELECT_BATTERY;
+        speak(wrongReplyLabel, LabScore.Scenario.CONTEXT_SELECT_DATE.reference);
+        assertEquals(ContextualDialogue.Event.RESOLVED, result().event());
+        assertEquals("SHOW_DATE", result().decision().intent().id());
+        assertEquals(1, stats(wrongReplyLabel).contextual.intentTrials);
+        assertEquals(0, stats(wrongReplyLabel).contextual.intentCorrect);
+        var trace = dialogue().trace();
+        assertEquals(1L, trace.endings().get(ContextualDialogue.End.RESOLVED).longValue());
+        assertEquals(1, trace.events().stream().map(ContextualDialogue.Entry::sessionId).distinct().count());
+        assertTrue(trace.events().stream().anyMatch(event -> event.phase() == ContextualDialogue.Phase.CAPTURE_READY));
+        assertTrue(trace.events().stream().anyMatch(event -> event.phase() == ContextualDialogue.Phase.ASR_STARTED));
+        assertTrue(trace.events().stream().anyMatch(event -> event.phase() == ContextualDialogue.Phase.RESULTS));
+    }
+
+    @Test public void lateAsrWithinGraceIsAcceptedAndAnUnstartedReplyExpires() throws Exception {
+        speak(LabScore.Scenario.CONTEXT_TIME_DATE);
+        advance(19_000);
+        var date = LabScore.Scenario.CONTEXT_SELECT_DATE;
+        record(date);
+        startDecoding(date.reference, true);
+        advance(1_001);
+        TextView status = field("dialogueStatus");
+        assertTrue(status.getText().toString().startsWith("Завершите начатый ответ"));
+        releaseDecoder();
+        assertEquals(ContextualDialogue.Event.RESOLVED, result().event());
+        assertEquals(1, stats(date).contextual.intentCorrect);
+
+        speak(LabScore.Scenario.CONTEXT_TIME_DATE);
+        advance(20_000);
+        assertEquals("Время уточнения истекло.", status.getText().toString());
+        speak(LabScore.Scenario.CONTEXT_EXPIRED_REPLY);
+        assertEquals(NO_PENDING_REPLY, result().event());
+        assertEquals(TIMEOUT, result().priorEnd());
+        assertEquals(1, stats(LabScore.Scenario.CONTEXT_EXPIRED_REPLY).contextual.timeoutCorrect);
+    }
+
+    @Test public void spokenCancellationAndManualResetHaveDifferentProof() throws Exception {
+        speak(LabScore.Scenario.CONTEXT_CANCEL);
+        assertEquals(NO_PENDING_REPLY, result().event());
+        assertEquals(0, stats(LabScore.Scenario.CONTEXT_CANCEL).contextual.cancelCorrect);
+        speak(LabScore.Scenario.CONTEXT_TIME_DATE);
+        speak(LabScore.Scenario.CONTEXT_CANCEL);
+        assertEquals(ContextualDialogue.Event.CANCELLED, result().event());
+        assertEquals(1, stats(LabScore.Scenario.CONTEXT_CANCEL).contextual.cancelCorrect);
+
+        speak(LabScore.Scenario.CONTEXT_TIME_DATE);
+        click("cancelDialogue");
+        speak(LabScore.Scenario.CONTEXT_NO_PENDING);
+        assertEquals(MANUAL_RESET, result().priorEnd());
+        assertEquals(1, stats(LabScore.Scenario.CONTEXT_NO_PENDING).contextual.afterResetCorrect);
+        speak(LabScore.Scenario.CONTEXT_NO_PENDING);
+        assertNull(result().priorEnd());
+        assertEquals(1, stats(LabScore.Scenario.CONTEXT_NO_PENDING).contextual.afterResetCorrect);
+    }
+
+    @Test public void aQueuedResultAfterForegroundResetCannotReopenOrResolveTheDialogue() throws Exception {
+        speak(LabScore.Scenario.CONTEXT_TIME_DATE);
+        record(LabScore.Scenario.CONTEXT_SELECT_DATE);
+        startDecoding(LabScore.Scenario.CONTEXT_DEVICE.reference, true);
+        click("cancelDialogue");
+        releaseDecoder();
+        assertEquals(STALE_REPLY, result().event());
+        assertEquals(IntentEngine.Disposition.REJECT, result().decision().disposition());
+        assertEquals(1, dialogue().trace().endings().get(MANUAL_RESET).longValue());
+        assertEquals(1, dialogue().trace().events().stream()
+                .filter(event -> event.phase() == ContextualDialogue.Phase.OPENED).count());
+    }
+
+    @Test public void backgroundDropsOldAsrAndModeSwitchEndsAnyNewDialogue() throws Exception {
+        speak(LabScore.Scenario.CONTEXT_TIME_DATE);
+        var date = LabScore.Scenario.CONTEXT_SELECT_DATE;
+        record(date);
+        startDecoding(date.reference, true);
+        controller.pause();
+        releaseDecoder();
+        assertNull(result());
+        assertNull(stats(date));
+        assertEquals(1, dialogue().trace().endings().get(BACKGROUND).longValue());
+        controller.resume();
+        speak(LabScore.Scenario.CONTEXT_NO_PENDING);
+        assertEquals(BACKGROUND, result().priorEnd());
+
+        speak(LabScore.Scenario.CONTEXT_TIME_DATE);
+        Spinner mode = field("mode");
+        mode.setSelection(TrialRunner.Mode.CLOUD.ordinal());
+        idle();
+        mode.setSelection(TrialRunner.Mode.LOCAL.ordinal());
+        idle();
+        speak(LabScore.Scenario.CONTEXT_NO_PENDING);
+        assertEquals(MODE_CHANGED, result().priorEnd());
+        assertEquals(2, stats(LabScore.Scenario.CONTEXT_NO_PENDING).contextual.afterResetCorrect);
+    }
+
+    private void speak(LabScore.Scenario scenario) throws Exception {
+        speak(scenario, scenario.reference);
+    }
+
+    private void speak(LabScore.Scenario scenario, String decoded) throws Exception {
+        record(scenario);
+        startDecoding(decoded, false);
+        await(() -> field("active") == null);
+    }
+
+    private void record(LabScore.Scenario scenario) throws Exception {
+        Spinner category = field("condition");
+        assertTrue(category.isEnabled());
+        category.setSelection(scenario.ordinal());
+        idle();
+        click("record");
+        await(() -> Boolean.TRUE.equals(field("captureReady")));
+        click("record");
+        await(() -> field("clip") != null && field("capture") == null);
+    }
+
+    private void startDecoding(String decoded, boolean block) throws Exception {
+        activity.decoded = decoded;
+        activity.decoding = new CountDownLatch(1);
+        activity.resumeAsr = block ? new CountDownLatch(1) : null;
+        click("run");
+        if (block) assertTrue(activity.decoding.await(5, TimeUnit.SECONDS));
+    }
+
+    private void releaseDecoder() throws Exception {
+        activity.resumeAsr.countDown();
+        await(() -> field("active") == null);
+    }
+
+    private void click(String name) {
+        Button button = field(name);
+        assertTrue(name, button.isEnabled());
+        assertTrue(name, button.performClick());
+        idle();
+    }
+
+    private static void idle() { shadowOf(Looper.getMainLooper()).idle(); }
+
+    private static void advance(long ms) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms)); }
+
+    private static void await(BooleanSupplier condition) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            idle();
+            if (condition.getAsBoolean()) return;
+            Thread.sleep(5);
+        }
+        fail("Android callback did not reach the expected state");
+    }
+
+    private ContextualDialogue.Result result() { return field("lastContextual"); }
+    private ContextualDialogue dialogue() { return field("dialogue"); }
+
+    private TrialStats stats(LabScore.Scenario scenario) {
+        EnumMap<LabScore.Scenario, TrialStats[]> table = field("stats");
+        var lanes = table.get(scenario);
+        return lanes == null ? null : lanes[0];
+    }
+
+    private <T> T field(String name) { return ReflectionHelpers.getField(activity, name); }
+}

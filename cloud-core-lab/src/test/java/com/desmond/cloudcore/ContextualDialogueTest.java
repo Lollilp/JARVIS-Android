@@ -63,7 +63,7 @@ public class ContextualDialogueTest {
                 var semantic = outcomes[IntentEngine.Profile.SEMANTIC.ordinal()].decision();
                 assertEquals(row[2], IntentEngine.Disposition.valueOf(row[0]), semantic.disposition());
                 assertFalse(row[2], IntentRouter.plan(outcomes).isPresent());
-                var contextual = new ContextualDialogue().turn(row[2], semantic, 0);
+                var contextual = new ContextualDialogue().turn(null, row[2], semantic, 0);
                 assertEquals(row[2], semantic, contextual.decision());
                 if (semantic.disposition() == CLARIFICATION_REQUIRED) {
                     assertEquals(row[2], UNSUPPORTED_COMMAND, previous[3].decision().reason());
@@ -103,8 +103,8 @@ public class ContextualDialogueTest {
             assertEquals(ACCEPT, answer.decision().disposition());
             assertEquals(scenario.expectedIntent, answer.decision().intent());
             assertEquals(CONTEXT_CHOICE, answer.decision().reason());
-            assertTrue(dialogue.offered(100 + ContextualDialogue.TTL_MS - 1).isEmpty());
-            assertEquals(ContextualDialogue.Event.SINGLE_TURN,
+            assertTrue(dialogue.status(100 + ContextualDialogue.TTL_MS - 1).offered().isEmpty());
+            assertEquals(ContextualDialogue.Event.NO_PENDING_REPLY,
                     turn(dialogue, engine, scenario.reference, 100 + ContextualDialogue.TTL_MS - 1).event());
         }
     }
@@ -115,14 +115,14 @@ public class ContextualDialogueTest {
         String question = LabScore.Scenario.CONTEXT_TIME_DATE.reference;
         String date = LabScore.Scenario.CONTEXT_SELECT_DATE.reference;
         turn(dialogue, engine, question, 100);
-        assertEquals(ContextualDialogue.Event.SINGLE_TURN,
-                turn(dialogue, engine, date, 100 + ContextualDialogue.TTL_MS).event());
+        assertEquals(ContextualDialogue.End.TIMEOUT,
+                turn(dialogue, engine, date, 100 + ContextualDialogue.TTL_MS).priorEnd());
         turn(dialogue, engine, question, 50_000);
         assertEquals(ContextualDialogue.Event.CANCELLED, turn(dialogue, engine, "джарвис отмена", 50_500).event());
-        assertTrue(dialogue.offered(50_501).isEmpty());
+        assertTrue(dialogue.status(50_501).offered().isEmpty());
         turn(dialogue, engine, question, 75_000);
-        dialogue.reset();
-        assertEquals(ContextualDialogue.Event.SINGLE_TURN, turn(dialogue, engine, date, 75_050).event());
+        dialogue.end(ContextualDialogue.End.MANUAL_RESET, 75_001);
+        assertEquals(ContextualDialogue.End.MANUAL_RESET, turn(dialogue, engine, date, 75_050).priorEnd());
         for (var reply : Map.ofEntries(
                 Map.entry("джарвис заряд", CONTEXT_INVALID_CHOICE),
                 Map.entry("джарвис удали сообщения", CONTEXT_INVALID_CHOICE),
@@ -136,8 +136,76 @@ public class ContextualDialogueTest {
             assertEquals(reply.getKey(), ContextualDialogue.Event.REFUSED, result.event());
             assertEquals(reply.getKey(), REJECT, result.decision().disposition());
             assertEquals(reply.getKey(), reply.getValue(), result.decision().reason());
-            assertTrue(dialogue.offered(100_080).isEmpty());
+            assertTrue(dialogue.status(100_080).offered().isEmpty());
         }
+    }
+
+    @Test public void readyBeforeExpiryAllowsOneReplyOnlyUpToTheFixedHardDeadline() throws Exception {
+        var engine = activeV7();
+        var dialogue = new ContextualDialogue();
+        String question = LabScore.Scenario.CONTEXT_TIME_DATE.reference;
+        String date = LabScore.Scenario.CONTEXT_SELECT_DATE.reference;
+        turn(dialogue, engine, question, 0);
+        var ticket = dialogue.captureRequested(19_800);
+        dialogue.captureReady(ticket, 19_999);
+        assertEquals(1, dialogue.status(19_999).remainingMs());
+        assertTrue(dialogue.status(20_000).finishing());
+        assertEquals(5_000, dialogue.status(20_000).remainingMs());
+        assertEquals(ContextualDialogue.Event.RESOLVED, dialogue.turn(ticket, date, semantic(engine, date), 24_999).event());
+        assertEquals(ContextualDialogue.Event.STALE_REPLY, dialogue.turn(ticket, date, semantic(engine, date), 25_000).event());
+
+        turn(dialogue, engine, question, 30_000);
+        var expired = dialogue.captureRequested(49_800);
+        dialogue.captureReady(expired, 50_000);
+        assertEquals(ContextualDialogue.End.TIMEOUT, dialogue.status(50_000).lastEnd());
+        assertEquals(ContextualDialogue.Event.STALE_REPLY, dialogue.turn(expired, question, semantic(engine, question), 50_050).event());
+        assertTrue(dialogue.status(50_100).offered().isEmpty());
+
+        turn(dialogue, engine, question, 60_000);
+        var tookTooLong = dialogue.captureRequested(79_000);
+        dialogue.captureReady(tookTooLong, 79_200);
+        var result = dialogue.turn(tookTooLong, date, semantic(engine, date), 85_000);
+        assertEquals(ContextualDialogue.End.TIMEOUT, result.priorEnd());
+        assertEquals(ContextualDialogue.Event.STALE_REPLY, result.event());
+        assertEquals(REJECT, result.decision().disposition());
+    }
+
+    @Test public void aStaleReplyCannotConsumeANewerDialogueAndResetEvidenceIsSingleUse() throws Exception {
+        var engine = activeV7();
+        var dialogue = new ContextualDialogue();
+        String question = LabScore.Scenario.CONTEXT_TIME_DATE.reference;
+        String date = LabScore.Scenario.CONTEXT_SELECT_DATE.reference;
+        turn(dialogue, engine, question, 0);
+        var old = dialogue.captureRequested(50);
+        dialogue.captureReady(old, 60);
+        dialogue.end(ContextualDialogue.End.BACKGROUND, 200);
+        assertEquals(ContextualDialogue.End.BACKGROUND, turn(dialogue, engine, date, 300).priorEnd());
+        assertNull(turn(dialogue, engine, date, 310).priorEnd());
+        turn(dialogue, engine, question, 400);
+        assertEquals(ContextualDialogue.Event.STALE_REPLY, dialogue.turn(old, date, semantic(engine, date), 500).event());
+        assertEquals(2, dialogue.status(550).offered().size());
+        assertEquals(ContextualDialogue.Event.RESOLVED, turn(dialogue, engine, date, 600).event());
+        var openedIds = dialogue.trace().events().stream().filter(event -> event.phase() == ContextualDialogue.Phase.OPENED)
+                .map(ContextualDialogue.Entry::sessionId).toList();
+        assertEquals(List.of(1L, 2L), openedIds);
+    }
+
+    @Test public void timelineKeepsTheLatestEventsWithoutLosingClosureTotals() throws Exception {
+        var engine = activeV7();
+        var dialogue = new ContextualDialogue();
+        String question = LabScore.Scenario.CONTEXT_TIME_DATE.reference;
+        var semantic = semantic(engine, question);
+        for (int session = 0; session < 250; session++) {
+            long time = session * 30_000L;
+            dialogue.turn(null, question, semantic, time);
+            dialogue.status(time + 23_000);
+        }
+        var trace = dialogue.trace();
+        assertEquals(500, trace.revision());
+        assertEquals(384, trace.events().size());
+        assertEquals(116, trace.dropped());
+        assertEquals(250, trace.endings().get(ContextualDialogue.End.TIMEOUT).longValue());
+        assertEquals(20_000, trace.events().get(trace.events().size() - 1).offsetMs());
     }
 
     static IntentEngine activeV7() throws Exception {
@@ -150,6 +218,8 @@ public class ContextualDialogueTest {
     }
 
     private static ContextualDialogue.Result turn(ContextualDialogue dialogue, IntentEngine engine, String text, long time) {
-        return dialogue.turn(text, semantic(engine, text), time);
+        var ticket = dialogue.captureRequested(time);
+        dialogue.captureReady(ticket, time);
+        return dialogue.turn(ticket, text, semantic(engine, text), time);
     }
 }

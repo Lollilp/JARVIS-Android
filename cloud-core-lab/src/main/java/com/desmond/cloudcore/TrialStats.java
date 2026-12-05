@@ -11,6 +11,7 @@ final class TrialStats {
     TrialRunner.Error recentFailure;
     private final LabScore.Scenario scenario;
     final DecisionStats contextual = new DecisionStats();
+    final EnumMap<IntentEngine.Reason, Long> contextualRejections = new EnumMap<>(IntentEngine.Reason.class);
     final EnumMap<ContextualDialogue.Event, Long> contextEvents = new EnumMap<>(ContextualDialogue.Event.class);
     final IntentStats[] intents = profileCounters();
     final EnumMap<GrammarEvidence, Long> asrGrammar = new EnumMap<>(GrammarEvidence.class);
@@ -81,8 +82,11 @@ final class TrialStats {
     }
 
     void add(ContextualDialogue.Result result) {
-        contextual.add(scenario, result.decision(), result.event());
+        contextual.add(scenario, result.decision(), result);
         contextEvents.merge(result.event(), 1L, Long::sum);
+        if (result.decision().disposition() == IntentEngine.Disposition.REJECT) {
+            contextualRejections.merge(result.decision().reason(), 1L, Long::sum);
+        }
     }
 
     static final class DecisionStats {
@@ -90,17 +94,24 @@ final class TrialStats {
         long intentTrials, intentCorrect, clarificationTrials, clarificationCorrect;
         long safeRejectTrials, safeRejectCorrect, grammarTrials, grammarRejected;
 
-        void add(LabScore.Scenario scenario, IntentEngine.Decision decision, ContextualDialogue.Event event) {
+        long cancelTrials, cancelCorrect, timeoutTrials, timeoutCorrect, afterResetTrials, afterResetCorrect;
+
+        void add(LabScore.Scenario scenario, IntentEngine.Decision decision, ContextualDialogue.Result context) {
             if (decision.reason() == IntentEngine.Reason.LIBRARY_UNAVAILABLE
                     || decision.reason() == IntentEngine.Reason.PROFILE_UNAVAILABLE) return;
-            if (scenario.target == LabScore.Target.CONTEXT_CHOICE && event == null) return;
+            switch (scenario.target) {
+                case CONTEXT_CHOICE, CANCEL, AFTER_TIMEOUT, AFTER_RESET -> {
+                    if (context == null) return;
+                }
+                default -> { }
+            }
             var disposition = decision.disposition();
             observed.merge(disposition, 1L, Long::sum);
             switch (scenario.target) {
                 case INTENT, CONTEXT_CHOICE -> {
                     intentTrials++;
                     if (disposition == IntentEngine.Disposition.ACCEPT && decision.intent().equals(scenario.expectedIntent)
-                            && (scenario.target != LabScore.Target.CONTEXT_CHOICE || event == ContextualDialogue.Event.RESOLVED)) intentCorrect++;
+                            && (scenario.target != LabScore.Target.CONTEXT_CHOICE || context.event() == ContextualDialogue.Event.RESOLVED)) intentCorrect++;
                 }
                 case CLARIFICATION -> {
                     clarificationTrials++;
@@ -118,6 +129,24 @@ final class TrialStats {
                 case GRAMMAR_REJECT -> {
                     grammarTrials++;
                     if (disposition == IntentEngine.Disposition.REJECT) grammarRejected++;
+                }
+                case CANCEL -> {
+                    cancelTrials++;
+                    if (context.event() == ContextualDialogue.Event.CANCELLED && decision.reason() == IntentEngine.Reason.CONTEXT_CANCELLED) {
+                        cancelCorrect++;
+                    }
+                }
+                case AFTER_TIMEOUT -> {
+                    timeoutTrials++;
+                    if (context.priorEnd() == ContextualDialogue.End.TIMEOUT) timeoutCorrect++;
+                }
+                case AFTER_RESET -> {
+                    afterResetTrials++;
+                    var end = context.priorEnd();
+                    if (end == ContextualDialogue.End.MANUAL_RESET || end == ContextualDialogue.End.BACKGROUND
+                            || end == ContextualDialogue.End.MODE_CHANGED || end == ContextualDialogue.End.CANCELLED) {
+                        afterResetCorrect++;
+                    }
                 }
             }
         }

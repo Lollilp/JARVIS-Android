@@ -1,5 +1,5 @@
 name: JARVIS Cloud Core Lab
-run-name: JARVIS Cloud Core Lab 0.1.8 Contextual Intelligence ARM64
+run-name: JARVIS Cloud Core Lab 0.1.9 Context Reliability ARM64
 
 on:
   push:
@@ -27,11 +27,11 @@ jobs:
           git merge-base --is-ancestor "$base" HEAD
           git diff --exit-code "$base" HEAD -- app/ voice-core-lab/ tools/voice-core/ tools/voice-recognition/ \
             .github/workflows/voice-core-lab.yml docs/voice-core-lab.md docs/voice-recognition-p2.md
-          previous=a5218c5fbcd209008051c71f137f58173ce4a50c
+          previous=f476fb734ec4f201c8b9f7ad6c681c0a4e52cd79
           git merge-base --is-ancestor "$previous" HEAD
           git diff --exit-code "$previous" HEAD -- cloud-core-gateway/ render.yaml \
             cloud-core-lab/signing-certificate.sha256 cloud-core-lab/verify-apk-certificate.sh \
-            cloud-core-lab/src/main/AndroidManifest.xml \
+            cloud-core-lab/src/main/AndroidManifest.xml cloud-core-lab/commands/updates/ \
             cloud-core-lab/src/main/java/com/desmond/cloudcore/{ClipPlayback,CloudClient,GatewayCredentials,ManualCapture,PcmClip,PcmDiagnostics,LocalVosk,LanguageLibraryStore,LibraryDownload,SignedLibraryUpdate}.java
       - name: Test gateway with loopback and simulated OpenAI
         shell: bash
@@ -97,7 +97,7 @@ jobs:
       - name: Upload signed APK and SHA-256
         uses: actions/upload-artifact@v7
         with:
-          name: JARVIS-Cloud-Core-Lab-0.1.8-ARM64-APK
+          name: JARVIS-Cloud-Core-Lab-0.1.9-ARM64-APK
           path: ${{ runner.temp }}/cloud-core-apk/
           if-no-files-found: error
           compression-level: 0
@@ -110,7 +110,7 @@ jobs:
       - name: Upload the public language update
         uses: actions/upload-artifact@v7
         with:
-          name: JARVIS-Cloud-Core-Lab-0.1.8-Language-v7
+          name: JARVIS-Cloud-Core-Lab-0.1.9-Language-v7
           path: ${{ runner.temp }}/language-update/
           if-no-files-found: error
           retention-days: 14
@@ -118,7 +118,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: jarvis-cloud-core-lab-0.1.8-reports
+          name: jarvis-cloud-core-lab-0.1.9-reports
           path: |
             ${{ runner.temp }}/gateway-tests.txt
             ${{ runner.temp }}/command-library-tests.txt
