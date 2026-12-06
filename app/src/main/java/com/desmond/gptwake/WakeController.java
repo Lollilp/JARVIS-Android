@@ -1220,7 +1220,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             fail("MIC_RELEASE_FAILED", null);
             return;
         }
-        VoiceDiagnostics.record(session, VoiceDiagnostics.Event.MIC_RECOVERY_ATTEMPT);
+        // Keep retry events in the recovery operation so its terminal status stays visible.
+        VoiceDiagnostics.mark(metrics, VoiceDiagnostics.Event.MIC_RECOVERY_ATTEMPT);
         AudioProbe.start("REACQUIRE");
         pollReacquire(returning, SystemClock.elapsedRealtime(), attempt, session, metrics);
     }
