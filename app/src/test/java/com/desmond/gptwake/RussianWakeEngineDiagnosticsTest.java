@@ -88,6 +88,10 @@ public class RussianWakeEngineDiagnosticsTest {
         assertNull(session.report());
         assertEquals(VoiceDiagnostics.Name.AFTER_GREETING, RussianWakeEngine.nameEvidence("привет джарвис"));
         assertEquals(VoiceDiagnostics.Name.MISSING, RussianWakeEngine.nameEvidence("привет дарвис"));
+        assertEquals(VoiceDiagnostics.Speech.INBOX_WITHOUT_NAME,
+                RussianWakeEngine.speechEvidence("сообщения", null, VoiceDiagnostics.Name.MISSING));
+        assertEquals(VoiceDiagnostics.Speech.INBOX_COMMAND,
+                RussianWakeEngine.speechEvidence("джарвис сообщения", TdHandsFree.CHECK, VoiceDiagnostics.Name.FIRST));
     }
 
     @Test public void oneFailedAsrFutureDropsTheSegmentButDoesNotStopCapture() throws Exception {

@@ -31,8 +31,7 @@ public final class WakeFeedback {
 
     private Session diagnosticSession() { return diagnostics == null ? null : diagnostics.session(); }
 
-    private static AtomicReference<Event> observePlayback(MediaPlayer player, Operation metrics) {
-        if (metrics == null || !metrics.active()) return null;
+    private static AtomicReference<Event> observePlayback(MediaPlayer player) {
         AtomicReference<Event> result = new AtomicReference<>();
         player.setOnCompletionListener(ignored -> result.compareAndSet(null, SOUND_DONE));
         player.setOnErrorListener((ignored, what, extra) -> {
@@ -42,14 +41,13 @@ public final class WakeFeedback {
         return result;
     }
 
-    private static void recordPlaybackEnd(Operation metrics, AtomicReference<Event> result,
-                                          boolean aborted, boolean focusLost, boolean timedOut) {
-        if (metrics == null) return;
-        Event observed = result == null ? null : result.get();
-        if (aborted) finish(metrics, SOUND_INTERRUPTED);
-        else if (focusLost) finish(metrics, SOUND_FOCUS_LOST);
-        else if (observed != null) finish(metrics, observed);
-        else finish(metrics, timedOut ? SOUND_TIMEOUT : SOUND_UNKNOWN);
+    private static Event recordPlaybackEnd(Operation metrics, AtomicReference<Event> result,
+                                           boolean aborted, boolean focusLost, boolean timedOut) {
+        Event observed = result.get();
+        Event outcome = aborted ? SOUND_INTERRUPTED : focusLost ? SOUND_FOCUS_LOST
+                : observed != null ? observed : timedOut ? SOUND_TIMEOUT : SOUND_UNKNOWN;
+        finish(metrics, outcome);
+        return outcome;
     }
     WakeFeedback(Context ctx) { this.ctx = ctx.getApplicationContext(); }
 
@@ -77,15 +75,31 @@ public final class WakeFeedback {
     }
 
     boolean speakNeural(String text,BooleanSupplier abort,Session session) {
+        return playNeural(text, abort, session).handled();
+    }
+
+    Event playArrival(BooleanSupplier abort, Session session) {
+        if (WakeWordStore.read(ctx).language == WakeLanguage.RUSSIAN) return TdInboxSpeech.arrival(ctx, abort, session);
+        return playNeural(ctx.getString(R.string.hf_arrival), abort, session).outcome();
+    }
+
+    private record Playback(Event outcome, boolean handled) {}
+
+    private static Playback playback(Operation metrics, Event outcome, boolean handled) {
+        finish(metrics, outcome);
+        return new Playback(outcome, handled);
+    }
+
+    private Playback playNeural(String text, BooleanSupplier abort, Session session) {
         Operation metrics = begin(session, SOUND_NEURAL);
-        if(!neuralEnabled(ctx)){finish(metrics,SOUND_DISABLED);return false;}
-        if(!enabled(ctx)){finish(metrics,SOUND_DISABLED);return true;}
-        if(abort.getAsBoolean()){finish(metrics,SOUND_INTERRUPTED);return true;}
+        if(!neuralEnabled(ctx)){return playback(metrics, SOUND_DISABLED, false);}
+        if(!enabled(ctx)){return playback(metrics, SOUND_DISABLED, true);}
+        if(abort.getAsBoolean()){return playback(metrics, SOUND_INTERRUPTED, true);}
         AudioManager am=ctx.getSystemService(AudioManager.class);
         NotificationManager nm=ctx.getSystemService(NotificationManager.class);
         if(am==null||nm==null||am.getRingerMode()!=AudioManager.RINGER_MODE_NORMAL
             ||nm.getCurrentInterruptionFilter()!=NotificationManager.INTERRUPTION_FILTER_ALL
-            ||am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)==0){finish(metrics,SOUND_SILENT);return true;}
+            ||am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)==0){return playback(metrics, SOUND_SILENT, true);}
         java.io.File wav=null;
         MediaPlayer player=null;
         boolean focused=false,started=false;
@@ -95,40 +109,40 @@ public final class WakeFeedback {
         AudioFocusRequest focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(attrs).setOnAudioFocusChangeListener(change->{if(change<0)lost.set(true);}).build();
         try {
-            if(!NeuralSpeech.available(ctx)) { finish(metrics,SOUND_UNAVAILABLE);L.i("NEURAL_UNAVAILABLE");return false; }
+            if(!NeuralSpeech.available(ctx)) { L.i("NEURAL_UNAVAILABLE");return playback(metrics, SOUND_UNAVAILABLE, false); }
             wav=java.io.File.createTempFile("jarvis-neural-",".wav",ctx.getCacheDir());
             if(!NeuralSpeech.render(ctx,text,wav,abort,metrics)){
                 boolean aborted=abort.getAsBoolean();
-                finish(metrics,aborted ? SOUND_INTERRUPTED : SOUND_RENDER_ERROR);return aborted;
+                return playback(metrics, aborted ? SOUND_INTERRUPTED : SOUND_RENDER_ERROR, aborted);
             }
-            if(abort.getAsBoolean()){finish(metrics,SOUND_INTERRUPTED);return true;}
+            if(abort.getAsBoolean()){return playback(metrics, SOUND_INTERRUPTED, true);}
             if(am.getRingerMode()!=AudioManager.RINGER_MODE_NORMAL
                 ||nm.getCurrentInterruptionFilter()!=NotificationManager.INTERRUPTION_FILTER_ALL
-                ||am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)==0){finish(metrics,SOUND_SILENT);return true;}
+                ||am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)==0){return playback(metrics, SOUND_SILENT, true);}
             focused=am.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-            if(!focused){finish(metrics,SOUND_FOCUS_DENIED);return true;}
-            if(lost.get()){finish(metrics,SOUND_FOCUS_LOST);return true;}
-            if(abort.getAsBoolean()){finish(metrics,SOUND_INTERRUPTED);return true;}
+            if(!focused){return playback(metrics, SOUND_FOCUS_DENIED, true);}
+            if(lost.get()){return playback(metrics, SOUND_FOCUS_LOST, true);}
+            if(abort.getAsBoolean()){return playback(metrics, SOUND_INTERRUPTED, true);}
             player=new MediaPlayer();
             player.setAudioAttributes(attrs);
             try(java.io.FileInputStream in=new java.io.FileInputStream(wav)){player.setDataSource(in.getFD());}
             player.prepare();
-            if(abort.getAsBoolean()){finish(metrics,SOUND_INTERRUPTED);return true;}
-            if(lost.get()){finish(metrics,SOUND_FOCUS_LOST);return true;}
-            AtomicReference<Event> playback = observePlayback(player, metrics);
+            if(abort.getAsBoolean()){return playback(metrics, SOUND_INTERRUPTED, true);}
+            if(lost.get()){return playback(metrics, SOUND_FOCUS_LOST, true);}
+            AtomicReference<Event> playback = observePlayback(player);
             player.start();started=true;mark(metrics,SOUND_STARTED);
             L.i("NEURAL_PLAY_STARTED voice=eugene-ru");
             long deadline=SystemClock.elapsedRealtime()+20000;
             boolean aborted, focusLost = false;
             while(!(aborted=abort.getAsBoolean())&&!(focusLost=lost.get())&&player.isPlaying()&&SystemClock.elapsedRealtime()<deadline)Thread.sleep(40);
-            recordPlaybackEnd(metrics, playback, aborted, focusLost, SystemClock.elapsedRealtime()>=deadline);
+            Event outcome = recordPlaybackEnd(metrics, playback, aborted, focusLost, SystemClock.elapsedRealtime()>=deadline);
             L.i("NEURAL_PLAY_END");
-            return true;
-        } catch(InterruptedException e){finish(metrics,SOUND_INTERRUPTED);Thread.currentThread().interrupt();return true;}
-        catch(Exception e){finish(metrics,SOUND_ERROR);L.i("NEURAL_PLAY_ERROR "+e.getClass().getSimpleName());return started||abort.getAsBoolean();}
+            return new Playback(outcome, true);
+        } catch(InterruptedException e){Thread.currentThread().interrupt();return playback(metrics, SOUND_INTERRUPTED, true);}
+        catch(Exception e){L.i("NEURAL_PLAY_ERROR "+e.getClass().getSimpleName());return playback(metrics, SOUND_ERROR, started||abort.getAsBoolean());}
         finally{
-            if(player!=null)player.release();
-            if(focused)am.abandonAudioFocusRequest(focus);
+            if(player!=null)try{player.release();}catch(RuntimeException ignored){}
+            if(focused)try{am.abandonAudioFocusRequest(focus);}catch(RuntimeException ignored){}
             if(wav!=null && !wav.delete()) L.i("NEURAL_CACHE_CLEANUP_FAILED");
         }
     }
@@ -252,7 +266,7 @@ public final class WakeFeedback {
                 MediaPlayer p=MediaPlayer.create(ctx,id,attrs,0);
                 if(p==null){outcome=SOUND_ASSET_ERROR;break;}
                 try {
-                    AtomicReference<Event> playback = observePlayback(p, metrics);
+                    AtomicReference<Event> playback = observePlayback(p);
                     p.start();
                     if (!started) mark(metrics,SOUND_STARTED);
                     started = true;
@@ -318,7 +332,7 @@ public final class WakeFeedback {
                 L.i("WAKE_SOUND_SOURCE fallback");
             }
             if (player == null) { finish(metrics,SOUND_ASSET_ERROR);L.i("WAKE_SOUND_UNAVAILABLE"); return; }
-            AtomicReference<Event> playback = observePlayback(player, metrics);
+            AtomicReference<Event> playback = observePlayback(player);
             player.start();mark(metrics,SOUND_STARTED);
             L.i("WAKE_SOUND_STARTED");
             long deadline = SystemClock.elapsedRealtime() + 3500;

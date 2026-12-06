@@ -46,6 +46,40 @@ public class TdInboxTest {
         assertNull(TdInboxSpeech.firstNameKey("A. Иванов"));
         assertNull(TdInboxSpeech.firstNameKey("123"));
     }
+
+    @Test public void normalizesKnownNamesAndSpeechOnly() {
+        assertEquals(TdInboxSpeech.key("фёдор"), TdInboxSpeech.firstNameKey("Федор, 📩"));
+        assertEquals(TdInboxSpeech.key("ольга"), TdInboxSpeech.firstNameKey("Olga 🚀"));
+        assertNull(TdInboxSpeech.firstNameKey("Olga@example.test"));
+        assertNull(TdInboxSpeech.firstNameKey("D'Artagnan"));
+        assertNull(TdInboxSpeech.firstNameKey("FooBar"));
+        String source = "Смотри\u00a0Telegram. SMS и Wi-Fi 🙂 USB telegram.me";
+        assertEquals("Смотри Телеграм. эс эм эс и вай фай 🙂 ю эс би telegram.me",
+                SpeechNormalization.russianPlayback(source));
+        assertTrue(source.contains("Telegram"));
+    }
+
+    @Test public void onlyANewerUnreadCountInTheSameVerifiedChatKeepsArrivalRelevant() {
+        var signal = new TdInbox.Arrival(java.util.Map.of(10L, 2));
+        var same = new TdInbox.Row(10, "Имя", 2);
+        var unrelated = new TdInbox.Row(20, "Другое имя", 8);
+        var newer = new TdInbox.Row(10, "Имя", 3);
+        assertFalse(signal.relevant(new TdInbox.Snapshot(java.util.List.of(same, unrelated), 10, true, true, true)));
+        assertFalse(signal.relevant(new TdInbox.Snapshot(java.util.List.of(newer), 3, false, false, true)));
+        assertTrue(signal.relevant(new TdInbox.Snapshot(java.util.List.of(newer), 3, true, true, true)));
+    }
+
+    @Test public void arrivalAssetFailureIsTerminalWithoutAudio() throws Exception {
+        var diagnostics = new VoiceDiagnostics();
+        diagnostics.setEnabled(true);
+        var context = playbackContext(AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
+        when(context.getAssets().open("inbox-voice/arrival.pcm")).thenThrow(new java.io.FileNotFoundException());
+        try (var construction = mockConstruction(AudioTrack.Builder.class)) {
+            assertEquals(SOUND_ASSET_ERROR, TdInboxSpeech.arrival(context, () -> false, diagnostics.session()));
+            assertTrue(construction.constructed().isEmpty());
+        }
+        assertEquals(1, diagnostics.snapshot().count(SOUND_ASSET_ERROR));
+    }
     @Test public void reportWritesStaticPcmBeforePlayingAndFinishesOnce() throws Exception {
         var diagnostics = new VoiceDiagnostics();
         diagnostics.setEnabled(true);
@@ -53,7 +87,8 @@ public class TdInboxTest {
         var track = mock(AudioTrack.class);
         when(track.getState()).thenReturn(AudioTrack.STATE_NO_STATIC_DATA, AudioTrack.STATE_INITIALIZED);
         when(track.write(any(byte[].class), eq(0), anyInt())).thenAnswer(call -> call.getArgument(2));
-        when(track.getPlaybackHeadPosition()).thenReturn(4);
+        int assembledBytes = 8 + 22_050 * 2 / 10;
+        when(track.getPlaybackHeadPosition()).thenReturn(assembledBytes / 2);
         try (var construction = audioTrackBuilder(track)) {
             var report = new TdInbox.Snapshot(Collections.emptyList(), 0, true, true, true);
             assertTrue(TdInboxSpeech.speak(context, report, () -> null, diagnostics.session()));
@@ -61,7 +96,7 @@ public class TdInboxTest {
         }
         var order = inOrder(track);
         order.verify(track).getState();
-        order.verify(track).write(any(byte[].class), eq(0), eq(8));
+        order.verify(track).write(any(byte[].class), eq(0), eq(assembledBytes));
         order.verify(track).getState();
         order.verify(track).play();
         assertEquals("INBOX_SPOKEN", TdHandsFree.voiceDiagnostic());

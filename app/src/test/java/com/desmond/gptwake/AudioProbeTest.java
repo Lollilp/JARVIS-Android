@@ -97,6 +97,9 @@ public class AudioProbeTest {
             AudioProbe.start("test-first-frame");
             assertTrue(readEntered.await(3, TimeUnit.SECONDS));
             assertFalse(AudioProbe.isRunning());
+            long firstOwner = AudioProbe.generation();
+            AudioProbe.start("test-competing-owner");
+            assertEquals(firstOwner, AudioProbe.generation());
         } finally {
             allowFrame.countDown();
         }

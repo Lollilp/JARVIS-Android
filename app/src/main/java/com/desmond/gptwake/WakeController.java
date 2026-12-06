@@ -25,6 +25,9 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     private static final long DEEPLINK_CONFIRM_MS = 7000;
     private static final long VOICE_END_DEBOUNCE_MS = 1500;
     private static final long REACQUIRE_CONFIRM_MS = 3000;
+    private static final int MAX_MIC_STARTS = 2;
+    private static final long MIC_RETRY_DELAY_MS = 200;
+    private static final long MIC_FAILURE_WINDOW_MS = 10_000;
 
     // Also serializes teardown with the next service instance after a quick Stop/Start.
     private static final ScheduledExecutorService EXEC =
@@ -53,6 +56,10 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     private final VoiceDiagnostics diagnostics = new VoiceDiagnostics();
     private final java.util.concurrent.atomic.AtomicLong shadowSettings = new java.util.concurrent.atomic.AtomicLong();
     private VoiceDiagnostics.Operation returnMetrics;
+    private long phase;
+    private long lastCaptureFailure = -MIC_FAILURE_WINDOW_MS;
+    private int captureFailures;
+    private volatile String microphoneFault = "";
     private volatile String lastLocalReport = "";
 
     @Override
@@ -76,8 +83,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     public ShadowStatus shadowStatus() {
         var session = diagnostics.session();
         var shadow = session == null ? null : session.shadow();
-        var stats = shadow == null ? null : shadow.snapshot();
-        return new ShadowStatus(stats != null, session != null && session.shadowUnavailable(),
+        var stats = session == null ? null : session.shadowTotals();
+        return new ShadowStatus(shadow != null, session != null && session.shadowUnavailable(),
                 stats == null ? 0 : stats.comparisons(), stats == null ? 0 : stats.disagreements(),
                 stats == null ? 0 : stats.legacyDispatches());
     }
@@ -117,6 +124,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             var json = session.report();
             if (json == null) return null;
             json.put("microphone", AudioStateMonitor.diagnosticCapture().name()).put("controller", state.name());
+            json.put("microphoneOwner", AudioProbe.diagnosticOwner());
+            if (!microphoneFault.isEmpty()) json.put("microphoneFault", microphoneFault);
             var power = ctx.getSystemService(android.os.PowerManager.class);
             if (power != null) json.put("thermalStatus", power.getCurrentThermalStatus());
             long pss = android.os.Debug.getPss();
@@ -127,9 +136,10 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         }
     }
 
-    private static void markShadowDispatch(VoiceDiagnostics.Session session) {
+    private static void markShadowDispatch(VoiceDiagnostics.Session session, VoiceDiagnostics.Attempt attempt) {
         var shadow = session == null ? null : session.shadow();
         if (shadow != null) shadow.dispatch();
+        if (session != null) session.dispatched(attempt);
     }
 
     public void resetVoiceDiagnostics() { diagnostics.reset(); }
@@ -166,6 +176,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         return state;
     }
 
+    public String microphoneFault() { return microphoneFault; }
+
     public KwsEngine engine() {
         return kws;
     }
@@ -176,6 +188,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             L.i("STATE " + state + " -> " + s);
             Measure.event("STATE", Measure.jstr("from", state.name()) + "," + Measure.jstr("to", s.name()));
             state = s;
+            phase++;
         }
     }
 
@@ -217,9 +230,11 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 set(State.KWS_LISTENING);
                 L.i("KWS_READY");
             } else {
+                long loading = phase;
                 later(() -> {
+                    if (!currentPhase(loading, null)) return;
                     if (state == State.KWS_MODEL_LOADING && !AudioProbe.isRunning()) {
-                        fail("MIC_START_TIMEOUT", null);
+                        reacquire(diagnosticSession());
                     }
                 }, REACQUIRE_CONFIRM_MS);
             }
@@ -231,8 +246,13 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     // ---------------- capture callbacks ----------------
 
     @Override
-    public void onFirstFrame() {
+    public void onFirstFrame() { onFirstFrame(AudioProbe.generation()); }
+
+    @Override
+    public void onFirstFrame(long capture) {
+        var session = diagnosticSession();
         post(() -> {
+            if (!currentCapture(capture, session)) return;
             L.i("MIC_RECORDING confirmed");
             if (state == State.KWS_MODEL_LOADING && kws.isLoaded() && AudioProbe.isRunning()) {
                 if (hasCommunication()) pauseForCommunication();
@@ -245,10 +265,23 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     }
 
     @Override
-    public void onCaptureError(String reason) {
+    public void onCaptureError(String reason) { onCaptureError(AudioProbe.generation(), reason, false); }
+
+    @Override
+    public void onCaptureError(long capture, String reason, boolean retryable) {
+        var session = diagnosticSession();
         post(() -> {
-            if (state == State.KWS_LISTENING || state == State.KWS_MODEL_LOADING
-                    || state == State.KWS_REACQUIRING) fail("MIC_CAPTURE_FAIL " + reason, null);
+            if (!currentCapture(capture, session)) return;
+            if (state != State.KWS_LISTENING && state != State.KWS_MODEL_LOADING && state != State.KWS_REACQUIRING) return;
+            if (!retryable) {
+                fail("MIC_CAPTURE_FAILED", null);
+            } else if (state != State.KWS_REACQUIRING) {
+                long now = SystemClock.elapsedRealtime();
+                if (now - lastCaptureFailure >= MIC_FAILURE_WINDOW_MS) captureFailures = 0;
+                lastCaptureFailure = now;
+                if (++captureFailures > MAX_MIC_STARTS) fail("MIC_REPEATED_FAILURE", null);
+                else reacquire(session);
+            }
         });
     }
 
@@ -256,9 +289,13 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     public void onKeyword(String hit) { onKeyword(hit, diagnosticSession()); }
 
     @Override
-    public void onKeyword(String hit, VoiceDiagnostics.Session session) {
+    public void onKeyword(String hit, VoiceDiagnostics.Session session) { onKeyword(AudioProbe.generation(), hit, session, null); }
+
+    @Override
+    public void onKeyword(long capture, String hit, VoiceDiagnostics.Session session, VoiceDiagnostics.Attempt attempt) {
         long queued = session == null ? 0 : System.nanoTime();
         post(() -> {
+            if (!currentCapture(capture, session)) return;
             if (session != null) session.timing(VoiceDiagnostics.Timing.CONTROLLER_QUEUE,
                     (System.nanoTime() - queued) / 1_000_000L);
             if (state != State.KWS_LISTENING) {
@@ -337,19 +374,19 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             VoiceDiagnostics.record(session, VoiceDiagnostics.Event.HIT_ACCEPTED);
             boolean russian = WakeWordStore.read(ctx).language == WakeLanguage.RUSSIAN;
             if (russian) {
-                if(TdHandsFree.command(keyword)){markShadowDispatch(session); runTdHandsFree(keyword, session);return;}
-                if(timer!=null){markShadowDispatch(session); runMediaTime(null,timer,session);return;}
-                if(alarm!=null){markShadowDispatch(session); runAlarm(alarm,session);return;}
+                if(TdHandsFree.command(keyword)){markShadowDispatch(session, attempt); runTdHandsFree(keyword, session);return;}
+                if(timer!=null){markShadowDispatch(session, attempt); runMediaTime(null,timer,session);return;}
+                if(alarm!=null){markShadowDispatch(session, attempt); runAlarm(alarm,session);return;}
                 if(rule!=null&&rule.action.media()){L.i("MEDIA_SUSPENDED");resumeListening(false);return;}
-                if(rule!=null&&rule.action==CommandRegistry.Action.CALL_CONTACT){markShadowDispatch(session); runCall(rule,session);return;}
-                if(rule!=null&&rule.action==CommandRegistry.Action.TELEGRAM_CHAT){markShadowDispatch(session); runTelegram(rule,session);return;}
+                if(rule!=null&&rule.action==CommandRegistry.Action.CALL_CONTACT){markShadowDispatch(session, attempt); runCall(rule,session);return;}
+                if(rule!=null&&rule.action==CommandRegistry.Action.TELEGRAM_CHAT){markShadowDispatch(session, attempt); runTelegram(rule,session);return;}
                 if(rule!=null&&rule.action.systemControl()){
-                    markShadowDispatch(session); runSystemControl(rule,session);
+                    markShadowDispatch(session, attempt); runSystemControl(rule,session);
                     return;
                 }
                 if (RussianWakeGate.local(keyword)) {
                     if(rule!=null)L.i("CUSTOM_RULE_ACCEPTED action="+rule.action.name());
-                    markShadowDispatch(session);
+                    markShadowDispatch(session, attempt);
                     if (RussianWakeGate.device(keyword)) runDevice(keyword,rule,session);
                     else runLocal(keyword,rule,session);
                     return;
@@ -362,7 +399,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 }
             }
             if(alarm!=null||timer!=null||rule!=null){resumeListening(false);return;}
-            markShadowDispatch(session);
+            markShadowDispatch(session, attempt);
             set(State.MIC_HANDOFF);
             handoff(() -> launchChatGpt(russian, session), session);
         });
@@ -372,7 +409,10 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     private void resumeListening(boolean withRefractory) {
         AudioProbe.setFeeding(false);
         long delay = withRefractory ? Cfg.refractoryMs : 200;
+        long resuming = phase;
+        long capture = AudioProbe.generation();
         later(() -> {
+            if (!currentPhase(resuming, diagnosticSession()) || !currentCapture(capture, diagnosticSession())) return;
             if (state != State.KWS_LISTENING) return;
             if (hasCommunication()) {
                 pauseForCommunication();
@@ -539,6 +579,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         }
     }
     private void runTdHandsFree(String keyword, VoiceDiagnostics.Session session){
+        if (session != null && !TdHandsFree.CHECK.equals(keyword)) session.privateDialog();
         VoiceDiagnostics.Session inboxMetrics = TdHandsFree.CHECK.equals(keyword) ? session : null;
         VoiceDiagnostics.record(inboxMetrics, VoiceDiagnostics.Event.INBOX_DISPATCH);
         TdHandsFree.asrStatus("DISPATCHED");
@@ -583,7 +624,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 case TdHandsFree.REVIEW:
                     String text=TdHandsFree.ownDraft(ctx);
                     if(text==null)tdSpeak(R.string.hf_no_draft,session);
-                    else if(feedback!=null)feedback.speakNeural(text,()->stopped.get()||hasCommunication()||!TdHandsFree.allowed(ctx)||TdHandsFree.ownDraft(ctx)==null,session);
+                    else if(feedback!=null)feedback.speakNeural(SpeechNormalization.russianPlayback(text),
+                            ()->stopped.get()||hasCommunication()||!TdHandsFree.allowed(ctx)||TdHandsFree.ownDraft(ctx)==null,session);
                     break;
                 case TdHandsFree.CONFIRM:
                     tdSpeak(TdHandsFree.offer(ctx)?R.string.hf_review_notice:R.string.hf_no_draft,session);break;
@@ -596,13 +638,28 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             if(!stopped.get())reacquire(session);
         }, session);
     }
-    static final long TD_ALERT_TTL_MS = 12_000;
-    private static final long TD_ALERT_MIN_INTERVAL_MS = 10_000;
+    static final long TD_ALERT_TTL_MS = 20_000;
+    private static final long TD_ALERT_MIN_INTERVAL_MS = 5_000;
     private static final long TD_ALERT_POLL_MS = 250;
+    private static final int TD_ALERT_CAPACITY = 4;
     enum Arrival { PLAY, REVOKED, EXPIRED, STANDBY, CALL, AUDIO_BUSY, DRAFT_BUSY, RATE_LIMIT }
-    private record PendingAlert(Object scope, long expiresMs, VoiceDiagnostics.Session diagnostics) {}
-    private long lastTdAlert = -1; // Accessed on the controller queue.
+    private record IncomingAlert(Object scope, long expires,
+                                 java.util.function.BooleanSupplier relevant, VoiceDiagnostics.Session diagnostics) {}
+    private static final class PendingAlert {
+        final IncomingAlert first;
+        final java.util.List<java.util.function.BooleanSupplier> checks = new java.util.ArrayList<>();
+        PendingAlert(IncomingAlert first) {
+            this.first = first;
+            checks.add(first.relevant());
+        }
+        boolean relevant() { return checks.stream().anyMatch(java.util.function.BooleanSupplier::getAsBoolean); }
+    }
+    // TDLib can arrive while the controller is rendering audio. Bound ingress before posting.
+    private final java.util.ArrayDeque<IncomingAlert> incomingAlerts = new java.util.ArrayDeque<>();
+    private long lastPlayedTdAlert = -1;
+    private Object lastPlayedAlertScope;
     private PendingAlert pendingTdAlert;
+    private PendingAlert playingTdAlert;
 
     static Arrival arrivalDecision(boolean allowed, boolean expired, boolean standby, boolean call, State state,
                                    boolean draftBusy, boolean rateLimited) {
@@ -616,35 +673,75 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         return rateLimited ? Arrival.RATE_LIMIT : Arrival.PLAY;
     }
 
-    void tdArrival(Object scope, boolean foreground) {
+    void tdArrival(Object scope, boolean foreground, java.util.function.BooleanSupplier relevant) {
         var session = diagnosticSession();
-        long expiry = SystemClock.elapsedRealtime() + TD_ALERT_TTL_MS;
-        post(() -> {
-            noteArrival(session, foreground ? VoiceDiagnostics.Alert.FOREGROUND : VoiceDiagnostics.Alert.BACKGROUND);
-            if (scope == null || scope != TdHandsFree.alertScope()) {
-                noteArrival(session, VoiceDiagnostics.Alert.REVOKED);
+        var incoming = new IncomingAlert(scope, SystemClock.elapsedRealtime() + TD_ALERT_TTL_MS,
+                relevant, session);
+        noteArrival(session, foreground ? VoiceDiagnostics.Alert.FOREGROUND : VoiceDiagnostics.Alert.BACKGROUND);
+        boolean schedule;
+        synchronized (incomingAlerts) {
+            if (stopped.get()) return;
+            if (incomingAlerts.size() >= TD_ALERT_CAPACITY) {
+                noteArrival(session, VoiceDiagnostics.Alert.CAPACITY);
                 return;
             }
-            if (pendingTdAlert != null && pendingTdAlert.scope() == scope
-                    && SystemClock.elapsedRealtime() < pendingTdAlert.expiresMs()) {
+            schedule = incomingAlerts.isEmpty();
+            incomingAlerts.addLast(incoming);
+        }
+        if (schedule) post(this::drainTdArrivals);
+    }
+
+    private void drainTdArrivals() {
+        java.util.List<IncomingAlert> batch;
+        synchronized (incomingAlerts) {
+            batch = new java.util.ArrayList<>(incomingAlerts);
+            incomingAlerts.clear();
+        }
+        for (var incoming : batch) enqueueTdArrival(incoming);
+    }
+
+    private void enqueueTdArrival(IncomingAlert incoming) {
+        var session = incoming.diagnostics();
+        if (incoming.scope() == null || incoming.scope() != TdHandsFree.alertScope() || !TdHandsFree.unlocked(ctx)) {
+            noteArrival(session, VoiceDiagnostics.Alert.REVOKED);
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (now >= incoming.expires()) {
+            noteArrival(session, VoiceDiagnostics.Alert.EXPIRED);
+            return;
+        }
+        if (pendingTdAlert != null && pendingTdAlert.first.scope() == incoming.scope()
+                && now < pendingTdAlert.first.expires()) {
+            if (pendingTdAlert.checks.size() >= TD_ALERT_CAPACITY) {
+                noteArrival(session, VoiceDiagnostics.Alert.CAPACITY);
+            } else {
+                pendingTdAlert.checks.add(incoming.relevant());
                 noteArrival(session, VoiceDiagnostics.Alert.COALESCED);
-                return;
             }
-            if (pendingTdAlert != null) noteArrival(pendingTdAlert.diagnostics(), scope == pendingTdAlert.scope()
+            return;
+        }
+        if (pendingTdAlert != null) {
+            noteArrival(pendingTdAlert.first.diagnostics(), pendingTdAlert.first.scope() == incoming.scope()
                     ? VoiceDiagnostics.Alert.EXPIRED : VoiceDiagnostics.Alert.REVOKED);
-            var alert = new PendingAlert(scope, expiry, session);
-            pendingTdAlert = alert;
-            processTdArrival(alert, null);
-        });
+        }
+        var alert = new PendingAlert(incoming);
+        pendingTdAlert = alert;
+        processTdArrival(alert, null);
     }
 
     private void processTdArrival(PendingAlert alert, Arrival preceding) {
         if (pendingTdAlert != alert) return;
         long now = SystemClock.elapsedRealtime();
-        boolean allowed = alert.scope() == TdHandsFree.alertScope() && TdHandsFree.allowed(ctx);
-        var decision = arrivalDecision(allowed, now >= alert.expiresMs(), standby, hasCommunication(), state,
-                TdHandsFree.busy(), lastTdAlert >= 0 && now - lastTdAlert < TD_ALERT_MIN_INTERVAL_MS);
-        var session = alert.diagnostics();
+        var first = alert.first;
+        var session = first.diagnostics();
+        boolean allowed = first.scope() == TdHandsFree.alertScope() && TdHandsFree.allowed(ctx);
+        var decision = arrivalDecision(allowed, now >= first.expires(), standby, hasCommunication(), state,
+                TdHandsFree.busy(), lastPlayedAlertScope == first.scope()
+                        && now - lastPlayedTdAlert < TD_ALERT_MIN_INTERVAL_MS);
+        if (decision == Arrival.PLAY && (AudioProbe.pausedForHit() || kws.recognitionBusy())) {
+            decision = Arrival.AUDIO_BUSY;
+        }
         switch (decision) {
             case AUDIO_BUSY, DRAFT_BUSY, RATE_LIMIT -> {
                 if (decision != preceding) noteArrival(session, switch (decision) {
@@ -652,35 +749,18 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                     case DRAFT_BUSY -> VoiceDiagnostics.Alert.DEFERRED_DRAFT;
                     default -> VoiceDiagnostics.Alert.DEFERRED_RATE;
                 });
-                later(() -> processTdArrival(alert, decision), Math.min(TD_ALERT_POLL_MS, alert.expiresMs() - now));
-                return;
+                var deferred = decision;
+                later(() -> processTdArrival(alert, deferred), Math.min(TD_ALERT_POLL_MS, first.expires() - now));
             }
             case PLAY -> {
                 pendingTdAlert = null;
+                if (!alert.relevant()) {
+                    noteArrival(session, VoiceDiagnostics.Alert.NO_LONGER_UNREAD);
+                    return;
+                }
+                playingTdAlert = alert;
                 set(State.MIC_HANDOFF);
-                handoff(() -> {
-                    long atPlayback = SystemClock.elapsedRealtime();
-                    if (state != State.MIC_HANDOFF || stopped.get()) {
-                        noteArrival(session, VoiceDiagnostics.Alert.HANDOFF_LOST);
-                        return;
-                    }
-                    if (alert.scope() != TdHandsFree.alertScope() || !TdHandsFree.allowed(ctx) || TdHandsFree.busy()) {
-                        noteArrival(session, VoiceDiagnostics.Alert.REVOKED);
-                    } else if (atPlayback >= alert.expiresMs()) {
-                        noteArrival(session, VoiceDiagnostics.Alert.EXPIRED);
-                    } else {
-                        lastTdAlert = atPlayback;
-                        if (TdHandsFree.inboxMode()) TdInboxReviewActivity.offer(ctx);
-                        noteArrival(session, VoiceDiagnostics.Alert.ATTEMPTED);
-                        boolean handled = feedback != null && feedback.speakNeural(ctx.getString(R.string.hf_arrival),
-                                () -> stopped.get() || alert.scope() != TdHandsFree.alertScope()
-                                        || !TdHandsFree.allowed(ctx), session);
-                        TdHandsFree.voiceStatus(handled ? "TTS_HANDLED" : "TTS_UNAVAILABLE");
-                        if (!handled) noteArrival(session, VoiceDiagnostics.Alert.TTS_UNAVAILABLE);
-                    }
-                    if (!stopped.get()) reacquire(session);
-                }, session);
-                return;
+                handoff(() -> playTdArrival(alert), session);
             }
             default -> {
                 pendingTdAlert = null;
@@ -694,16 +774,85 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         }
     }
 
+    private void playTdArrival(PendingAlert alert) {
+        var first = alert.first;
+        var session = first.diagnostics();
+        try {
+            if (playingTdAlert != alert || alertRevoked(alert)) {
+                if (playingTdAlert == alert) completeTdArrival(alert, VoiceDiagnostics.Alert.REVOKED);
+            } else if (SystemClock.elapsedRealtime() >= first.expires()) {
+                completeTdArrival(alert, VoiceDiagnostics.Alert.EXPIRED);
+            } else if (!alert.relevant()) {
+                completeTdArrival(alert, VoiceDiagnostics.Alert.NO_LONGER_UNREAD);
+            } else {
+                if (TdHandsFree.inboxMode()) TdInboxReviewActivity.offer(ctx);
+                noteArrival(session, VoiceDiagnostics.Alert.ATTEMPTED);
+                var outcome = feedback == null ? VoiceDiagnostics.Event.SOUND_UNAVAILABLE
+                        : feedback.playArrival(() -> alertRevoked(alert) || !alert.relevant()
+                                || SystemClock.elapsedRealtime() >= first.expires(), session);
+                if (outcome == VoiceDiagnostics.Event.SOUND_DONE) {
+                    lastPlayedTdAlert = SystemClock.elapsedRealtime();
+                    lastPlayedAlertScope = first.scope();
+                }
+                var terminal = switch (outcome) {
+                    case SOUND_DONE -> VoiceDiagnostics.Alert.PLAYED;
+                    case SOUND_DISABLED, SOUND_SILENT -> VoiceDiagnostics.Alert.SOUND_SUPPRESSED;
+                    case SOUND_INTERRUPTED, SOUND_REPORT_CHANGED ->
+                            SystemClock.elapsedRealtime() >= first.expires() ? VoiceDiagnostics.Alert.EXPIRED
+                                    : alertRevoked(alert) ? VoiceDiagnostics.Alert.REVOKED
+                                    : !alert.relevant() ? VoiceDiagnostics.Alert.NO_LONGER_UNREAD
+                                    : VoiceDiagnostics.Alert.SOUND_FAILED;
+                    case SOUND_FOCUS_DENIED, SOUND_FOCUS_LOST -> VoiceDiagnostics.Alert.FOCUS_REJECTED;
+                    case SOUND_UNAVAILABLE -> VoiceDiagnostics.Alert.TTS_UNAVAILABLE;
+                    default -> VoiceDiagnostics.Alert.SOUND_FAILED;
+                };
+                completeTdArrival(alert, terminal);
+                if (!alertRevoked(alert)) TdHandsFree.voiceStatus("ALERT_" + terminal.name());
+            }
+        } finally {
+            if (!stopped.get()) reacquire(session);
+        }
+    }
+
+    private boolean alertRevoked(PendingAlert alert) {
+        return stopped.get() || standby || hasCommunication() || alert.first.scope() != TdHandsFree.alertScope()
+                || !TdHandsFree.unlocked(ctx) || !TdHandsFree.allowed(ctx) || TdHandsFree.busy();
+    }
+
+    private void completeTdArrival(PendingAlert alert, VoiceDiagnostics.Alert outcome) {
+        if (playingTdAlert != alert) return;
+        playingTdAlert = null;
+        noteArrival(alert.first.diagnostics(), outcome);
+    }
+
+    void revokeTdAlerts() { post(this::cancelTdAlerts); }
+
+    private void cancelTdAlerts() {
+        if (pendingTdAlert != null) noteArrival(pendingTdAlert.first.diagnostics(), VoiceDiagnostics.Alert.REVOKED);
+        pendingTdAlert = null;
+        if (playingTdAlert != null) completeTdArrival(playingTdAlert, VoiceDiagnostics.Alert.REVOKED);
+        synchronized (incomingAlerts) {
+            for (var alert : incomingAlerts) noteArrival(alert.diagnostics(), VoiceDiagnostics.Alert.REVOKED);
+            incomingAlerts.clear();
+        }
+    }
+
     private static void noteArrival(VoiceDiagnostics.Session session, VoiceDiagnostics.Alert event) {
         if (session != null) session.alert(event);
     }
 
-    void tdDraftReady(boolean ok, VoiceDiagnostics.Session session){
+    void tdDraftReady(long capture, TdHandsFree.DraftCompletion completion, VoiceDiagnostics.Session session){
         post(()->{
-            if(state!=State.KWS_LISTENING||!TdHandsFree.allowed(ctx))return;
+            if (!currentCapture(capture, session)) return;
+            if (state != State.KWS_LISTENING || !TdHandsFree.validEpoch(ctx, completion.epoch())) {
+                stale(session);
+                return;
+            }
             set(State.MIC_HANDOFF);handoff(()->{
                 if(state!=State.MIC_HANDOFF||stopped.get())return;
-                if(TdHandsFree.allowed(ctx))tdSpeak(ok?R.string.hf_draft_ready:R.string.hf_no_draft,session);
+                if(TdHandsFree.validEpoch(ctx, completion.epoch())) {
+                    tdSpeak(completion.saved() ? R.string.hf_draft_ready : R.string.hf_no_draft, session);
+                }
                 if(!stopped.get())reacquire(session);
             }, session);
         });
@@ -893,6 +1042,14 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         L.i("MIC_RELEASE_BEGIN");
         AudioProbe.setFeeding(false);
         AudioProbe.stop();                       // stop + join + release
+        if (AudioProbe.hasWorker()) {
+            fail("MIC_RELEASE_TIMEOUT", null);
+            return;
+        }
+        if (AudioProbe.releaseFailed()) {
+            fail("MIC_RELEASE_FAILED", null);
+            return;
+        }
         kws.releaseStream();
 
         long deadline = SystemClock.elapsedRealtime() + HANDOFF_CAPTURE_GONE_TIMEOUT_MS;
@@ -911,7 +1068,10 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         L.i("MIC_RELEASE_DONE elapsedMs=" + (SystemClock.elapsedRealtime() - t0)
                 + " ownConfigStillPresent=" + pending);
 
-        later(next, HANDOFF_DRAIN_MS);
+        long handoff = phase;
+        later(() -> {
+            if (currentPhase(handoff, session)) next.run();
+        }, HANDOFF_DRAIN_MS);
     }
 
     private void launchChatGpt(boolean explicitRussianCommand, VoiceDiagnostics.Session session) {
@@ -943,7 +1103,12 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         deeplinkTried = false;
         L.i("CHATGPT_LAUNCH_ATTEMPT route=AssistantActivity");
         GptLauncher.launchDirect(ctx);
-        later(() -> checkVoiceConfirm(session), VOICE_CONFIRM_MS);
+        scheduleVoiceConfirm(session, VOICE_CONFIRM_MS);
+    }
+
+    private void scheduleVoiceConfirm(VoiceDiagnostics.Session session, long delay) {
+        long launch = phase;
+        later(() -> { if (currentPhase(launch, session)) checkVoiceConfirm(session); }, delay);
     }
 
     private void checkVoiceConfirm(VoiceDiagnostics.Session session) {
@@ -964,7 +1129,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                     + "ms, falling back once");
             L.i("CHATGPT_LAUNCH_ATTEMPT route=deeplink");
             GptLauncher.launchDeeplink(ctx);
-            later(() -> checkVoiceConfirm(session), DEEPLINK_CONFIRM_MS);
+            scheduleVoiceConfirm(session, DEEPLINK_CONFIRM_MS);
             return;
         }
         L.i("VOICE_CONFIRM_TIMEOUT final, giving up and restoring KWS");
@@ -1017,8 +1182,9 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         }
         if (voiceEndCandidateSince == 0) {
             voiceEndCandidateSince = now;
+            long activeVoice = phase;
             later(() -> {
-                if (state == State.VOICE_ACTIVE) evaluateVoiceEnd();
+                if (currentPhase(activeVoice, null) && state == State.VOICE_ACTIVE) evaluateVoiceEnd();
             }, VOICE_END_DEBOUNCE_MS + 100);
             return;
         }
@@ -1032,6 +1198,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     private void reacquire() { reacquire(diagnosticSession()); }
 
     private void reacquire(VoiceDiagnostics.Session session) {
+        if (stopped.get() || state == State.KWS_REACQUIRING) return;
         if (hasCommunication()) {
             VoiceDiagnostics.record(session, VoiceDiagnostics.Event.RETURN_WAIT_CALL);
             pauseForCommunication();
@@ -1040,22 +1207,38 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         finishReturn(VoiceDiagnostics.Event.RETURN_CANCELLED);
         returnMetrics = VoiceDiagnostics.begin(session, VoiceDiagnostics.Event.RETURN_START);
         set(State.KWS_REACQUIRING);
-        long t0 = SystemClock.elapsedRealtime();
         L.i("MIC_REACQUIRE_BEGIN");
         AudioProbe.setFeeding(false);
-        AudioProbe.start("REACQUIRE");
-
-        pollReacquire(t0, 0, returnMetrics);
+        if (AudioProbe.hasWorker() && !AudioProbe.isRunning()) AudioProbe.stop();
+        startReacquire(phase, 1, session, returnMetrics);
     }
 
-    /** Polls instead of waiting a fixed window, so recovery is bounded by the device, not a timer. */
-    private void pollReacquire(long t0, int attempt, VoiceDiagnostics.Operation metrics) {
-        if (state != State.KWS_REACQUIRING) return;
+    private void startReacquire(long returning, int attempt, VoiceDiagnostics.Session session,
+                               VoiceDiagnostics.Operation metrics) {
+        if (!currentPhase(returning, session)) return;
+        if (AudioProbe.releaseFailed()) {
+            fail("MIC_RELEASE_FAILED", null);
+            return;
+        }
+        VoiceDiagnostics.record(session, VoiceDiagnostics.Event.MIC_RECOVERY_ATTEMPT);
+        AudioProbe.start("REACQUIRE");
+        pollReacquire(returning, SystemClock.elapsedRealtime(), attempt, session, metrics);
+    }
+
+    /** A single recovery operation owns at most two starts; stale polls cannot start capture. */
+    private void pollReacquire(long returning, long t0, int attempt, VoiceDiagnostics.Session session,
+                              VoiceDiagnostics.Operation metrics) {
+        if (!currentPhase(returning, session)) return;
+        if (hasCommunication()) {
+            pauseForCommunication();
+            return;
+        }
         boolean running = AudioProbe.isRunning();
         boolean live = AudioStateMonitor.hasOwnLiveCapture();
         if (running && live) {
             if (!prepareStream()) return;
             AudioProbe.setFeeding(true);
+            microphoneFault = "";
             set(State.KWS_LISTENING);
             VoiceDiagnostics.finish(metrics, VoiceDiagnostics.Event.RETURN_OK);
             if (returnMetrics == metrics) returnMetrics = null;
@@ -1065,13 +1248,31 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             return;
         }
         if (SystemClock.elapsedRealtime() - t0 >= REACQUIRE_CONFIRM_MS) {
+            if (attempt < MAX_MIC_STARTS) {
+                AudioProbe.stop();
+                later(() -> startReacquire(returning, attempt + 1, session, metrics), MIC_RETRY_DELAY_MS);
+                return;
+            }
             L.i("MIC_REACQUIRE_FAIL running=" + running + " liveCapture=" + live
                     + " own=" + AudioStateMonitor.ownCaptureState());
             VoiceDiagnostics.finish(metrics, VoiceDiagnostics.Event.RETURN_TIMEOUT);
             fail("MIC_REACQUIRE_TIMEOUT", null);
             return;
         }
-        later(() -> pollReacquire(t0, attempt + 1, metrics), 100);
+        later(() -> pollReacquire(returning, t0, attempt, session, metrics), 100);
+    }
+
+    private boolean currentPhase(long expected, VoiceDiagnostics.Session session) {
+        return phase == expected || stale(session);
+    }
+
+    private static boolean currentCapture(long expected, VoiceDiagnostics.Session session) {
+        return AudioProbe.generation() == expected || stale(session);
+    }
+
+    private static boolean stale(VoiceDiagnostics.Session session) {
+        VoiceDiagnostics.record(session, VoiceDiagnostics.Event.MIC_STALE_CALLBACK);
+        return false;
     }
 
     private void finishReturn(VoiceDiagnostics.Event outcome) {
@@ -1087,11 +1288,12 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         AppOffer.cancel(ctx);
         exec.execute(() -> {
             try {
+                cancelTdAlerts();
                 AudioProbe.setFeeding(false);
                 AudioProbe.stop();
                 AudioProbe.bind(null, null);
                 AudioStateMonitor.clearListener(this);
-                kws.release();
+                if (!AudioProbe.hasWorker()) kws.release();
             } finally {
                 if (feedback != null) { feedback.cancelNotification(); feedback.cancelLocalReport(); }
                 set(State.STOPPED);
@@ -1106,24 +1308,27 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     private void pauseForCommunication() {
         finishReturn(VoiceDiagnostics.Event.RETURN_WAIT_CALL);
+        cancelTdAlerts();
         if(TdHandsFree.armed())TdHandsFree.cancel(ctx);
         CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);
         set(State.EXTERNAL_COMMUNICATION);
         AudioProbe.setFeeding(false);
         AudioProbe.stop();
-        kws.releaseStream();
+        if (!AudioProbe.hasWorker()) kws.releaseStream();
     }
 
     private void fail(String reason, Throwable error) {
         finishReturn(VoiceDiagnostics.Event.RETURN_CAPTURE_ERROR);
+        microphoneFault = reason;
+        cancelTdAlerts();
         L.e(reason, error);
         if(TdHandsFree.armed()){TdHandsFree.end(ctx);TdAuthorization.INSTANCE.disconnect(false);}
         CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);
         AppOffer.cancel(ctx);
         if (feedback != null) feedback.cancelNotification();
         AudioProbe.setFeeding(false);
-        AudioProbe.stop();
-        kws.releaseStream();
+        if (!AudioProbe.hasWorker() || !"MIC_RELEASE_TIMEOUT".equals(reason)) AudioProbe.stop();
+        if (!AudioProbe.hasWorker()) kws.releaseStream();
         set(State.ERROR);
     }
 

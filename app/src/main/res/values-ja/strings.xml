@@ -306,4 +306,10 @@
     <string name="hybrid_shadow_export_error">診断結果をエクスポートできませんでした。</string>
     <string name="device_date">今日は%1$sです。</string>
     <string name="voice_diag_segment_length">VAD セグメント長</string>
+    <string name="voice_diag_mic_fault">マイクが使用できません（%1$s）。聞き取りを停止して再開してください。</string>
+    <string name="voice_diag_mic_stale_callback">古いコールバックを無視</string>
+    <string name="voice_diag_mic_retry">マイクの復旧試行</string>
+    <string name="voice_diag_sound_arrival">録音済みの着信通知</string>
+    <string name="voice_diag_tts_render">音声合成</string>
+    <string name="voice_diag_sound_playback">音声再生</string>
 </resources>

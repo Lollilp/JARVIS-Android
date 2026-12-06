@@ -19,7 +19,6 @@ import java.util.function.BooleanSupplier;
 
 import static com.desmond.gptwake.VoiceDiagnostics.Event.*;
 import static com.desmond.gptwake.VoiceDiagnostics.finish;
-import static com.desmond.gptwake.VoiceDiagnostics.mark;
 
 /** Explicit local engine and voice. Only renders to a short-lived private cache file.
  * Must be called on a worker. No transcript or rendered speech is retained intentionally. */
@@ -85,7 +84,7 @@ final class NeuralSpeech {
             if(abort.getAsBoolean())return false;
             if(tts.synthesizeToFile(text,new Bundle(),output,id)!=TextToSpeech.SUCCESS)return false;
             boolean ok=await(done,deadline,abort)&&success.get()&&output.length()>44&&output.length()<8_000_000;
-            if (ok) mark(metrics, SOUND_RENDERED);
+            if (ok && metrics != null) metrics.event(SOUND_RENDERED, SystemClock.elapsedRealtime() - start);
             else if (SystemClock.elapsedRealtime() >= deadline) finish(metrics, SOUND_RENDER_TIMEOUT);
             L.i("NEURAL_RENDER ok="+ok+" elapsedMs="+(SystemClock.elapsedRealtime()-start));
             return ok;

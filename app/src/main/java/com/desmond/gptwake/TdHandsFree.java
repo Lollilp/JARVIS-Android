@@ -175,6 +175,12 @@ public final class TdHandsFree {
         draft=text.trim();expires=SystemClock.elapsedRealtime()+60000;return true;
     }
     static synchronized void failCapture(Context c,String id){if(id!=null&&id.equals(capture))cancel(c);}
+    record DraftCompletion(long epoch, boolean saved) {}
+    static synchronized DraftCompletion completeForPlayback(Context c, String id, String spoken) {
+        if (id == null || !id.equals(capture)) return null;
+        boolean saved = complete(c, id, spoken);
+        return new DraftCompletion(epoch, saved);
+    }
     static synchronized String ownDraft(Context c){
         maintain(c);return allowed(c)&&capture==null&&!draft.isEmpty()?draft:null;
     }

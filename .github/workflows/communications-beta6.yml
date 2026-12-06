@@ -1,9 +1,9 @@
-name: Communications Beta 6.1 ARM64
-run-name: Communications Beta 6.1 Voice Stability
+name: Communications Beta 6.2 ARM64
+run-name: Communications Beta 6.2 Communications Reliability
 
 on:
   push:
-    branches: [jarvis-2.4-communications-beta6.1-voice-stability]
+    branches: [jarvis-2.4-communications-beta6.2-reliability]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   communications-apk:
-    if: github.ref == 'refs/heads/jarvis-2.4-communications-beta6.1-voice-stability'
+    if: github.ref == 'refs/heads/jarvis-2.4-communications-beta6.2-reliability'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -27,10 +27,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          base=9720b282dbd3bc87a659acb1efbfdfe3fcb91154
+          base=c9fd9172116da5fd499f70474b4dd32a579bdb23
           git merge-base --is-ancestor "$base" HEAD
           git diff --exit-code "$base" HEAD -- app/src/main/AndroidManifest.xml app/src/main/assets \
-            app/src/main/java/com/desmond/gptwake/{WakeService,WakeFeedback,TdVault,TdVoiceDraft,TdSendReviewActivity,TelegramOffer,AudioProbe,TdInbox,TdMessages}.java \
+            app/src/main/java/com/desmond/gptwake/{TdVault,TdVoiceDraft,TdSendReviewActivity,TelegramOffer,TdMessages,RussianWakeGate}.java \
             cloud-core-lab cloud-core-gateway render.yaml tools/build-tdlib-android.sh
           git diff --exit-code "$base" HEAD -- hybrid-core tools/communications-beta6/signing-certificate.sha256
           printf '%s\n' '82ee5cd099126d3b4b77c00f9cfa15cacc652cf300f89ad3c6bc783a84384ee5  hybrid-core/src/main/assets/hybrid-core/library-v7.jarlib' | sha256sum -c -
@@ -97,6 +97,7 @@ jobs:
           done
           python tools/generate-clock-voice.py | tee clock-voice-report.txt
           python tools/generate-inbox-voice.py | tee inbox-voice-report.txt
+          test -s app/build/generated/tdlib/assets/inbox-voice/arrival.pcm
           test "$(find app/src/main/res/raw -name 'clock_*.wav' | wc -l)" -eq 84
       - name: Run regression tests and Lint and assemble ARM64
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
@@ -104,7 +105,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: jarvis-communications-beta6.1-checks
+          name: jarvis-communications-beta6.2-checks
           path: |
             tdlib-build-info.txt
             clock-voice-report.txt
@@ -123,7 +124,7 @@ jobs:
       - name: Upload the signed APK and SHA-256
         uses: actions/upload-artifact@v7
         with:
-          name: JARVIS-Communications-Beta-6.1-ARM64
+          name: JARVIS-Communications-Beta-6.2-ARM64
           path: ${{ runner.temp }}/communications-beta6-apk/
           retention-days: 14
           compression-level: 0

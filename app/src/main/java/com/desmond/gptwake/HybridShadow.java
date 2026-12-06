@@ -17,6 +17,21 @@ final class HybridShadow {
                     Map<String, Long> guards, Map<String, Long> dialogue, Map<Match, Long> matches) {
         long revision() { return comparisons + errors + legacyDispatches + voskLoads + voskReleases + activationsExcluded; }
 
+        Snapshot plus(Snapshot newer) {
+            if (newer == null) return this;
+            return new Snapshot(comparisons + newer.comparisons, disagreements + newer.disagreements,
+                    errors + newer.errors, cpuMs + newer.cpuMs, elapsedUs + newer.elapsedUs,
+                    legacyDispatches + newer.legacyDispatches, voskLoads + newer.voskLoads, voskReleases + newer.voskReleases,
+                    activationsExcluded + newer.activationsExcluded, merge(routes, newer.routes),
+                    merge(guards, newer.guards), merge(dialogue, newer.dialogue), merge(matches, newer.matches));
+        }
+
+        private static <K> Map<K, Long> merge(Map<K, Long> older, Map<K, Long> newer) {
+            var sum = new HashMap<>(older);
+            newer.forEach((key, value) -> sum.merge(key, value, Long::sum));
+            return sum;
+        }
+
         JSONObject json() throws JSONException {
             return new JSONObject()
                     .put("libraryVersion", HybridCore.LIBRARY_VERSION).put("verificationMode", "LOCAL_ONLY")
@@ -47,17 +62,19 @@ final class HybridShadow {
         return closed ? null : new Attempt(this, core.begin(now));
     }
 
-    synchronized void compare(Attempt attempt, String free, String hit, long now) {
-        if (closed || attempt == null || attempt.owner() != this) return;
+    record RouteEvidence(Legacy legacy, String decision, String intent, String reason) {}
+
+    synchronized RouteEvidence compare(Attempt attempt, String free, String hit, long now) {
+        if (closed || attempt == null || attempt.owner() != this) return null;
         long wall = System.nanoTime(), cpu = SystemClock.currentThreadTimeMillis();
         try {
             if (RussianWakeGate.TARGET.equals(free) || RussianWakeGate.TARGET.equals(hit)) {
                 core.abandon(attempt.turn(), now);
                 activationsExcluded++;
-                return;
+                return null;
             }
             var result = core.compare(attempt.turn(), free, now);
-            if (result == null) return;
+            if (result == null) return null;
             var legacy = legacy(hit);
             var match = classify(legacy, result);
             comparisons++;
@@ -68,9 +85,11 @@ final class HybridShadow {
             dialogue.merge(result.dialogueEvent(), 1L, Long::sum);
             elapsedUs += Math.max(0, System.nanoTime() - wall) / 1_000L;
             cpuMs += Math.max(0, SystemClock.currentThreadTimeMillis() - cpu);
+            return new RouteEvidence(legacy, result.decision(), result.intent(), result.reason());
         } catch (RuntimeException | LinkageError failure) {
             errors++;
             core.reset(HybridCore.End.ASR_FAILED, now);
+            return null;
         }
     }
 

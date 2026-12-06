@@ -106,6 +106,36 @@ public final class HybridShadowTest {
         assertFalse(json.toString().contains("джарвис"));
     }
 
+    @Test public void exportRetainsCountersAndCorrelatesAttemptsAcrossShadowSwitches() throws Exception {
+        var session = new VoiceDiagnostics.Session();
+        session.setShadow(core(), false, 0);
+        var trial = session.markTrial();
+        var attempt = session.segment(VoiceDiagnostics.Event.VAD_ACCEPTED, VoiceDiagnostics.QueueState.IDLE,
+                VoiceDiagnostics.Capture.LIVE, 640);
+        var op = session.begin(VoiceDiagnostics.Event.ASR_SUBMITTED, attempt);
+        var shadow = session.shadow();
+        op.hybrid(shadow.compare(shadow.begin(10), "джарвис сообщения", TdHandsFree.CHECK, 40));
+        session.finishTrial(trial);
+        session.setShadow(null, false, 50);
+        var off = session.report();
+        assertFalse(off.getBoolean("shadowEnabled"));
+        assertEquals(1, off.getInt("comparisons"));
+        assertEquals(trial, attempt.trial());
+        var trace = off.getJSONArray("trace");
+        var route = trace.getJSONObject(trace.length() - 1);
+        assertEquals(attempt.id(), route.getLong("attemptId"));
+        assertTrue(route.getString("code").startsWith("shadow/SMART_INBOX/ACCEPT/"));
+        assertFalse(off.toString().contains("джарвис"));
+        session.setShadow(core(), false, 60);
+        for (int i = 0; i < 200; i++) session.alert(VoiceDiagnostics.Alert.COALESCED);
+        var on = session.report();
+        assertEquals(off.getString("seriesId"), on.getString("seriesId"));
+        assertTrue(on.getLong("revision") > off.getLong("revision"));
+        assertEquals(1, on.getInt("comparisons"));
+        assertTrue(on.getLong("droppedTraceEvents") > 0);
+        assertEquals(192, on.getJSONArray("trace").length());
+    }
+
     private static HybridCore core() throws Exception {
         var assets = RuntimeEnvironment.getApplication().getAssets();
         try (var baseline = assets.open(HybridCore.CONTRACT_ASSET); var v7 = assets.open(HybridCore.LIBRARY_ASSET)) {

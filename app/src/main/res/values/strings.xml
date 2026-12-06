@@ -321,4 +321,10 @@
     <string name="hybrid_shadow_export_error">Could not export diagnostics.</string>
     <string name="device_date">Today is %1$s.</string>
     <string name="voice_diag_segment_length">VAD segment duration</string>
+    <string name="voice_diag_mic_fault">Microphone unavailable (%1$s). Stop and start listening to try again.</string>
+    <string name="voice_diag_mic_stale_callback">Ignored an outdated callback</string>
+    <string name="voice_diag_mic_retry">Microphone recovery attempt</string>
+    <string name="voice_diag_sound_arrival">Recorded arrival alert</string>
+    <string name="voice_diag_tts_render">Speech synthesis</string>
+    <string name="voice_diag_sound_playback">Audio playback</string>
 </resources>

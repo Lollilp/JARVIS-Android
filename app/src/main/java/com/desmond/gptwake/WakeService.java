@@ -35,12 +35,16 @@ public class WakeService extends Service {
         @Override public void onReceive(android.content.Context c, Intent i) {
             if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
                 WakeController running = controller;
-                if (running != null) running.setVoiceDiagnostics(false);
+                if (running != null) {
+                    running.setVoiceDiagnostics(false);
+                    running.revokeTdAlerts();
+                }
                 TdAuthorization.INSTANCE.screenOff(c);
             }
         }
     };
     private Handler bg;
+    private boolean cycleActive;
     private static volatile WakeController controller;
 
     public static WakeController controller() {
@@ -71,6 +75,8 @@ public class WakeService extends Service {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             L.i("MIC_FGS_STOP_FROM_NOTIFICATION");
             Prefs.setListeningEnabled(this, false);
+            WakeController active = controller;
+            if (active != null) active.stop();
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -106,13 +112,13 @@ public class WakeService extends Service {
             L.i("MIC_FGS_ALREADY_FOREGROUND");
         }
 
-        if (intent != null && intent.getBooleanExtra(EXTRA_CYCLE, false)) {
+        if (controller == null && intent.getBooleanExtra(EXTRA_CYCLE, false)) {
             scheduleCycle(intent.getIntExtra(EXTRA_STOP_AFTER, 45),
                     intent.getIntExtra(EXTRA_RESUME_AFTER, 75));
-        } else if (controller == null) {
+        } else if (controller == null && !cycleActive) {
             controller = new WakeController(this);
             controller.start();
-        } else {
+        } else if (controller != null) {
             L.i("WAKE_CONTROLLER_ALREADY state=" + controller.state());
         }
 
@@ -186,18 +192,20 @@ public class WakeService extends Service {
      * grant the process a temporary exemption.
      */
     private void scheduleCycle(int stopAfterSec, int resumeAfterSec) {
+        if (cycleActive) return;
+        cycleActive = true;
         L.i("CYCLE_SCHEDULED stopAfter=" + stopAfterSec + "s resumeAfter=" + resumeAfterSec + "s");
         AudioProbe.start("CYCLE_PHASE1");
 
-        bg.postDelayed(() -> {
+        bg.postDelayed(() -> runCycleStep(() -> {
             L.i("CYCLE_STOP_BEGIN fgs=" + FOREGROUND.get());
             AudioProbe.stop();
             AudioStateMonitor.dumpConfigs("afterCycleStop");
             L.i("CYCLE_STOP_DONE micReleased fgsStillForeground=" + FOREGROUND.get()
                     + " mode=" + AudioStateMonitor.modeName(AudioStateMonitor.mode()));
-        }, stopAfterSec * 1000L);
+        }), stopAfterSec * 1000L);
 
-        bg.postDelayed(() -> {
+        bg.postDelayed(() -> runCycleStep(() -> {
             L.i("REACQUIRE_BEGIN noShim fgsStillForeground=" + FOREGROUND.get());
             AudioStateMonitor.dumpConfigs("beforeReacquire");
             AudioProbe.start("REACQUIRE");
@@ -207,7 +215,16 @@ public class WakeService extends Service {
                         + " own=" + AudioStateMonitor.ownCaptureState());
                 L.i(AudioProbe.isRunning() ? "REACQUIRE_OK" : "REACQUIRE_FAIL");
             }, 10_000L);
-        }, resumeAfterSec * 1000L);
+        }), resumeAfterSec * 1000L);
+    }
+
+    private synchronized void runCycleStep(Runnable step) {
+        if (cycleActive && FOREGROUND.get() && controller == null) step.run();
+    }
+
+    private synchronized void stopCycle() {
+        cycleActive = false;
+        AudioProbe.stop();
     }
 
     @Override
@@ -219,7 +236,7 @@ public class WakeService extends Service {
         WakeController c = controller;
         controller = null;
         if (c != null) c.stop();
-        else AudioProbe.stop();
+        else stopCycle();
         if (bg != null) bg.removeCallbacksAndMessages(null);
         if (ht != null) ht.quitSafely();
         super.onDestroy();

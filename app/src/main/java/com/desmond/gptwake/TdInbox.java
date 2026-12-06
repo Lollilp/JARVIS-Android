@@ -37,9 +37,25 @@ final class TdInbox {
     private final Set<Long> known=new HashSet<>();
     private final LinkedHashSet<Long> missing=new LinkedHashSet<>();
     private final Map<Long,Integer> listHints=new HashMap<>();
-    private boolean active,connected,partial,dirty,listed,resolveDirty,baselineReady,alertPending;
+    private boolean active,connected,partial,dirty,listed,resolveDirty,baselineReady;
+    private final Map<Long, Integer> alertChanges = new LinkedHashMap<>();
     private final Set<Long> userRefs=new HashSet<>();
-    boolean takeAlert(){boolean value=alertPending;alertPending=false;return value;}
+    record Arrival(Map<Long, Integer> previousCounts) {
+        boolean relevant(Snapshot current) {
+            if (!current.active || !current.connected) return false;
+            for (Row row : current.rows) {
+                Integer before = previousCounts.get(row.id);
+                if (before != null && row.count > before) return true;
+            }
+            return false;
+        }
+    }
+    Arrival takeArrival() {
+        if (alertChanges.isEmpty()) return null;
+        var arrival = new Arrival(Map.copyOf(alertChanges));
+        alertChanges.clear();
+        return arrival;
+    }
     private int client,stage,pages;
     private long me,requested,deadline;
     private String pending="",kind="";
@@ -67,14 +83,14 @@ final class TdInbox {
     }
     private static JSONObject q(String type)throws JSONException{return new JSONObject().put("@type",type);}
     void reset(){
-        active=false;connected=false;partial=false;dirty=false;listed=false;resolveDirty=false;baselineReady=false;alertPending=false;userRefs.clear();client=0;stage=0;pages=0;me=0;requested=0;deadline=0;nextRequest=0;pending="";kind="";
+        active=false;connected=false;partial=false;dirty=false;listed=false;resolveDirty=false;baselineReady=false;alertChanges.clear();userRefs.clear();client=0;stage=0;pages=0;me=0;requested=0;deadline=0;nextRequest=0;pending="";kind="";
         chats.clear();users.clear();known.clear();missing.clear();listHints.clear();snapshot=EMPTY;diagnostic="OFF";
     }
     void start(int c,boolean online){
         reset();client=c;active=true;connected=online;dirty=true;publish();
     }
     boolean active(){return active;}
-    void connection(boolean online){if(active&&connected!=online){connected=online;dirty=true;}}
+    void connection(boolean online){if(active&&connected!=online){connected=online;dirty=true;if(!online)alertChanges.clear();}}
     private void chat(JSONObject c){
         if(c==null)return;
         long id=c.optLong("id");if(id==0)return;
@@ -137,8 +153,17 @@ final class TdInbox {
             rows.add(new Row(pair.getKey(),x.title,x.count));count+=x.count;
         }
         rows.sort(Comparator.comparingInt((Row r)->r.count).reversed().thenComparing(r->r.name).thenComparingLong(r->r.id));
-        if(baselineReady&&connected){java.util.Map<Long,Integer> old=new HashMap<>();for(Row r:snapshot.rows)old.put(r.id,r.count);
-            for(Row r:rows)if(r.count>old.getOrDefault(r.id,0)){alertPending=true;break;}}
+        if (baselineReady && connected) {
+            Map<Long, Integer> old = new HashMap<>();
+            for (Row row : snapshot.rows) old.put(row.id, row.count);
+            for (Row row : rows) {
+                int before = old.getOrDefault(row.id, 0);
+                if (row.count <= before) continue;
+                if (alertChanges.containsKey(row.id) || alertChanges.size() < 8) {
+                    alertChanges.merge(row.id, before, Math::min);
+                }
+            }
+        }
         if(listed&&pending.isEmpty()&&missing.isEmpty()&&me!=0&&!unknown)baselineReady=true;
         snapshot=new Snapshot(rows,count,listed&&pending.isEmpty()&&missing.isEmpty()&&!partial&&!unknown&&me!=0&&connected,connected,active);dirty=false;
     }

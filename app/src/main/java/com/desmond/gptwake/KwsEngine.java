@@ -45,6 +45,16 @@ public final class KwsEngine {
         return engine == null ? null : engine.hitDiagnostics();
     }
 
+    VoiceDiagnostics.Attempt hitAttempt() {
+        RussianWakeEngine engine = russian;
+        return engine == null ? null : engine.hitAttempt();
+    }
+
+    boolean recognitionBusy() {
+        var active = russian;
+        return active != null && active.recognitionBusy();
+    }
+
     public int inboxVocabularySize() {
         RussianWakeEngine engine = russian;
         return engine == null ? -1 : engine.inboxVocabularySize;

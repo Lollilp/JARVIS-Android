@@ -48,6 +48,7 @@ public class WakeControllerTest {
                     return mock(ScheduledFuture.class);
                 });
         feedback = mock(WakeFeedback.class);
+        when(feedback.playArrival(any(), any())).thenReturn(VoiceDiagnostics.Event.SOUND_DONE);
         controller = new WakeController(RuntimeEnvironment.getApplication(), engine, executor, feedback);
     }
 
@@ -284,16 +285,15 @@ public class WakeControllerTest {
             monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
             controller.onKeyword(RussianWakeGate.DATE);
             var finishDate = delayed.get(delayed.size() - 1);
-            controller.tdArrival(scope, true);
+            controller.tdArrival(scope, true, () -> true);
             var retry = delayed.get(delayed.size() - 1);
             assertNotSame(finishDate, retry);
-            controller.tdArrival(scope, true);
+            controller.tdArrival(scope, true, () -> true);
             assertSame(retry, delayed.get(delayed.size() - 1));
             finishDate.run();
             retry.run();
             delayed.get(delayed.size() - 1).run();
-            var arrival = RuntimeEnvironment.getApplication().getString(R.string.hf_arrival);
-            verify(feedback, times(1)).speakNeural(eq(arrival), any(), isNull());
+            verify(feedback, times(1)).playArrival(any(), isNull());
             assertEquals(WakeController.State.KWS_LISTENING, controller.state());
         }
     }
@@ -305,10 +305,11 @@ public class WakeControllerTest {
             td.when(() -> TdHandsFree.allowed(any())).thenReturn(true);
             listen();
             monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
-            controller.tdArrival(scope, false);
+            td.when(() -> TdHandsFree.unlocked(any())).thenReturn(true);
+            controller.tdArrival(scope, false, () -> true);
             td.when(TdHandsFree::alertScope).thenReturn(new Object());
             delayed.get(delayed.size() - 1).run();
-            verify(feedback, never()).speakNeural(anyString(), any(), any());
+            verify(feedback, never()).playArrival(any(), any());
             assertEquals(WakeController.State.KWS_LISTENING, controller.state());
         }
     }
@@ -317,6 +318,131 @@ public class WakeControllerTest {
         usingArrivalDecision(WakeController.State.KWS_LISTENING, true, false, WakeController.Arrival.EXPIRED);
         usingArrivalDecision(WakeController.State.EXTERNAL_COMMUNICATION, false, true, WakeController.Arrival.CALL);
         usingArrivalDecision(WakeController.State.MIC_HANDOFF, false, false, WakeController.Arrival.AUDIO_BUSY);
+    }
+
+    @Test public void staleCaptureCannotDeliverAHitOrStopNewCapture() {
+        listen();
+        controller.setVoiceDiagnostics(true);
+        var session = controller.diagnosticSession();
+        audio.when(AudioProbe::generation).thenReturn(8L);
+        controller.onKeyword(7L, RussianWakeGate.TARGET, session, null);
+        controller.onCaptureError(7L, "READ_ERROR", true);
+        assertEquals(0, controller.acceptedHits());
+        assertEquals(2, session.snapshot().count(VoiceDiagnostics.Event.MIC_STALE_CALLBACK));
+        assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+    }
+
+    @Test public void releaseTimeoutDoesNotStartPlaybackOrCreateASecondCapture() {
+        WakeWordStore.saveRussian(RuntimeEnvironment.getApplication());
+        listen();
+        audio.when(AudioProbe::hasWorker).thenReturn(true);
+        controller.onKeyword(RussianWakeGate.DATE);
+        assertEquals(WakeController.State.ERROR, controller.state());
+        assertEquals("MIC_RELEASE_TIMEOUT", controller.microphoneFault());
+        assertTrue(delayed.isEmpty());
+        audio.verify(() -> AudioProbe.start("REACQUIRE"), never());
+    }
+
+    @Test public void duplicateFailureDoesNotStartConcurrentCaptureAndStopInvalidatesRetry() {
+        listen();
+        controller.setVoiceDiagnostics(true);
+        audio.when(AudioProbe::isRunning).thenReturn(false);
+        controller.onCaptureError(0L, "READ_ERROR", true);
+        controller.onCaptureError(0L, "READ_ERROR", true);
+        assertEquals(WakeController.State.KWS_REACQUIRING, controller.state());
+        audio.verify(() -> AudioProbe.start("REACQUIRE"), times(1));
+        var pending = delayed.get(delayed.size() - 1);
+        controller.stop();
+        pending.run();
+        audio.verify(() -> AudioProbe.start("REACQUIRE"), times(1));
+        assertEquals(WakeController.State.STOPPED, controller.state());
+    }
+
+    @Test public void atMostTwoStartsAreAllowedBeforeRecoveryFailsClosed() {
+        listen();
+        audio.when(AudioProbe::isRunning).thenReturn(false);
+        controller.onCaptureError(0L, "READ_ERROR", true);
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3));
+        delayed.get(delayed.size() - 1).run();
+        delayed.get(delayed.size() - 1).run();
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3));
+        delayed.get(delayed.size() - 1).run();
+        assertEquals(WakeController.State.ERROR, controller.state());
+        assertEquals("MIC_REACQUIRE_TIMEOUT", controller.microphoneFault());
+        audio.verify(() -> AudioProbe.start("REACQUIRE"), times(2));
+    }
+
+    @Test public void arrivalIsCancelledAfterEvidenceIsClearedAndMicReturns() {
+        try (var td = mockStatic(TdHandsFree.class)) {
+            Object scope = new Object();
+            td.when(TdHandsFree::alertScope).thenReturn(scope);
+            td.when(() -> TdHandsFree.allowed(any())).thenReturn(true);
+            td.when(() -> TdHandsFree.unlocked(any())).thenReturn(true);
+            listen();
+            monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
+            var unread = new java.util.concurrent.atomic.AtomicBoolean(true);
+            controller.tdArrival(scope, false, unread::get);
+            unread.set(false);
+            var callback = delayed.get(delayed.size() - 1);
+            callback.run();
+            callback.run();
+            verify(feedback, never()).playArrival(any(), any());
+            assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+        }
+    }
+
+    @Test public void failedSoundDoesNotThrottleAnIndependentNewArrival() {
+        try (var td = mockStatic(TdHandsFree.class)) {
+            Object scope = new Object();
+            td.when(TdHandsFree::alertScope).thenReturn(scope);
+            td.when(() -> TdHandsFree.allowed(any())).thenReturn(true);
+            td.when(() -> TdHandsFree.unlocked(any())).thenReturn(true);
+            when(feedback.playArrival(any(), any())).thenReturn(VoiceDiagnostics.Event.SOUND_TRACK_WRITE,
+                    VoiceDiagnostics.Event.SOUND_DONE);
+            listen();
+            monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
+            controller.tdArrival(scope, false, () -> true);
+            delayed.get(delayed.size() - 1).run();
+            controller.tdArrival(scope, true, () -> true);
+            delayed.get(delayed.size() - 1).run();
+            verify(feedback, times(2)).playArrival(any(), any());
+            assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+        }
+    }
+
+    @Test public void alertRevokedOnLockDuringPlaybackDoesNotReplayAfterUnlock() {
+        try (var td = mockStatic(TdHandsFree.class)) {
+            Object scope = new Object();
+            td.when(TdHandsFree::alertScope).thenReturn(scope);
+            td.when(() -> TdHandsFree.allowed(any())).thenReturn(true);
+            td.when(() -> TdHandsFree.unlocked(any())).thenReturn(true);
+            when(feedback.playArrival(any(), any())).thenAnswer(call -> {
+                var abort = call.getArgument(0, java.util.function.BooleanSupplier.class);
+                assertFalse(abort.getAsBoolean());
+                td.when(() -> TdHandsFree.unlocked(any())).thenReturn(false);
+                assertTrue(abort.getAsBoolean());
+                return VoiceDiagnostics.Event.SOUND_INTERRUPTED;
+            });
+            listen();
+            monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
+            controller.tdArrival(scope, false, () -> true);
+            delayed.get(delayed.size() - 1).run();
+            controller.revokeTdAlerts();
+            td.when(() -> TdHandsFree.unlocked(any())).thenReturn(true);
+            for (var callback : java.util.List.copyOf(delayed)) callback.run();
+            verify(feedback, times(1)).playArrival(any(), any());
+            assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+        }
+    }
+
+    @Test public void cancelledDraftCannotTakeMicrophoneOrReadANewSession() {
+        try (var td = mockStatic(TdHandsFree.class)) {
+            listen();
+            controller.tdDraftReady(0L, new TdHandsFree.DraftCompletion(11L, true), null);
+            verify(feedback, never()).speakNeural(anyString(), any(), any());
+            assertTrue(delayed.isEmpty());
+            assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+        }
     }
 
     private static void usingArrivalDecision(WakeController.State state, boolean expired, boolean call,

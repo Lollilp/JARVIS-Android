@@ -103,6 +103,7 @@ internal fun VoiceDiagnosticsPanel(
                 }
                 if (!ui.controllerAvailable) Text(stringResource(R.string.voice_diag_start_listening))
                 Text(stringResource(R.string.voice_diag_capture, stringResource(captureLabel(ui.capture))))
+                if (ui.microphoneFault.isNotEmpty()) Text(stringResource(R.string.voice_diag_mic_fault, ui.microphoneFault))
                 if (snapshot == null) {
                     Text(stringResource(R.string.voice_diag_off))
                 } else {
@@ -208,6 +209,8 @@ private fun eventLabel(event: Event): Int = when (event) {
     Event.MIC_PERMISSION -> R.string.voice_diag_mic_permission
     Event.MIC_ERROR -> R.string.voice_diag_mic_error
     Event.MIC_STOP -> R.string.voice_diag_mic_stop
+    Event.MIC_STALE_CALLBACK -> R.string.voice_diag_mic_stale_callback
+    Event.MIC_RECOVERY_ATTEMPT -> R.string.voice_diag_mic_retry
     Event.VAD_ACCEPTED -> R.string.voice_diag_vad_accepted
     Event.VAD_SHORT -> R.string.voice_diag_vad_short
     Event.VAD_LONG -> R.string.voice_diag_vad_long
@@ -258,6 +261,7 @@ private fun eventLabel(event: Event): Int = when (event) {
     Event.SOUND_INBOX -> R.string.voice_diag_sound_inbox
     Event.SOUND_NEURAL -> R.string.voice_diag_sound_neural
     Event.SOUND_CLIP -> R.string.voice_diag_sound_clip
+    Event.SOUND_ARRIVAL_CLIP -> R.string.voice_diag_sound_arrival
     Event.SOUND_DISABLED -> R.string.voice_diag_sound_disabled
     Event.SOUND_SILENT -> R.string.voice_diag_sound_silent
     Event.SOUND_UNAVAILABLE -> R.string.voice_diag_sound_unavailable
@@ -299,5 +303,7 @@ private fun timingLabel(timing: Timing): Int = when (timing) {
     Timing.ASR_RESULT -> R.string.voice_diag_timing_asr_result
     Timing.CONTROLLER_QUEUE -> R.string.voice_diag_timing_controller_queue
     Timing.SOUND_START -> R.string.voice_diag_timing_sound_start
+    Timing.TTS_RENDER -> R.string.voice_diag_tts_render
+    Timing.SOUND_PLAYBACK -> R.string.voice_diag_sound_playback
     Timing.MIC_RETURN -> R.string.voice_diag_timing_mic_return
 }

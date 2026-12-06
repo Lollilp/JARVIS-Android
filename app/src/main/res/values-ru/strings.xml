@@ -306,4 +306,10 @@
     <string name="hybrid_shadow_export_error">Не удалось сохранить отчёт.</string>
     <string name="device_date">Сегодня %1$s.</string>
     <string name="voice_diag_segment_length">Длительность сегмента VAD</string>
+    <string name="voice_diag_mic_fault">Микрофон недоступен (%1$s). Остановите и снова включите прослушивание.</string>
+    <string name="voice_diag_mic_stale_callback">Устаревшее событие пропущено</string>
+    <string name="voice_diag_mic_retry">Попытка восстановления микрофона</string>
+    <string name="voice_diag_sound_arrival">Записанное оповещение о входящем</string>
+    <string name="voice_diag_tts_render">Синтез речи</string>
+    <string name="voice_diag_sound_playback">Воспроизведение звука</string>
 </resources>

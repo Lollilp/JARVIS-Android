@@ -24,7 +24,7 @@ else
 fi
 [[ -s "$keystore" && -s "$passwd" ]]
 "$bt/zipalign" -P 16 -f 4 "$apk" "$tmp/aligned.apk"
-name=JARVIS-Communications-Beta-6.1-arm64.apk
+name=JARVIS-Communications-Beta-6.2-arm64.apk
 mkdir "$tmp/artifact"
 signed="$tmp/artifact/$name"
 "$bt/apksigner" sign --ks "$keystore" --ks-key-alias communications-beta6 \
@@ -37,7 +37,7 @@ actual="$(sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' "$tmp/
 "$bt/zipalign" -c -P 16 4 "$signed"
 "$bt/aapt2" dump badging "$signed" > "$tmp/badging"
 id=com.desmond.gptwake.jarvis24communicationsbeta6
-grep -F "package: name='$id' versionCode='46' versionName='2.4-communications-beta6.1'" "$tmp/badging"
+grep -F "package: name='$id' versionCode='47' versionName='2.4-communications-beta6.2'" "$tmp/badging"
 grep -Fx "native-code: 'arm64-v8a'" "$tmp/badging"
 if grep -q '^application-debuggable' "$tmp/badging"; then exit 1; fi
 "$bt/aapt2" dump permissions "$signed" > "$tmp/artifact/permissions.txt"
