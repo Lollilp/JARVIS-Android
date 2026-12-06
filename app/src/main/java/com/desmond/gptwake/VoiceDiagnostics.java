@@ -97,6 +97,19 @@ public final class VoiceDiagnostics {
         private long trialSequence, activeTrial;
         private int trialSegments;
         private boolean discarded;
+        private HybridShadow shadow;
+        private boolean shadowUnavailable;
+
+        synchronized HybridShadow shadow() { return shadow; }
+
+        synchronized void setShadow(com.desmond.hybridcore.HybridCore core, boolean unavailable, long now) {
+            if (discarded) return;
+            if (shadow != null) shadow.close(now);
+            shadow = core == null ? null : new HybridShadow(core);
+            shadowUnavailable = unavailable;
+        }
+
+        synchronized boolean shadowUnavailable() { return shadowUnavailable; }
 
         Session() { Arrays.fill(millis, -1); }
 
@@ -177,6 +190,9 @@ public final class VoiceDiagnostics {
 
         synchronized void discard() {
             discarded = true;
+            if (shadow != null) shadow.close(android.os.SystemClock.elapsedRealtime());
+            shadow = null;
+            shadowUnavailable = false;
             Arrays.fill(counts, 0);
             Arrays.fill(last, null);
             Arrays.fill(millis, -1);

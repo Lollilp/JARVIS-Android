@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "GPTWake"
-include(":app")
+include(":app", ":hybrid-core")

@@ -208,6 +208,7 @@ internal data class VoiceDiagnosticsUiState(
     val capture: VoiceDiagnostics.Capture = VoiceDiagnostics.Capture.UNKNOWN,
     val vocabulary: Int = -1,
     val snapshot: VoiceDiagnostics.Snapshot? = null,
+    val shadow: WakeController.ShadowStatus? = null,
 )
 
 @Composable
@@ -223,6 +224,7 @@ internal fun rememberVoiceDiagnostics(): State<VoiceDiagnosticsUiState> {
                         capture = AudioStateMonitor.diagnosticCapture(),
                         vocabulary = controller?.engine()?.inboxVocabularySize() ?: -1,
                         snapshot = controller?.voiceDiagnostics(),
+                        shadow = controller?.shadowStatus(),
                     )
                     delay(700)
                 }

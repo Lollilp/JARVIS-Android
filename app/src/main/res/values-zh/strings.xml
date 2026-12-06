@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS Beta 5.0.5 Voice Benchmark</string>
+    <string name="app_name">JARVIS Communications Beta 6</string>
     <string name="tagline">离线唤醒词 · 呼出 ChatGPT 语音</string>
 
     <string name="status_title">状态</string>
@@ -314,4 +314,9 @@
     <string name="inbox_partial_counts">不完整报告：%1$d 条消息 · %2$d 个聊天</string>
     <string name="inbox_sync">收件箱尚未同步。</string>
     <string name="inbox_reply_manual">智能收件箱仅供读取。回复请使用选定聊天模式。</string>
+    <string name="hybrid_shadow_title">Hybrid 影子对比</string>
+    <string name="hybrid_shadow_unavailable">无法验证 V7 库的签名。</string>
+    <string name="hybrid_shadow_counts">对比：%1$d · 差异：%2$d · 原有动作启动：%3$d</string>
+    <string name="hybrid_shadow_export">导出匿名 JSON</string>
+    <string name="hybrid_shadow_export_error">无法导出诊断结果。</string>
 </resources>

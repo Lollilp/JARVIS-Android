@@ -1,6 +1,7 @@
 package com.desmond.gptwake;
 
 import android.content.Context;
+import com.desmond.hybridcore.HybridCore;
 import com.k2fsa.sherpa.onnx.Vad;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -70,7 +71,30 @@ public class RussianGateOracleParityTest {
         }
     }
 
+    @Test public void shadowSeesOneFreeDecodeAndCannotTurnARejectedRouteIntoAnAction() throws Exception {
+        var assets = org.robolectric.RuntimeEnvironment.getApplication().getAssets();
+        try (var contract = assets.open(HybridCore.CONTRACT_ASSET); var v7 = assets.open(HybridCore.LIBRARY_ASSET);
+             var handsFree = mockStatic(TdHandsFree.class, CALLS_REAL_METHODS)) {
+            handsFree.when(TdHandsFree::armed).thenReturn(false);
+            var shadow = new HybridShadow(HybridCore.open(contract, v7));
+            var grammars = new ArrayList<String>();
+            var result = decode(SUPPORTED, (pcm, grammar) -> {
+                grammars.add(grammar);
+                return "джарвис открой список сообщений";
+            }, shadow.begin(android.os.SystemClock.elapsedRealtime()));
+            assertNull(result);
+            assertEquals(Arrays.asList((String) null), grammars);
+            assertEquals(1, shadow.snapshot().matches().get(HybridShadow.Match.SHADOW_ONLY).longValue());
+            assertEquals(0, shadow.snapshot().legacyDispatches());
+        }
+    }
+
     private static String decode(Set<String> vocabulary, RussianWakeEngine.Decoder decoder) throws Exception {
+        return decode(vocabulary, decoder, null);
+    }
+
+    private static String decode(Set<String> vocabulary, RussianWakeEngine.Decoder decoder,
+                                 HybridShadow.Attempt shadow) throws Exception {
         var constructor = RussianWakeEngine.class.getDeclaredConstructor(Context.class, Model.class, Vad.class,
                 CommandSnapshot.class, String.class, TimerCatalog.class, String.class, AlarmCatalog.class,
                 String.class, Set.class, String.class, VoiceDiagnostics.class, int.class);
@@ -83,9 +107,9 @@ public class RussianGateOracleParityTest {
         field.setAccessible(true);
         field.set(engine, decoder);
         var method = RussianWakeEngine.class.getDeclaredMethod("decodeRoutedCommand", short[].class,
-                VoiceDiagnostics.Operation.class);
+                VoiceDiagnostics.Operation.class, HybridShadow.Attempt.class);
         method.setAccessible(true);
-        return (String) method.invoke(engine, new short[0], null);
+        return (String) method.invoke(engine, new short[0], null, shadow);
     }
 
     private static String classify(String hit) {

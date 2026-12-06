@@ -62,6 +62,20 @@ final class RussianWakeEngine {
     final int inboxVocabularySize;
     private Operation pendingMetrics;
     private Session pendingSession, hitSession;
+    private HybridShadow.Attempt shadowAttempt;
+
+    private void resetShadowContext() {
+        shadowAttempt = null;
+        var session = diagnostics == null ? null : diagnostics.session();
+        var shadow = session == null ? null : session.shadow();
+        if (shadow != null) shadow.resetContext(android.os.SystemClock.elapsedRealtime());
+    }
+
+    private static void shadowModel(VoiceDiagnostics diagnostics, boolean loaded) {
+        var session = diagnostics == null ? null : diagnostics.session();
+        var shadow = session == null ? null : session.shadow();
+        if (shadow != null) shadow.model(loaded);
+    }
 
     Session hitDiagnostics() { return hitSession; }
     private boolean active, closed;
@@ -163,6 +177,7 @@ final class RussianWakeEngine {
             RussianWakeEngine engine = new RussianWakeEngine(context.getApplicationContext(), model, new Vad(assets, cfg),snapshot,customGrammar,timers,timerGrammar,alarms,alarmGrammar,tdPhrases,tdGrammar,diagnostics,vocabularyFailed ? -2 : checks);
             ok = true;
             L.i("RU_MODEL_READY");
+            shadowModel(diagnostics, true);
             return engine;
         } finally { if (!ok) model.close(); }
     }
@@ -193,6 +208,7 @@ final class RussianWakeEngine {
     }
 
     void releaseStream() {
+        resetShadowContext();
         finish(pendingMetrics, ASR_STALE);
         active = false; generation++; length = 0; vadSamples = 0; lastDictation=null;
         Arrays.fill(window, 0f);
@@ -207,6 +223,7 @@ final class RussianWakeEngine {
         final String dictation=tdCapture!=null?tdCapture:TelegramOffer.captureId();
         // Start with a fresh VAD window; never reinterpret an older command or buffered segment.
         if(!java.util.Objects.equals(lastDictation,dictation)){
+            resetShadowContext();
             finish(pendingMetrics, ASR_STALE);
             lastDictation=dictation;generation++;length=0;vadSamples=0;Arrays.fill(window,0f);vad.reset();
         }
@@ -246,6 +263,10 @@ final class RussianWakeEngine {
                 record(session, VAD_ERROR);
                 throw error;
             }
+            var shadow = session == null || dictation != null ? null : session.shadow();
+            if (shadow != null && shadowAttempt == null && pending == null && vad.isSpeechDetected()) {
+                shadowAttempt = shadow.begin(android.os.SystemClock.elapsedRealtime());
+            }
             while (!vad.empty()) {
                 var segment = vad.front();
                 float[] speech = segment.getSamples();
@@ -256,10 +277,13 @@ final class RussianWakeEngine {
                         session.timing(Timing.VAD_END_ESTIMATE, tail * 1000 / RATE);
                 }
                 vad.pop();
+                var attempt = shadowAttempt;
+                shadowAttempt = null;
                 // Drop overloaded or long segments rather than queue ambient audio.
                 Event disposition = segmentDisposition(pending != null, speech.length);
                 record(session, disposition, speech.length * 1000L / RATE);
                 if (disposition != VAD_ACCEPTED) {
+                    if (attempt != null) attempt.owner().abandon(attempt, android.os.SystemClock.elapsedRealtime());
                     Arrays.fill(speech,0f);
                     continue;
                 }
@@ -271,6 +295,8 @@ final class RussianWakeEngine {
                 pendingSession = session;
                 Operation metrics = begin(session, ASR_SUBMITTED);
                 pendingMetrics = metrics;
+                var observed = attempt != null ? attempt
+                        : shadow == null ? null : shadow.begin(android.os.SystemClock.elapsedRealtime());
                 pending = worker.submit(() -> {
                     mark(metrics, ASR_RUNNING);
                     try {
@@ -289,7 +315,10 @@ final class RussianWakeEngine {
                             }
                             return null;
                         }
-                        return decodeRoutedCommand(pcm, metrics);
+                        return decodeRoutedCommand(pcm, metrics, observed);
+                    } catch (Exception | LinkageError failure) {
+                        if (observed != null) observed.owner().abandon(observed, android.os.SystemClock.elapsedRealtime());
+                        throw failure;
                     } finally { Arrays.fill(pcm,(short)0); }
                 });
             }
@@ -297,7 +326,7 @@ final class RussianWakeEngine {
         return null;
     }
 
-    private String decodeRoutedCommand(short[] pcm, Operation metrics) throws Exception {
+    private String decodeRoutedCommand(short[] pcm, Operation metrics, HybridShadow.Attempt observed) throws Exception {
         long start = System.nanoTime();
         String free = decodeCommand(pcm, null, metrics);
         String hit=null;
@@ -364,6 +393,7 @@ final class RussianWakeEngine {
             recordCurrent(metrics, GATE_NO_RULE);
         }
         if(hf&&hit==null&&!inboxAttempt&&!tdPhrases.contains(free)&&free.startsWith("джарвис "))TdHandsFree.asrStatus("NO_SUPPORTED_PHRASE");
+        if (observed != null) observed.owner().compare(observed, free, hit, android.os.SystemClock.elapsedRealtime());
         L.i("RU_ASR_STATS decodeMs="+(System.nanoTime()-start)/1000000+" matched="+(hit!=null));
         return hit;
     }
@@ -441,7 +471,10 @@ final class RussianWakeEngine {
         try { vad.release(); }
         finally {
             // FIFO: native model closes only after any running decode has finished.
-            worker.execute(model::close);
+            worker.execute(() -> {
+                try { model.close(); }
+                finally { shadowModel(diagnostics, false); }
+            });
             worker.shutdown();
         }
     }

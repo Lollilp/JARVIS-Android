@@ -39,11 +39,11 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.desmond.gptwake.jarvis24tdlibbeta505"
+        applicationId = "com.desmond.gptwake.jarvis24communicationsbeta6"
         minSdk = 32
         targetSdk = 36
-        versionCode = 44
-        versionName = "2.4-tdlib-beta5.0.5-voice-benchmark"
+        versionCode = 45
+        versionName = "2.4-communications-beta6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += "arm64-v8a"
@@ -106,6 +106,7 @@ android {
 
     buildTypes {
         debug {
+            applicationIdSuffix = ".dev"
             isMinifyEnabled = false
         }
         release {
@@ -136,6 +137,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":hybrid-core"))
     implementation("net.java.dev.jna:jna:5.18.1@aar")
     implementation("com.alphacephei:vosk-android:0.3.75@aar")
     // Kotlin API and native .so both come from the same sherpa-onnx v1.13.4 AAR.

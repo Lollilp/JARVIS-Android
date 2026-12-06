@@ -51,6 +51,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     private volatile long localCommands;
     private volatile boolean standby;
     private final VoiceDiagnostics diagnostics = new VoiceDiagnostics();
+    private final java.util.concurrent.atomic.AtomicLong shadowSettings = new java.util.concurrent.atomic.AtomicLong();
     private VoiceDiagnostics.Operation returnMetrics;
     private volatile String lastLocalReport = "";
 
@@ -68,6 +69,67 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         android.app.KeyguardManager keyguard = ctx.getSystemService(android.app.KeyguardManager.class);
         if (!stopped.get() && power != null && power.isInteractive()
                 && keyguard != null && !keyguard.isKeyguardLocked()) diagnostics.setEnabled(true);
+    }
+
+    public record ShadowStatus(boolean enabled, boolean unavailable, long comparisons, long disagreements, long dispatches) {}
+
+    public ShadowStatus shadowStatus() {
+        var session = diagnostics.session();
+        var shadow = session == null ? null : session.shadow();
+        var stats = shadow == null ? null : shadow.snapshot();
+        return new ShadowStatus(stats != null, session != null && session.shadowUnavailable(),
+                stats == null ? 0 : stats.comparisons(), stats == null ? 0 : stats.disagreements(),
+                stats == null ? 0 : stats.legacyDispatches());
+    }
+
+    public void setHybridShadow(boolean enabled) {
+        long setting = shadowSettings.incrementAndGet();
+        var session = diagnostics.session();
+        if (session == null) return;
+        if (!enabled) {
+            session.setShadow(null, false, android.os.SystemClock.elapsedRealtime());
+            return;
+        }
+        if (!TdHandsFree.unlocked(ctx) || stopped.get()) return;
+        exec.execute(() -> {
+            if (setting != shadowSettings.get() || session != diagnostics.session()
+                    || !TdHandsFree.unlocked(ctx) || stopped.get() || session.shadow() != null) return;
+            try (var contract = ctx.getAssets().open(com.desmond.hybridcore.HybridCore.CONTRACT_ASSET);
+                 var bundle = ctx.getAssets().open(com.desmond.hybridcore.HybridCore.LIBRARY_ASSET)) {
+                var core = com.desmond.hybridcore.HybridCore.open(contract, bundle);
+                synchronized (session) {
+                    if (setting == shadowSettings.get() && TdHandsFree.unlocked(ctx) && !stopped.get()) {
+                        session.setShadow(core, false, android.os.SystemClock.elapsedRealtime());
+                    }
+                }
+            } catch (Exception | LinkageError invalidLibrary) {
+                synchronized (session) {
+                    if (setting == shadowSettings.get()) session.setShadow(null, true, android.os.SystemClock.elapsedRealtime());
+                }
+            }
+        });
+    }
+
+    public String shadowReport() {
+        var session = diagnostics.session();
+        var shadow = session == null ? null : session.shadow();
+        if (shadow == null || !TdHandsFree.unlocked(ctx)) return null;
+        try {
+            var json = shadow.snapshot().json().put("schemaVersion", 1)
+                    .put("microphone", AudioStateMonitor.diagnosticCapture().name());
+            var power = ctx.getSystemService(android.os.PowerManager.class);
+            if (power != null) json.put("thermalStatus", power.getCurrentThermalStatus());
+            long pss = android.os.Debug.getPss();
+            if (pss > 0) json.put("processPssKb", pss);
+            return TdHandsFree.unlocked(ctx) ? json.toString(2) : null;
+        } catch (org.json.JSONException | RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    private static void markShadowDispatch(VoiceDiagnostics.Session session) {
+        var shadow = session == null ? null : session.shadow();
+        if (shadow != null) shadow.dispatch();
     }
 
     public void resetVoiceDiagnostics() { diagnostics.reset(); }
@@ -275,18 +337,19 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             VoiceDiagnostics.record(session, VoiceDiagnostics.Event.HIT_ACCEPTED);
             boolean russian = WakeWordStore.read(ctx).language == WakeLanguage.RUSSIAN;
             if (russian) {
-                if(TdHandsFree.command(keyword)){runTdHandsFree(keyword, session);return;}
-                if(timer!=null){runMediaTime(null,timer,session);return;}
-                if(alarm!=null){runAlarm(alarm,session);return;}
+                if(TdHandsFree.command(keyword)){markShadowDispatch(session); runTdHandsFree(keyword, session);return;}
+                if(timer!=null){markShadowDispatch(session); runMediaTime(null,timer,session);return;}
+                if(alarm!=null){markShadowDispatch(session); runAlarm(alarm,session);return;}
                 if(rule!=null&&rule.action.media()){L.i("MEDIA_SUSPENDED");resumeListening(false);return;}
-                if(rule!=null&&rule.action==CommandRegistry.Action.CALL_CONTACT){runCall(rule,session);return;}
-                if(rule!=null&&rule.action==CommandRegistry.Action.TELEGRAM_CHAT){runTelegram(rule,session);return;}
+                if(rule!=null&&rule.action==CommandRegistry.Action.CALL_CONTACT){markShadowDispatch(session); runCall(rule,session);return;}
+                if(rule!=null&&rule.action==CommandRegistry.Action.TELEGRAM_CHAT){markShadowDispatch(session); runTelegram(rule,session);return;}
                 if(rule!=null&&rule.action.systemControl()){
-                    runSystemControl(rule,session);
+                    markShadowDispatch(session); runSystemControl(rule,session);
                     return;
                 }
                 if (RussianWakeGate.local(keyword)) {
                     if(rule!=null)L.i("CUSTOM_RULE_ACCEPTED action="+rule.action.name());
+                    markShadowDispatch(session);
                     if (RussianWakeGate.device(keyword)) runDevice(keyword,rule,session);
                     else runLocal(keyword,rule,session);
                     return;
@@ -299,6 +362,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 }
             }
             if(alarm!=null||timer!=null||rule!=null){resumeListening(false);return;}
+            markShadowDispatch(session);
             set(State.MIC_HANDOFF);
             handoff(() -> launchChatGpt(russian, session), session);
         });
@@ -498,15 +562,13 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                         else {
                             VoiceDiagnostics.record(inboxMetrics, report.complete ? VoiceDiagnostics.Event.INBOX_READY
                                                                                 : VoiceDiagnostics.Event.INBOX_PARTIAL);
-                            TdHandsFree.voiceStatus("INBOX_REPORT");
                             boolean spoken=TdInboxSpeech.speak(ctx, report, () -> {
                                 if (stopped.get() || hasCommunication() || !TdHandsFree.inboxMode() || !TdHandsFree.allowed(ctx))
                                     return VoiceDiagnostics.Event.SOUND_INTERRUPTED;
                                 return TdInbox.sameReport(report, TdAuthorization.INSTANCE.inbox())
                                         ? null : VoiceDiagnostics.Event.SOUND_REPORT_CHANGED;
                             }, session);
-                            if(spoken)TdHandsFree.voiceStatus("INBOX_SPOKEN");
-                            else if(TdHandsFree.allowed(ctx)&&TdHandsFree.inboxMode()){
+                            if(!spoken&&TdHandsFree.allowed(ctx)&&TdHandsFree.inboxMode()){
                                 L.i("INBOX_REPORT_NOT_COMPLETED");tdSpeak(R.string.inbox_open,session);
                             }
                         }

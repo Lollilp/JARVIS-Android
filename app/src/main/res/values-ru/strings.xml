@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JARVIS Beta 5.0.5 Voice Benchmark</string>
+    <string name="app_name">JARVIS Communications Beta 6</string>
     <string name="tagline">Локальная активация · голосовой режим ChatGPT</string>
     <string name="status_title">Состояние</string>
     <string name="action_start">Начать</string>
@@ -299,4 +299,9 @@
     <string name="inbox_partial_counts">Неполные данные: %1$d сообщений · %2$d чатов</string>
     <string name="inbox_sync">Синхронизация входящих ещё не готова.</string>
     <string name="inbox_reply_manual">В режиме умных входящих отправка отключена. Для ответа используйте выбранный чат.</string>
+    <string name="hybrid_shadow_title">Hybrid · теневое сравнение</string>
+    <string name="hybrid_shadow_unavailable">Не удалось проверить подпись библиотеки V7.</string>
+    <string name="hybrid_shadow_counts">Сравнений: %1$d · Расхождений: %2$d · Штатных запусков: %3$d</string>
+    <string name="hybrid_shadow_export">Экспорт обезличенного JSON</string>
+    <string name="hybrid_shadow_export_error">Не удалось сохранить отчёт.</string>
 </resources>

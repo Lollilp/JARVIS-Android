@@ -1,6 +1,9 @@
 package com.desmond.gptwake.ui
 
 import androidx.annotation.StringRes
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +37,21 @@ internal fun VoiceDiagnosticsEntry(russian: Boolean) {
     TextButton(onClick = { open = true }) { Text(stringResource(R.string.voice_diag_title)) }
     if (open) {
         val ui by rememberVoiceDiagnostics()
+        val context = LocalContext.current
+        val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri != null) {
+                val report = WakeService.controller()?.shadowReport()
+                if (report != null) {
+                    try {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(report.toByteArray(Charsets.UTF_8)) }
+                    } catch (_: java.io.IOException) {
+                        android.widget.Toast.makeText(context, R.string.hybrid_shadow_export_error, android.widget.Toast.LENGTH_SHORT).show()
+                    } catch (_: SecurityException) {
+                        android.widget.Toast.makeText(context, R.string.hybrid_shadow_export_error, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
         VoiceDiagnosticsPanel(
             ui = ui,
             russian = russian,
@@ -41,6 +59,8 @@ internal fun VoiceDiagnosticsEntry(russian: Boolean) {
             onReset = { WakeService.controller()?.resetVoiceDiagnostics() },
             onClose = { open = false },
             onMarkTrial = { WakeService.controller()?.markVoiceDiagnosticTrial() },
+            onShadowToggle = { WakeService.controller()?.setHybridShadow(it) },
+            onShadowExport = { export.launch("jarvis-beta6-shadow.json") },
         )
     }
 }
@@ -53,6 +73,8 @@ internal fun VoiceDiagnosticsPanel(
     onReset: () -> Unit,
     onClose: () -> Unit,
     onMarkTrial: () -> Unit = {},
+    onShadowToggle: (Boolean) -> Unit = {},
+    onShadowExport: () -> Unit = {},
 ) {
     val snapshot = ui.snapshot
     var expanded by remember { mutableStateOf<Stage?>(null) }
@@ -85,6 +107,22 @@ internal fun VoiceDiagnosticsPanel(
                     Text(stringResource(R.string.voice_diag_off))
                 } else {
                     if (russian) {
+                        val shadow = ui.shadow
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Switch(
+                                checked = shadow?.enabled() == true,
+                                onCheckedChange = onShadowToggle,
+                                enabled = ui.controllerAvailable,
+                                modifier = Modifier.testTag("hybridShadowToggle"),
+                            )
+                            Text(stringResource(R.string.hybrid_shadow_title))
+                        }
+                        if (shadow?.unavailable() == true) Text(stringResource(R.string.hybrid_shadow_unavailable))
+                        if (shadow?.enabled() == true) {
+                            Text(stringResource(R.string.hybrid_shadow_counts,
+                                shadow.comparisons(), shadow.disagreements(), shadow.dispatches()))
+                            TextButton(onClick = onShadowExport) { Text(stringResource(R.string.hybrid_shadow_export)) }
+                        }
                         TextButton(onClick = onMarkTrial, enabled = !snapshot.trialActive()) {
                             Text(stringResource(if (snapshot.trialActive()) R.string.voice_diag_trial_active
                                                 else R.string.voice_diag_trial_start))
