@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Offline, aggregate-only analysis of JARVIS Beta 6.2 diagnostic schema 3."""
+import argparse
+import json
+from pathlib import Path
+from collections import Counter
+
+
+def count(value, field):
+    if type(value) is not int or value < 0:
+        raise ValueError("Invalid non-negative integer: " + field)
+    return value
+
+
+def latest_reports(reports):
+    latest = {}
+    for report in reports:
+        if not isinstance(report, dict) or report.get("schemaVersion") != 3:
+            raise ValueError("Expected diagnostic schema 3")
+        series = report.get("seriesId")
+        if not isinstance(series, str) or not series:
+            raise ValueError("Missing seriesId")
+        revision = count(report.get("revision"), "revision")
+        previous = latest.get(series)
+        if previous is None or revision > previous["revision"]:
+            latest[series] = report
+        elif revision == previous["revision"] and report != previous:
+            raise ValueError("Conflicting snapshots at the same revision")
+    return list(latest.values())
+
+
+def summarize(reports):
+    totals, alerts, routes = Counter(), Counter(), Counter()
+    warnings = Counter()
+    for report in latest_reports(reports):
+        totals["series"] += 1
+        for field in ("shadowActions", "shadowNetworkRequests"):
+            totals[field] += count(report.get(field), field)
+        if report.get("verificationMode") != "LOCAL_ONLY":
+            warnings["verification_mode_not_local"] += 1
+        dropped = count(report.get("droppedTraceEvents"), "droppedTraceEvents")
+        totals["droppedTraceEvents"] += dropped
+        if dropped:
+            warnings["trace_truncated"] += 1
+        events = report.get("events")
+        outcomes = report.get("outcomes")
+        if not isinstance(events, dict) or not isinstance(outcomes, dict):
+            raise ValueError("Missing event or outcome map")
+        marked = count(events.get("TRIAL_MARKED", 0), "TRIAL_MARKED")
+        finished = sum(count(events.get(k, 0), k) for k in
+                       ("TRIAL_NO_SEGMENT", "TRIAL_ONE_SEGMENT", "TRIAL_MULTIPLE_SEGMENTS"))
+        totals["trials_marked"] += marked
+        totals["trials_finished"] += finished
+        if finished > marked:
+            warnings["inconsistent_trial_counts"] += 1
+        elif finished < marked:
+            warnings["unfinished_trials"] += 1
+        for key in ("TRIAL_NO_SEGMENT", "TRIAL_ONE_SEGMENT", "TRIAL_MULTIPLE_SEGMENTS",
+                    "MIC_RECOVERY_ATTEMPT", "MIC_STALE_CALLBACK", "MIC_READ_ERROR",
+                    "RETURN_OK", "RETURN_CAPTURE_ERROR", "RETURN_TIMEOUT",
+                    "RETURN_CANCELLED", "FREE_EMPTY", "GATE_NO_RULE",
+                    "GATE_MISMATCH", "INBOX_DISPATCH"):
+            totals[key] += count(events.get(key, 0), key)
+        for key in ("segments/MARKED", "segments/UNMARKED"):
+            totals[key] += count(outcomes.get(key, 0), key)
+        for key in ("FOREGROUND", "BACKGROUND", "DEFERRED_AUDIO", "DEFERRED_DRAFT",
+                    "DEFERRED_RATE", "COALESCED", "REVOKED", "EXPIRED", "SKIPPED_STANDBY",
+                    "SKIPPED_CALL", "ATTEMPTED", "TTS_UNAVAILABLE", "CAPACITY",
+                    "NO_LONGER_UNREAD", "PLAYED", "SOUND_SUPPRESSED", "FOCUS_REJECTED",
+                    "SOUND_FAILED"):
+            alerts[key] += count(outcomes.get("alert/" + key, 0), "alert counter")
+        for kind in ("COMMAND", "ACTIVATION", "NAME_ONLY", "UNCLASSIFIED",
+                     "DICTATION", "INBOX_COMMAND", "INBOX_WITHOUT_NAME"):
+            for name in ("FIRST", "AFTER_GREETING", "ELSEWHERE", "MISSING",
+                         "NO_TEXT", "NOT_INSPECTED"):
+                for route in ("ROUTED", "FREE_EMPTY", "FREE_NOT_ROUTABLE",
+                              "RESTRICTED_EMPTY", "RESTRICTED_MISMATCH", "RESTRICTED_ERROR",
+                              "INBOX_CONFLICT", "DICTATION_READY", "DICTATION_REFUSED", "ASR_ERROR"):
+                    value = count(outcomes.get(f"speech/{kind}/{name}/{route}", 0), "speech counter")
+                    if value:
+                        routes[f"{kind}/{name}/{route}"] += value
+    if totals["shadowActions"] or totals["shadowNetworkRequests"]:
+        warnings["shadow_side_effects"] += 1
+    return {"totals": dict(totals), "alerts": dict(alerts), "speech": dict(routes),
+            "warnings": dict(warnings),
+            "limitations": "Counters are not command success rates. Truncated trace is not complete; no physical acceptance inferred."}
+
+
+def self_test():
+    base = dict(schemaVersion=3, seriesId="synthetic", revision=1,
+                shadowActions=0, shadowNetworkRequests=0, verificationMode="LOCAL_ONLY",
+                droppedTraceEvents=0, events={"TRIAL_MARKED": 1},
+                outcomes={"segments/MARKED": 1})
+    newer = dict(base, revision=2, events={"TRIAL_MARKED": 1, "TRIAL_ONE_SEGMENT": 1},
+                 droppedTraceEvents=3)
+    result = summarize([newer, base, newer])
+    assert result["totals"]["series"] == 1
+    assert result["totals"]["trials_finished"] == 1
+    assert result["totals"]["segments/MARKED"] == 1
+    assert result["warnings"] == {"trace_truncated": 1}
+    assert summarize([base])["warnings"]["unfinished_trials"] == 1
+    try:
+        summarize([base, dict(base, events={})])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Conflicting snapshot accepted")
+    try:
+        summarize([dict(base, shadowActions=-1)])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Negative counter accepted")
+    assert summarize([dict(base, shadowActions=1)])["warnings"]["shadow_side_effects"] == 1
+    print("Self-test passed (synthetic data only)")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reports", nargs="*", type=Path)
+    parser.add_argument("--self-test", action="store_true")
+    args = parser.parse_args()
+    if args.self_test:
+        self_test()
+        return
+    if not args.reports:
+        parser.error("Supply diagnostic JSON files or --self-test")
+    try:
+        reports = [json.loads(path.read_text(encoding="utf-8")) for path in args.reports]
+        print(json.dumps(summarize(reports), indent=2, ensure_ascii=False))
+    except (OSError, ValueError, TypeError):
+        parser.exit(2, "Invalid or unreadable diagnostic report; no raw data printed.\n")
+
+
+if __name__ == "__main__":
+    main()
