@@ -319,4 +319,6 @@
     <string name="hybrid_shadow_counts">对比：%1$d · 差异：%2$d · 原有动作启动：%3$d</string>
     <string name="hybrid_shadow_export">导出匿名 JSON</string>
     <string name="hybrid_shadow_export_error">无法导出诊断结果。</string>
+    <string name="device_date">今天是%1$s。</string>
+    <string name="voice_diag_segment_length">VAD 片段时长</string>
 </resources>

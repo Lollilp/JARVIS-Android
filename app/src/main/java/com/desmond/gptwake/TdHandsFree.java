@@ -18,6 +18,8 @@ public final class TdHandsFree {
         "джарвис сообщение","джарвис входящие","джарвис почта","джарвис проверь входящие"};
     private static final int NOTIFICATION=7344;
     private static volatile boolean armed,smartInbox;
+    private static volatile Object alertScope = new Object();
+    static Object alertScope() { return armed ? alertScope : null; }
     static boolean inboxMode(){return armed&&smartInbox;}
     public static boolean inboxAvailable(Context c){return inboxMode()&&allowed(c);}
     private static volatile String lastStatus="IDLE";
@@ -148,7 +150,7 @@ public final class TdHandsFree {
         if(!smartInbox&&s.chat!=selectedChat){end(c);status("CHAT_INVALIDATED");return;}
         if(bound!=null&&(!allowed(c)||SystemClock.elapsedRealtime()>=expires||!same(bound,s)))cancel(c);
     }
-    static synchronized void end(Context c){if(armed)status("DISCONNECTED");armed=false;smartInbox=false;attached=false;selectedChat=0;handoffUntil=0;cancel(c);try{TdInboxReviewActivity.cancel(c);}catch(RuntimeException ignored){}}
+    static synchronized void end(Context c){if(armed)status("DISCONNECTED");armed=false;alertScope=new Object();smartInbox=false;attached=false;selectedChat=0;handoffUntil=0;cancel(c);try{TdInboxReviewActivity.cancel(c);}catch(RuntimeException ignored){}}
     static synchronized void cancel(Context c){
         epoch++;capture=null;draft="";bound=null;token=null;expires=0;
         if(pending!=null){pending.cancel();pending=null;}

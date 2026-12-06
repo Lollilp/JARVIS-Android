@@ -25,7 +25,7 @@ public class RussianGateOracleParityTest {
     private static final Set<String> SUPPORTED = Set.of(INBOX, TdHandsFree.CHECK, TdHandsFree.REPLY);
     private static final List<String> TEXTS = List.of("", "[unk]", "джарвис", WAKE,
             "привет джар вис", "привет тебя весь", "Привет, Джарвис", "джарвис время",
-            INBOX, TdHandsFree.CHECK, NEAR_INBOX, "джарвис почта", "джарвис не проверяй сообщения",
+            INBOX, TdHandsFree.CHECK, NEAR_INBOX, RussianWakeGate.DATE, "джарвис почта", "джарвис не проверяй сообщения",
             "джарвис без сообщений", "джарвис ответ", TdHandsFree.REPLY);
 
     @Test public void oracleMatchesProductionRouteAndGrammarForStableTestStates() throws Exception {
@@ -89,18 +89,49 @@ public class RussianGateOracleParityTest {
         }
     }
 
+    @Test public void dateRequiresBothWholePhraseDecodersAndNeverBorrowsInboxPermission() throws Exception {
+        try (var handsFree = mockStatic(TdHandsFree.class, CALLS_REAL_METHODS)) {
+            handsFree.when(TdHandsFree::armed).thenReturn(false);
+            String date = RussianWakeGate.DATE;
+            assertEquals(date, decode(SUPPORTED, (pcm, grammar) -> date));
+            assertNull(decode(SUPPORTED, (pcm, grammar) -> grammar == null ? date : ""));
+            for (String bad : List.of("дарвис какая сегодня дата", "джарвис не говори какая сегодня дата",
+                    "джарвис какая сегодня дата и сообщения", "джарвис")) {
+                assertNull(decode(SUPPORTED, (pcm, grammar) -> grammar == null ? bad : date));
+            }
+        }
+    }
+
+    @Test public void dateKeepsAnExistingCustomBindingWithoutDispatchingTwoCommands() throws Exception {
+        String date = RussianWakeGate.DATE;
+        var rule = CommandRegistry.make("saved-date-phrase", date, CommandRegistry.Action.TIME, true, "");
+        var commands = new CommandSnapshot(List.of(rule), word -> true);
+        var grammars = new ArrayList<String>();
+        String hit = decode(SUPPORTED, (pcm, grammar) -> {
+            grammars.add(grammar);
+            return date;
+        }, null, commands);
+        assertEquals(Arrays.asList(null, "custom"), grammars);
+        assertEquals(CommandRegistry.Action.TIME, commands.rule(hit).action);
+    }
+
     private static String decode(Set<String> vocabulary, RussianWakeEngine.Decoder decoder) throws Exception {
         return decode(vocabulary, decoder, null);
     }
 
     private static String decode(Set<String> vocabulary, RussianWakeEngine.Decoder decoder,
                                  HybridShadow.Attempt shadow) throws Exception {
+        return decode(vocabulary, decoder, shadow, CommandSnapshot.empty());
+    }
+
+    private static String decode(Set<String> vocabulary, RussianWakeEngine.Decoder decoder,
+                                 HybridShadow.Attempt shadow, CommandSnapshot commands) throws Exception {
         var constructor = RussianWakeEngine.class.getDeclaredConstructor(Context.class, Model.class, Vad.class,
                 CommandSnapshot.class, String.class, TimerCatalog.class, String.class, AlarmCatalog.class,
                 String.class, Set.class, String.class, VoiceDiagnostics.class, int.class);
         constructor.setAccessible(true);
         String builtIn = RussianGateOracle.grammar();
-        var engine = constructor.newInstance(null, null, null, CommandSnapshot.empty(), builtIn,
+        var engine = constructor.newInstance(null, null, null, commands, "custom",
                 TimerCatalog.empty(), builtIn, AlarmCatalog.empty(), builtIn, vocabulary,
                 RussianWakeEngine.tdGrammar(vocabulary), null, vocabulary.size());
         var field = RussianWakeEngine.class.getDeclaredField("commandDecoder");

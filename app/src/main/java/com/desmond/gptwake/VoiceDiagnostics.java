@@ -44,8 +44,17 @@ public final class VoiceDiagnostics {
 
     public enum Capture { UNKNOWN, ABSENT, SILENCED, LIVE }
 
+    enum Speech { COMMAND, ACTIVATION, NAME_ONLY, UNCLASSIFIED, DICTATION }
+    enum Name { FIRST, AFTER_GREETING, ELSEWHERE, MISSING, NO_TEXT, NOT_INSPECTED }
+    enum Route { ROUTED, FREE_EMPTY, FREE_NOT_ROUTABLE, RESTRICTED_EMPTY, RESTRICTED_MISMATCH,
+        RESTRICTED_ERROR, INBOX_CONFLICT, DICTATION_READY, DICTATION_REFUSED, ASR_ERROR }
+    enum QueueState { IDLE, IN_FLIGHT, RESULT_READY }
+    enum Alert { FOREGROUND, BACKGROUND, DEFERRED_AUDIO, DEFERRED_DRAFT, DEFERRED_RATE, COALESCED,
+        REVOKED, EXPIRED, SKIPPED_STANDBY, SKIPPED_CALL, ATTEMPTED, TTS_UNAVAILABLE, HANDOFF_LOST }
+
+
     public enum Timing {
-        VAD_END_ESTIMATE(Stage.VAD), ASR_QUEUE(Stage.ASR), ASR_RESULT(Stage.ASR),
+        VAD_END_ESTIMATE(Stage.VAD), VAD_SEGMENT_LENGTH(Stage.VAD), ASR_QUEUE(Stage.ASR), ASR_RESULT(Stage.ASR),
         CONTROLLER_QUEUE(Stage.GATE), SOUND_START(Stage.SOUND), MIC_RETURN(Stage.REACQUIRE);
 
         private final Stage stage;
@@ -93,6 +102,9 @@ public final class VoiceDiagnostics {
         private final long[] timedOperation = new long[Event.values().length];
         private final long[] visibleOperation = new long[Stage.values().length];
         private final long[][] timings = new long[Timing.values().length][BOUNDS_MS.length + 1];
+        private final String seriesId = java.util.UUID.randomUUID().toString();
+        private final java.util.Map<String, Long> outcomes = new java.util.LinkedHashMap<>();
+        private long revision;
         private long sequence;
         private long trialSequence, activeTrial;
         private int trialSegments;
@@ -104,7 +116,11 @@ public final class VoiceDiagnostics {
 
         synchronized void setShadow(com.desmond.hybridcore.HybridCore core, boolean unavailable, long now) {
             if (discarded) return;
-            if (shadow != null) shadow.close(now);
+            if (shadow != null) {
+                shadow.close(now);
+                revision += shadow.snapshot().revision();
+            }
+            revision++;
             shadow = core == null ? null : new HybridShadow(core);
             shadowUnavailable = unavailable;
         }
@@ -127,6 +143,7 @@ public final class VoiceDiagnostics {
         }
 
         private void update(Event event, long durationMs, long operation, boolean visible) {
+            revision++;
             int index = event.ordinal();
             counts[index]++;
             if (durationMs >= 0 && operation >= timedOperation[index]) {
@@ -180,6 +197,50 @@ public final class VoiceDiagnostics {
             int bucket = 0;
             while (bucket < BOUNDS_MS.length && ms > BOUNDS_MS[bucket]) bucket++;
             timings[timing.ordinal()][bucket]++;
+            revision++;
+        }
+
+        private void outcome(String key) {
+            if (discarded) return;
+            outcomes.merge(key, 1L, Long::sum);
+            revision++;
+        }
+
+        synchronized void segment(Event disposition, QueueState queue, Capture microphone, long ms) {
+            outcome("segment/" + disposition.name() + "/" + queue.name() + "/" + microphone.name());
+            timing(Timing.VAD_SEGMENT_LENGTH, ms);
+        }
+
+        synchronized void speech(Speech type, Name name, Route result) {
+            outcome("speech/" + type.name() + "/" + name.name() + "/" + result.name());
+        }
+
+        synchronized void alert(Alert event) { outcome("alert/" + event.name()); }
+
+        synchronized org.json.JSONObject report() throws org.json.JSONException {
+            if (discarded) return null;
+            var data = shadow == null ? null : shadow.snapshot();
+            var json = data == null ? new org.json.JSONObject() : data.json();
+            var eventCounts = new org.json.JSONObject();
+            var lastMs = new org.json.JSONObject();
+            for (Event event : Event.values()) {
+                if (counts[event.ordinal()] > 0) eventCounts.put(event.name(), counts[event.ordinal()]);
+                if (millis[event.ordinal()] >= 0) lastMs.put(event.name(), millis[event.ordinal()]);
+            }
+            var durationStats = new org.json.JSONObject();
+            Snapshot summary = snapshot();
+            for (Timing timing : Timing.values()) {
+                long samples = summary.timingCount(timing);
+                if (samples != 0) durationStats.put(timing.name(), new org.json.JSONObject()
+                        .put("samples", samples).put("p50UpperMs", summary.timingUpperMs(timing, 50))
+                        .put("p95UpperMs", summary.timingUpperMs(timing, 95)));
+            }
+            return json.put("schemaVersion", 2).put("seriesId", seriesId)
+                    .put("revision", revision + (data == null ? 0 : data.revision()))
+                    .put("shadowEnabled", data != null).put("verificationMode", "LOCAL_ONLY")
+                    .put("shadowActions", 0).put("shadowNetworkRequests", 0)
+                    .put("events", eventCounts).put("lastDurationsMs", lastMs)
+                    .put("timing", durationStats).put("outcomes", new org.json.JSONObject(outcomes));
         }
 
         synchronized Snapshot snapshot() {
@@ -193,6 +254,7 @@ public final class VoiceDiagnostics {
             if (shadow != null) shadow.close(android.os.SystemClock.elapsedRealtime());
             shadow = null;
             shadowUnavailable = false;
+            outcomes.clear();
             Arrays.fill(counts, 0);
             Arrays.fill(last, null);
             Arrays.fill(millis, -1);
@@ -208,6 +270,7 @@ public final class VoiceDiagnostics {
         private final long sequence;
         private final long started = System.nanoTime();
         private boolean finished;
+        private Event restricted;
 
         Operation(Session session, Stage stage, long sequence) {
             this.session = session;
@@ -216,7 +279,16 @@ public final class VoiceDiagnostics {
         }
 
         void event(Event event) { session.event(this, event, -1, false); }
-        void event(Event event, long durationMs) { session.event(this, event, durationMs, false); }
+        void event(Event event, long durationMs) {
+            if (event == Event.GRAMMAR_EMPTY || event == Event.GRAMMAR_TEXT || event == Event.GRAMMAR_ERROR) restricted = event;
+            session.event(this, event, durationMs, false);
+        }
+        Event restricted() { return restricted; }
+        void speech(Speech type, Name name, Route result) {
+            synchronized (session) {
+                if (session.active(this)) session.speech(type, name, result);
+            }
+        }
         long elapsedMs() { return (System.nanoTime() - started) / 1_000_000L; }
         void finish(Event event) { session.event(this, event, elapsedMs(), true); }
         void recordRelated(Event event) { session.related(this, event); }

@@ -58,6 +58,7 @@ final class RussianWakeEngine {
     private long vadSamples;
     private long generation, pendingGeneration;
     private Future<String> pending;
+    private int consecutiveAsrFailures;
     private final VoiceDiagnostics diagnostics;
     final int inboxVocabularySize;
     private Operation pendingMetrics;
@@ -210,7 +211,7 @@ final class RussianWakeEngine {
     void releaseStream() {
         resetShadowContext();
         finish(pendingMetrics, ASR_STALE);
-        active = false; generation++; length = 0; vadSamples = 0; lastDictation=null;
+        active = false; generation++; consecutiveAsrFailures = 0; length = 0; vadSamples = 0; lastDictation=null;
         Arrays.fill(window, 0f);
         if (!closed) vad.reset();
     }
@@ -229,15 +230,32 @@ final class RussianWakeEngine {
         }
         if (pending != null && pending.isDone()) {
             String hit;
-            try { hit = pending.get(); }
-            catch (InterruptedException e) {
+            try {
+                hit = pending.get();
+                consecutiveAsrFailures = 0;
+            } catch (InterruptedException e) {
                 finish(pendingMetrics, ASR_ERROR);
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException(e);
-            }
-            catch (ExecutionException e) {
-                finish(pendingMetrics, ASR_ERROR);
-                throw new IllegalStateException(e.getCause());
+            } catch (ExecutionException e) {
+                boolean current = pendingGeneration == generation;
+                finish(pendingMetrics, current ? ASR_ERROR : ASR_STALE);
+                pending = null;
+                pendingMetrics = null;
+                pendingSession = null;
+                if (!(e.getCause() instanceof Exception)) throw new IllegalStateException(e.getCause());
+                if (current) {
+                    if (++consecutiveAsrFailures > 1) throw new IllegalStateException(e.getCause());
+                    // A single failure leaves AudioRecord alive. A repeated failure uses the
+                    // normal error path. No partial decode is carried into the next segment.
+                    resetShadowContext();
+                    length = 0;
+                    vadSamples = 0;
+                    Arrays.fill(window, 0f);
+                    vad.reset();
+                    return null;
+                }
+                hit = null;
             }
             pending = null;
             finish(pendingMetrics, pendingGeneration == generation ? ASR_DONE : ASR_STALE);
@@ -281,7 +299,13 @@ final class RussianWakeEngine {
                 shadowAttempt = null;
                 // Drop overloaded or long segments rather than queue ambient audio.
                 Event disposition = segmentDisposition(pending != null, speech.length);
-                record(session, disposition, speech.length * 1000L / RATE);
+                long segmentMs = speech.length * 1000L / RATE;
+                record(session, disposition, segmentMs);
+                if (session != null) {
+                    var queue = pending == null ? QueueState.IDLE
+                            : pending.isDone() ? QueueState.RESULT_READY : QueueState.IN_FLIGHT;
+                    session.segment(disposition, queue, AudioStateMonitor.diagnosticCapture(), segmentMs);
+                }
                 if (disposition != VAD_ACCEPTED) {
                     if (attempt != null) attempt.owner().abandon(attempt, android.os.SystemClock.elapsedRealtime());
                     Arrays.fill(speech,0f);
@@ -304,9 +328,12 @@ final class RussianWakeEngine {
                             boolean ok=false;
                             try{if(tdCapture.equals(TdHandsFree.captureId(context)))ok=TdHandsFree.complete(context,tdCapture,decode(pcm,null));}
                             catch(Exception|LinkageError ignored){TdHandsFree.failCapture(context,tdCapture);}
+                            if (metrics != null) metrics.speech(Speech.DICTATION, Name.NOT_INSPECTED,
+                                    ok ? Route.DICTATION_READY : Route.DICTATION_REFUSED);
                             WakeController ctl=WakeService.controller();if(ctl!=null)ctl.tdDraftReady(ok, session);return null;
                         }
                         if(dictation!=null){
+                            if (metrics != null) metrics.speech(Speech.DICTATION, Name.NOT_INSPECTED, Route.ROUTED);
                             try{
                                 if(dictation.equals(TelegramOffer.captureId()))
                                     TelegramOffer.completeDictation(dictation,decode(pcm,null));
@@ -317,6 +344,7 @@ final class RussianWakeEngine {
                         }
                         return decodeRoutedCommand(pcm, metrics, observed);
                     } catch (Exception | LinkageError failure) {
+                        if (metrics != null) metrics.speech(Speech.UNCLASSIFIED, Name.NO_TEXT, Route.ASR_ERROR);
                         if (observed != null) observed.owner().abandon(observed, android.os.SystemClock.elapsedRealtime());
                         throw failure;
                     } finally { Arrays.fill(pcm,(short)0); }
@@ -359,7 +387,8 @@ final class RussianWakeEngine {
                 if (TdHandsFree.CHECK.equals(TdHandsFree.canonical(free))) recordCurrent(metrics, INBOX_REJECTED);
                 TdHandsFree.asrStatus("GRAMMAR_ERROR");
             }
-        }else if(RussianWakeGate.allowed(free)){
+        }else if(RussianWakeGate.allowed(free)
+                && !(RussianWakeGate.DATE.equals(free) && customHealthy && commands.candidate(free))){
             recordCurrent(metrics, GATE_CANDIDATE);
             hit=RussianWakeGate.command(free,decodeCommand(pcm,GRAMMAR,metrics));
             recordCurrent(metrics, hit == null ? GATE_MISMATCH : GATE_MATCH);
@@ -393,9 +422,34 @@ final class RussianWakeEngine {
             recordCurrent(metrics, GATE_NO_RULE);
         }
         if(hf&&hit==null&&!inboxAttempt&&!tdPhrases.contains(free)&&free.startsWith("джарвис "))TdHandsFree.asrStatus("NO_SUPPORTED_PHRASE");
+        if (metrics != null) {
+            var name = nameEvidence(free);
+            var type = RussianWakeGate.TARGET.equals(free) || RussianWakeGate.TARGET.equals(hit) || "привет".equals(free)
+                    ? Speech.ACTIVATION : "джарвис".equals(free) ? Speech.NAME_ONLY
+                    : name == Name.FIRST ? Speech.COMMAND : Speech.UNCLASSIFIED;
+            metrics.speech(type, name, routeEvidence(free, hit, customConflict, metrics.restricted()));
+        }
         if (observed != null) observed.owner().compare(observed, free, hit, android.os.SystemClock.elapsedRealtime());
         L.i("RU_ASR_STATS decodeMs="+(System.nanoTime()-start)/1000000+" matched="+(hit!=null));
         return hit;
+    }
+
+    static Name nameEvidence(String free) {
+        if (free.isEmpty()) return Name.NO_TEXT;
+        if ("джарвис".equals(free) || free.startsWith("джарвис ")) return Name.FIRST;
+        if ("привет джарвис".equals(free) || free.startsWith("привет джарвис ")) return Name.AFTER_GREETING;
+        if (free.contains(" джарвис ") || free.endsWith(" джарвис")) return Name.ELSEWHERE;
+        return Name.MISSING;
+    }
+
+    static Route routeEvidence(String free, String hit, boolean conflict, Event restricted) {
+        if (hit != null) return Route.ROUTED;
+        if (free.isEmpty()) return Route.FREE_EMPTY;
+        if (conflict) return Route.INBOX_CONFLICT;
+        if (restricted == GRAMMAR_EMPTY) return Route.RESTRICTED_EMPTY;
+        if (restricted == GRAMMAR_ERROR) return Route.RESTRICTED_ERROR;
+        if (restricted == GRAMMAR_TEXT) return Route.RESTRICTED_MISMATCH;
+        return Route.FREE_NOT_ROUTABLE;
     }
 
     static Event segmentDisposition(boolean busy, int samples) {

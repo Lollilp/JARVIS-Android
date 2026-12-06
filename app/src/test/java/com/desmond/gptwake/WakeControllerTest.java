@@ -258,6 +258,72 @@ public class WakeControllerTest {
         assertEquals(0, controller.voiceDiagnostics().count(VoiceDiagnostics.Event.HIT_ACCEPTED));
     }
 
+    @Test public void exactDateRunsOfflineAndReacquiresTheMicrophone() {
+        WakeWordStore.saveRussian(RuntimeEnvironment.getApplication());
+        listen();
+        monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
+        controller.onKeyword(RussianWakeGate.DATE);
+        delayed.get(delayed.size() - 1).run();
+        verify(feedback).speakNeural(startsWith("Сегодня "), any(), isNull());
+        verify(feedback).reportLocal(controller.lastLocalReport());
+        launcher.verifyNoInteractions();
+        assertEquals(1, controller.localCommands());
+        assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+        assertEquals("Сегодня двадцать девятое февраля, сэр.",
+                RussianSpeechText.date(java.time.LocalDate.of(2024, 2, 29)));
+    }
+
+    @Test public void arrivalDeferredDuringHandoffIsPlayedOnceAfterMicrophoneReturns() {
+        try (var td = mockStatic(TdHandsFree.class)) {
+            var scope = new Object();
+            td.when(TdHandsFree::alertScope).thenReturn(scope);
+            td.when(() -> TdHandsFree.allowed(any())).thenReturn(true);
+            td.when(() -> TdHandsFree.unlocked(any())).thenReturn(true);
+            WakeWordStore.saveRussian(RuntimeEnvironment.getApplication());
+            listen();
+            monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
+            controller.onKeyword(RussianWakeGate.DATE);
+            var finishDate = delayed.get(delayed.size() - 1);
+            controller.tdArrival(scope, true);
+            var retry = delayed.get(delayed.size() - 1);
+            assertNotSame(finishDate, retry);
+            controller.tdArrival(scope, true);
+            assertSame(retry, delayed.get(delayed.size() - 1));
+            finishDate.run();
+            retry.run();
+            delayed.get(delayed.size() - 1).run();
+            var arrival = RuntimeEnvironment.getApplication().getString(R.string.hf_arrival);
+            verify(feedback, times(1)).speakNeural(eq(arrival), any(), isNull());
+            assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+        }
+    }
+
+    @Test public void replacementScopeCancelsAnAlreadyScheduledArrivalBeforePlayback() {
+        try (var td = mockStatic(TdHandsFree.class)) {
+            var scope = new Object();
+            td.when(TdHandsFree::alertScope).thenReturn(scope);
+            td.when(() -> TdHandsFree.allowed(any())).thenReturn(true);
+            listen();
+            monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
+            controller.tdArrival(scope, false);
+            td.when(TdHandsFree::alertScope).thenReturn(new Object());
+            delayed.get(delayed.size() - 1).run();
+            verify(feedback, never()).speakNeural(anyString(), any(), any());
+            assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+        }
+    }
+
+    @Test public void expiryAndCallsCannotBecomeQueuedPlayback() {
+        usingArrivalDecision(WakeController.State.KWS_LISTENING, true, false, WakeController.Arrival.EXPIRED);
+        usingArrivalDecision(WakeController.State.EXTERNAL_COMMUNICATION, false, true, WakeController.Arrival.CALL);
+        usingArrivalDecision(WakeController.State.MIC_HANDOFF, false, false, WakeController.Arrival.AUDIO_BUSY);
+    }
+
+    private static void usingArrivalDecision(WakeController.State state, boolean expired, boolean call,
+                                             WakeController.Arrival expected) {
+        assertEquals(expected, WakeController.arrivalDecision(true, expired, false, call, state, false, false));
+    }
+
     @Test
     public void failedModelLoadReleasesMicrophone() throws Exception {
         doThrow(new IllegalStateException("broken model")).when(engine).load(any());

@@ -319,4 +319,6 @@
     <string name="hybrid_shadow_counts">Compared: %1$d · Differences: %2$d · Legacy dispatches: %3$d</string>
     <string name="hybrid_shadow_export">Export anonymous JSON</string>
     <string name="hybrid_shadow_export_error">Could not export diagnostics.</string>
+    <string name="device_date">Today is %1$s.</string>
+    <string name="voice_diag_segment_length">VAD segment duration</string>
 </resources>

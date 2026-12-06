@@ -94,9 +94,10 @@ public final class HybridShadowTest {
         shadow.compare(shadow.begin(60), "привет джарвис", RussianWakeGate.TARGET, 70);
         shadow.dispatch();
         var snapshot = shadow.snapshot();
-        assertEquals(4, snapshot.comparisons());
+        assertEquals(3, snapshot.comparisons());
+        assertEquals(1, snapshot.activationsExcluded());
         assertEquals(1, snapshot.legacyDispatches());
-        assertEquals(2, snapshot.disagreements());
+        assertEquals(1, snapshot.disagreements());
         var json = snapshot.json();
         assertEquals(0, json.getInt("shadowActions"));
         assertEquals(0, json.getInt("shadowNetworkRequests"));

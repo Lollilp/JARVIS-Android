@@ -60,7 +60,7 @@ internal fun VoiceDiagnosticsEntry(russian: Boolean) {
             onClose = { open = false },
             onMarkTrial = { WakeService.controller()?.markVoiceDiagnosticTrial() },
             onShadowToggle = { WakeService.controller()?.setHybridShadow(it) },
-            onShadowExport = { export.launch("jarvis-beta6-shadow.json") },
+            onShadowExport = { export.launch("jarvis-beta6.1-voice.json") },
         )
     }
 }
@@ -121,13 +121,13 @@ internal fun VoiceDiagnosticsPanel(
                         if (shadow?.enabled() == true) {
                             Text(stringResource(R.string.hybrid_shadow_counts,
                                 shadow.comparisons(), shadow.disagreements(), shadow.dispatches()))
-                            TextButton(onClick = onShadowExport) { Text(stringResource(R.string.hybrid_shadow_export)) }
                         }
                         TextButton(onClick = onMarkTrial, enabled = !snapshot.trialActive()) {
                             Text(stringResource(if (snapshot.trialActive()) R.string.voice_diag_trial_active
                                                 else R.string.voice_diag_trial_start))
                         }
                     }
+                    TextButton(onClick = onShadowExport) { Text(stringResource(R.string.hybrid_shadow_export)) }
                     for (stage in Stage.values()) {
                         val applicable = russian || stage in listOf(Stage.MIC, Stage.SOUND, Stage.REACQUIRE)
                         val event = snapshot.last(stage)
@@ -294,6 +294,7 @@ private fun bucketLabel(upper: Int): String =
 @StringRes
 private fun timingLabel(timing: Timing): Int = when (timing) {
     Timing.VAD_END_ESTIMATE -> R.string.voice_diag_timing_vad_end_estimate
+    Timing.VAD_SEGMENT_LENGTH -> R.string.voice_diag_segment_length
     Timing.ASR_QUEUE -> R.string.voice_diag_timing_asr_queue
     Timing.ASR_RESULT -> R.string.voice_diag_timing_asr_result
     Timing.CONTROLLER_QUEUE -> R.string.voice_diag_timing_controller_queue

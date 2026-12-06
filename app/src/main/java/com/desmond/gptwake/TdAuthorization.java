@@ -33,6 +33,13 @@ final class TdAuthorization {
     private boolean screenInteractive(){android.os.PowerManager pm=ctx.getSystemService(android.os.PowerManager.class);return pm!=null&&pm.isInteractive();}
     void enableInbox(){messageTask(()->{if(TdHandsFree.inboxMode()){messages.reset(client);inbox.start(client,connectionReady);}});}
     TdMessages.Snapshot messages(){return messages.snapshot();}
+    private void voiceArrival(Object scope) {
+        if (scope == null || scope != TdHandsFree.alertScope()) return;
+        TdHandsFree.received();
+        WakeController controller = WakeService.controller();
+        if (controller != null) controller.tdArrival(scope, foreground);
+    }
+
     private boolean messageAllowed(){return !privacyStop&&state==State.READY&&screenInteractive()&&unlocked(ctx)&&((foreground&&CommandStore.editable())||TdHandsFree.keep(ctx));}
     private void messageTask(Throwing task){if(!messageAllowed())return;queue.add(()->{if(!messageAllowed())return;try{task.run();}catch(Exception|LinkageError ex){messages.reset(client);errorCode=-3;}});}
     private interface Throwing {void run()throws Exception;}
@@ -80,7 +87,9 @@ final class TdAuthorization {
                 Runnable r;while((r=queue.poll())!=null)r.run();
                 messages.expire();
                 if(!privacyStop&&inbox.active()&&messageAllowed()&&TdHandsFree.inboxMode()){
-                    inbox.tick();if(inbox.takeAlert()){TdHandsFree.received();WakeController ctl=WakeService.controller();if(ctl!=null)ctl.tdArrival();}
+                    Object alertScope = TdHandsFree.alertScope();
+                    inbox.tick();
+                    if (inbox.takeAlert()) voiceArrival(alertScope);
                 }
                 String raw=JsonClient.receive(0.25);
                 if(raw!=null){
@@ -91,9 +100,10 @@ final class TdAuthorization {
                         if(messageAllowed()&&TdHandsFree.inboxMode()){
                             inbox.event(event);
                         }else if(messageAllowed()){
+                            Object alertScope = TdHandsFree.alertScope();
                             TdMessages.Snapshot before=messages.snapshot();messages.event(event);TdMessages.Snapshot after=messages.snapshot();
                             if(TdHandsFree.armed()&&"updateNewMessage".equals(event.optString("@type"))&&after.chat==before.chat&&after.id!=0&&after.id!=before.id){
-                                TdHandsFree.received();WakeController ctl=WakeService.controller();if(ctl!=null)ctl.tdArrival();
+                                voiceArrival(alertScope);
                             }
                         }
                     }

@@ -52,6 +52,8 @@ public final class CommandRegistry {
     private static String key(String s){return s.replace('ё','е');}
     private static boolean reserved(String s){
         String k=key(s);
+        // Beta 6.0 allowed this phrase in saved custom rules. Keep those rules usable on update.
+        if (RussianWakeGate.DATE.equals(k)) return false;
         if(SERVICE.contains(k)||RussianWakeGate.allowed(k))return true;
         for(String p:RussianWakeGate.DEVICE)if(key(p).equals(k))return true;
         for(String p:RussianWakeGate.GPT_PHRASES)if(key(p).equals(k))return true;

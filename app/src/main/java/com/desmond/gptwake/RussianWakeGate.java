@@ -21,6 +21,7 @@ final class RussianWakeGate {
     static final String TIME = "джарвис сколько время";
     static final String TIME2 = "джарвис сколько времени";
     static final String TIME3 = "джарвис который час";
+    static final String DATE = "джарвис какая сегодня дата";
     static final String TORCH_ON = "джарвис включи фонарь";
     static final String TORCH_OFF = "джарвис выключи фонарь";
     static final String CAMERA = "джарвис открой камеру";
@@ -29,7 +30,7 @@ final class RussianWakeGate {
     static final String LOUDER = "джарвис громче";
     static final String STANDBY = "джарвис режим ожидания";
     static final String ACTIVATE = "джарвис активируйся";
-    static final String[] DEVICE = {TIME, TIME2, TIME3, TORCH_ON, TORCH_OFF, CAMERA, SETTINGS, QUIETER, LOUDER, STANDBY, ACTIVATE};
+    static final String[] DEVICE = {TIME, TIME2, TIME3, DATE, TORCH_ON, TORCH_OFF, CAMERA, SETTINGS, QUIETER, LOUDER, STANDBY, ACTIVATE};
     static boolean device(String phrase) {
         for(String command:DEVICE) if(command.equals(phrase)) return true;
         return false;

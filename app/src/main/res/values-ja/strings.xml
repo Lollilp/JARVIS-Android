@@ -304,4 +304,6 @@
     <string name="hybrid_shadow_counts">比較: %1$d · 不一致: %2$d · 従来の実行: %3$d</string>
     <string name="hybrid_shadow_export">匿名の JSON をエクスポート</string>
     <string name="hybrid_shadow_export_error">診断結果をエクスポートできませんでした。</string>
+    <string name="device_date">今日は%1$sです。</string>
+    <string name="voice_diag_segment_length">VAD セグメント長</string>
 </resources>

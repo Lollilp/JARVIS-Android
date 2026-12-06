@@ -58,4 +58,46 @@ public class RussianWakeEngineDiagnosticsTest {
         assertEquals(0, snapshot.count(ASR_STALE));
         assertNull(snapshot.last(VoiceDiagnostics.Stage.ASR));
     }
+    @Test public void reportsSeparateSpeechQueueAndAlertOutcomesWithStableRevision() throws Exception {
+        var diagnostics = new VoiceDiagnostics();
+        diagnostics.setEnabled(true);
+        var session = diagnostics.session();
+        session.segment(VAD_BUSY, VoiceDiagnostics.QueueState.RESULT_READY, VoiceDiagnostics.Capture.SILENCED, 810);
+        session.speech(VoiceDiagnostics.Speech.COMMAND, VoiceDiagnostics.Name.FIRST, VoiceDiagnostics.Route.RESTRICTED_EMPTY);
+        session.alert(VoiceDiagnostics.Alert.DEFERRED_RATE);
+        var first = session.report();
+        assertEquals(first.getLong("revision"), session.report().getLong("revision"));
+        var expect = first.getJSONObject("outcomes");
+        assertEquals(1, expect.getInt("segment/VAD_BUSY/RESULT_READY/SILENCED"));
+        assertEquals(1, expect.getInt("speech/COMMAND/FIRST/RESTRICTED_EMPTY"));
+        assertEquals(1, expect.getInt("alert/DEFERRED_RATE"));
+        session.alert(VoiceDiagnostics.Alert.REVOKED);
+        assertTrue(session.report().getLong("revision") > first.getLong("revision"));
+        diagnostics.reset();
+        assertNotEquals(first.getString("seriesId"), diagnostics.session().report().getString("seriesId"));
+        assertNull(session.report());
+        assertEquals(VoiceDiagnostics.Name.AFTER_GREETING, RussianWakeEngine.nameEvidence("привет джарвис"));
+        assertEquals(VoiceDiagnostics.Name.MISSING, RussianWakeEngine.nameEvidence("привет дарвис"));
+    }
+
+    @Test public void oneFailedAsrFutureDropsTheSegmentButDoesNotStopCapture() throws Exception {
+        var vad = org.mockito.Mockito.mock(com.k2fsa.sherpa.onnx.Vad.class);
+        var constructor = RussianWakeEngine.class.getDeclaredConstructor(android.content.Context.class,
+                org.vosk.Model.class, com.k2fsa.sherpa.onnx.Vad.class, CommandSnapshot.class, String.class,
+                TimerCatalog.class, String.class, AlarmCatalog.class, String.class, java.util.Set.class,
+                String.class, VoiceDiagnostics.class, int.class);
+        constructor.setAccessible(true);
+        var engine = constructor.newInstance(null, null, vad, CommandSnapshot.empty(), "",
+                TimerCatalog.empty(), "", AlarmCatalog.empty(), "", java.util.Set.of(), "", null, 0);
+        engine.newStream();
+        org.robolectric.util.ReflectionHelpers.setField(engine, "pendingGeneration", 1L);
+        org.robolectric.util.ReflectionHelpers.setField(engine, "pending",
+                java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("transient")));
+        assertNull(engine.accept(new float[0], 16_000));
+        assertNull(org.robolectric.util.ReflectionHelpers.getField(engine, "pending"));
+        org.mockito.Mockito.verify(vad, org.mockito.Mockito.times(2)).reset();
+        org.robolectric.util.ReflectionHelpers.setField(engine, "pending",
+                java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("repeat")));
+        assertThrows(IllegalStateException.class, () -> engine.accept(new float[0], 16_000));
+    }
 }

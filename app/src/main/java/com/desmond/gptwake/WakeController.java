@@ -112,16 +112,16 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     public String shadowReport() {
         var session = diagnostics.session();
-        var shadow = session == null ? null : session.shadow();
-        if (shadow == null || !TdHandsFree.unlocked(ctx)) return null;
+        if (session == null || !TdHandsFree.unlocked(ctx)) return null;
         try {
-            var json = shadow.snapshot().json().put("schemaVersion", 1)
-                    .put("microphone", AudioStateMonitor.diagnosticCapture().name());
+            var json = session.report();
+            if (json == null) return null;
+            json.put("microphone", AudioStateMonitor.diagnosticCapture().name()).put("controller", state.name());
             var power = ctx.getSystemService(android.os.PowerManager.class);
             if (power != null) json.put("thermalStatus", power.getCurrentThermalStatus());
             long pss = android.os.Debug.getPss();
             if (pss > 0) json.put("processPssKb", pss);
-            return TdHandsFree.unlocked(ctx) ? json.toString(2) : null;
+            return diagnostics.session() == session && TdHandsFree.unlocked(ctx) ? json.toString(2) : null;
         } catch (org.json.JSONException | RuntimeException unavailable) {
             return null;
         }
@@ -379,7 +379,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 return;
             }
             if (!AudioProbe.isRunning()) {
-                L.i("KWS_RESUME_SKIPPED captureNotRunning");
+                L.i("KWS_RESUME_REACQUIRE captureNotRunning");
+                reacquire(diagnosticSession());
                 return;
             }
             if (!prepareStream()) return;
@@ -595,20 +596,108 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             if(!stopped.get())reacquire(session);
         }, session);
     }
-    private long lastTdAlert;
-    void tdArrival(){
-        VoiceDiagnostics.Session session = diagnosticSession();
-        post(()->{
-            long now=SystemClock.elapsedRealtime();
-            if(state!=State.KWS_LISTENING||!TdHandsFree.allowed(ctx)||TdHandsFree.busy()||(lastTdAlert!=0&&now-lastTdAlert<10000)){TdHandsFree.voiceStatus("ALERT_SKIPPED");return;}
-            lastTdAlert=now;set(State.MIC_HANDOFF);
-            handoff(()->{
-                if(state!=State.MIC_HANDOFF||stopped.get())return;
-                if(TdHandsFree.allowed(ctx)){if(TdHandsFree.inboxMode())TdInboxReviewActivity.offer(ctx);tdSpeak(R.string.hf_arrival,session);}
-                if(!stopped.get())reacquire(session);
-            }, session);
+    static final long TD_ALERT_TTL_MS = 12_000;
+    private static final long TD_ALERT_MIN_INTERVAL_MS = 10_000;
+    private static final long TD_ALERT_POLL_MS = 250;
+    enum Arrival { PLAY, REVOKED, EXPIRED, STANDBY, CALL, AUDIO_BUSY, DRAFT_BUSY, RATE_LIMIT }
+    private record PendingAlert(Object scope, long expiresMs, VoiceDiagnostics.Session diagnostics) {}
+    private long lastTdAlert = -1; // Accessed on the controller queue.
+    private PendingAlert pendingTdAlert;
+
+    static Arrival arrivalDecision(boolean allowed, boolean expired, boolean standby, boolean call, State state,
+                                   boolean draftBusy, boolean rateLimited) {
+        if (expired) return Arrival.EXPIRED;
+        if (standby) return Arrival.STANDBY;
+        if (call || state == State.EXTERNAL_COMMUNICATION || state == State.VOICE_ACTIVE
+                || state == State.CHATGPT_LAUNCHING) return Arrival.CALL;
+        if (!allowed || state == State.ERROR || state == State.STOPPED) return Arrival.REVOKED;
+        if (draftBusy) return Arrival.DRAFT_BUSY;
+        if (state != State.KWS_LISTENING) return Arrival.AUDIO_BUSY;
+        return rateLimited ? Arrival.RATE_LIMIT : Arrival.PLAY;
+    }
+
+    void tdArrival(Object scope, boolean foreground) {
+        var session = diagnosticSession();
+        long expiry = SystemClock.elapsedRealtime() + TD_ALERT_TTL_MS;
+        post(() -> {
+            noteArrival(session, foreground ? VoiceDiagnostics.Alert.FOREGROUND : VoiceDiagnostics.Alert.BACKGROUND);
+            if (scope == null || scope != TdHandsFree.alertScope()) {
+                noteArrival(session, VoiceDiagnostics.Alert.REVOKED);
+                return;
+            }
+            if (pendingTdAlert != null && pendingTdAlert.scope() == scope
+                    && SystemClock.elapsedRealtime() < pendingTdAlert.expiresMs()) {
+                noteArrival(session, VoiceDiagnostics.Alert.COALESCED);
+                return;
+            }
+            if (pendingTdAlert != null) noteArrival(pendingTdAlert.diagnostics(), scope == pendingTdAlert.scope()
+                    ? VoiceDiagnostics.Alert.EXPIRED : VoiceDiagnostics.Alert.REVOKED);
+            var alert = new PendingAlert(scope, expiry, session);
+            pendingTdAlert = alert;
+            processTdArrival(alert, null);
         });
     }
+
+    private void processTdArrival(PendingAlert alert, Arrival preceding) {
+        if (pendingTdAlert != alert) return;
+        long now = SystemClock.elapsedRealtime();
+        boolean allowed = alert.scope() == TdHandsFree.alertScope() && TdHandsFree.allowed(ctx);
+        var decision = arrivalDecision(allowed, now >= alert.expiresMs(), standby, hasCommunication(), state,
+                TdHandsFree.busy(), lastTdAlert >= 0 && now - lastTdAlert < TD_ALERT_MIN_INTERVAL_MS);
+        var session = alert.diagnostics();
+        switch (decision) {
+            case AUDIO_BUSY, DRAFT_BUSY, RATE_LIMIT -> {
+                if (decision != preceding) noteArrival(session, switch (decision) {
+                    case AUDIO_BUSY -> VoiceDiagnostics.Alert.DEFERRED_AUDIO;
+                    case DRAFT_BUSY -> VoiceDiagnostics.Alert.DEFERRED_DRAFT;
+                    default -> VoiceDiagnostics.Alert.DEFERRED_RATE;
+                });
+                later(() -> processTdArrival(alert, decision), Math.min(TD_ALERT_POLL_MS, alert.expiresMs() - now));
+                return;
+            }
+            case PLAY -> {
+                pendingTdAlert = null;
+                set(State.MIC_HANDOFF);
+                handoff(() -> {
+                    long atPlayback = SystemClock.elapsedRealtime();
+                    if (state != State.MIC_HANDOFF || stopped.get()) {
+                        noteArrival(session, VoiceDiagnostics.Alert.HANDOFF_LOST);
+                        return;
+                    }
+                    if (alert.scope() != TdHandsFree.alertScope() || !TdHandsFree.allowed(ctx) || TdHandsFree.busy()) {
+                        noteArrival(session, VoiceDiagnostics.Alert.REVOKED);
+                    } else if (atPlayback >= alert.expiresMs()) {
+                        noteArrival(session, VoiceDiagnostics.Alert.EXPIRED);
+                    } else {
+                        lastTdAlert = atPlayback;
+                        if (TdHandsFree.inboxMode()) TdInboxReviewActivity.offer(ctx);
+                        noteArrival(session, VoiceDiagnostics.Alert.ATTEMPTED);
+                        boolean handled = feedback != null && feedback.speakNeural(ctx.getString(R.string.hf_arrival),
+                                () -> stopped.get() || alert.scope() != TdHandsFree.alertScope()
+                                        || !TdHandsFree.allowed(ctx), session);
+                        TdHandsFree.voiceStatus(handled ? "TTS_HANDLED" : "TTS_UNAVAILABLE");
+                        if (!handled) noteArrival(session, VoiceDiagnostics.Alert.TTS_UNAVAILABLE);
+                    }
+                    if (!stopped.get()) reacquire(session);
+                }, session);
+                return;
+            }
+            default -> {
+                pendingTdAlert = null;
+                noteArrival(session, switch (decision) {
+                    case EXPIRED -> VoiceDiagnostics.Alert.EXPIRED;
+                    case STANDBY -> VoiceDiagnostics.Alert.SKIPPED_STANDBY;
+                    case CALL -> VoiceDiagnostics.Alert.SKIPPED_CALL;
+                    default -> VoiceDiagnostics.Alert.REVOKED;
+                });
+            }
+        }
+    }
+
+    private static void noteArrival(VoiceDiagnostics.Session session, VoiceDiagnostics.Alert event) {
+        if (session != null) session.alert(event);
+    }
+
     void tdDraftReady(boolean ok, VoiceDiagnostics.Session session){
         post(()->{
             if(state!=State.KWS_LISTENING||!TdHandsFree.allowed(ctx))return;
@@ -700,6 +789,16 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                     feedback.playTime(now.getHour(),now.getMinute(),()->stopped.get()||hasCommunication(),session);
                 }
                 ok=true;
+            } else if (RussianWakeGate.DATE.equals(keyword)) {
+                java.time.LocalDate today = java.time.LocalDate.now();
+                var format = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG)
+                        .withLocale(ctx.getResources().getConfiguration().getLocales().get(0));
+                lastLocalReport = ctx.getString(R.string.device_date, today.format(format));
+                if (feedback != null) {
+                    feedback.reportLocal(lastLocalReport);
+                    feedback.speakNeural(RussianSpeechText.date(today), () -> stopped.get() || hasCommunication(), session);
+                }
+                ok = true;
             } else {
                 int report=R.string.device_failed;
                 switch(keyword) {

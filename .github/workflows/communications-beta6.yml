@@ -1,9 +1,9 @@
-name: Communications Beta 6 ARM64
-run-name: Communications Beta 6.0 Hybrid Integration
+name: Communications Beta 6.1 ARM64
+run-name: Communications Beta 6.1 Voice Stability
 
 on:
   push:
-    branches: [jarvis-2.4-communications-beta6-integration]
+    branches: [jarvis-2.4-communications-beta6.1-voice-stability]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   communications-apk:
-    if: github.ref == 'refs/heads/jarvis-2.4-communications-beta6-integration'
+    if: github.ref == 'refs/heads/jarvis-2.4-communications-beta6.1-voice-stability'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -27,13 +27,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          base=3f20cbcc5036fd5e9ecd40ade37481c123cb6aa0
-          p2=2de8a5d7e8647ee52d15c561faf7292f302152e8
+          base=9720b282dbd3bc87a659acb1efbfdfe3fcb91154
           git merge-base --is-ancestor "$base" HEAD
           git diff --exit-code "$base" HEAD -- app/src/main/AndroidManifest.xml app/src/main/assets \
-            app/src/main/java/com/desmond/gptwake/{RussianWakeGate,WakeService,WakeFeedback,TdAuthorization,TdVault,TdVoiceDraft,TdSendReviewActivity,TelegramOffer,AudioProbe}.java \
+            app/src/main/java/com/desmond/gptwake/{WakeService,WakeFeedback,TdVault,TdVoiceDraft,TdSendReviewActivity,TelegramOffer,AudioProbe,TdInbox,TdMessages}.java \
             cloud-core-lab cloud-core-gateway render.yaml tools/build-tdlib-android.sh
-          git diff --exit-code "$p2" HEAD -- app/src/main/java/com/desmond/gptwake/{TdHandsFree,TdInboxSpeech}.java
+          git diff --exit-code "$base" HEAD -- hybrid-core tools/communications-beta6/signing-certificate.sha256
           printf '%s\n' '82ee5cd099126d3b4b77c00f9cfa15cacc652cf300f89ad3c6bc783a84384ee5  hybrid-core/src/main/assets/hybrid-core/library-v7.jarlib' | sha256sum -c -
       - uses: actions/setup-java@v5
         with:
@@ -105,7 +104,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: jarvis-communications-beta6-checks
+          name: jarvis-communications-beta6.1-checks
           path: |
             tdlib-build-info.txt
             clock-voice-report.txt
@@ -124,7 +123,7 @@ jobs:
       - name: Upload the signed APK and SHA-256
         uses: actions/upload-artifact@v7
         with:
-          name: JARVIS-Communications-Beta-6.0-ARM64
+          name: JARVIS-Communications-Beta-6.1-ARM64
           path: ${{ runner.temp }}/communications-beta6-apk/
           retention-days: 14
           compression-level: 0

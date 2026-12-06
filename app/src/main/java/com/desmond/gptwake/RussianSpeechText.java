@@ -17,6 +17,18 @@ final class RussianSpeechText {
         return "Сейчас "+number(hour,false)+" "+noun(hour,"час","часа","часов")+" "
             +number(minute,true)+" "+noun(minute,"минута","минуты","минут")+", сэр.";
     }
+    private static final String[] DAYS = {"", "первое", "второе", "третье", "четвёртое", "пятое", "шестое",
+        "седьмое", "восьмое", "девятое", "десятое", "одиннадцатое", "двенадцатое", "тринадцатое",
+        "четырнадцатое", "пятнадцатое", "шестнадцатое", "семнадцатое", "восемнадцатое", "девятнадцатое", "двадцатое"};
+    private static final java.time.format.DateTimeFormatter RUSSIAN_MONTH =
+            java.time.format.DateTimeFormatter.ofPattern("d MMMM", java.util.Locale.forLanguageTag("ru"));
+    static String date(java.time.LocalDate date) {
+        int day = date.getDayOfMonth();
+        String ordinal = day <= 20 ? DAYS[day] : day < 30 ? "двадцать " + DAYS[day - 20]
+                : day == 30 ? "тридцатое" : "тридцать первое";
+        String dayAndMonth = date.format(RUSSIAN_MONTH);
+        return "Сегодня " + ordinal + dayAndMonth.substring(dayAndMonth.indexOf(' ')) + ", сэр.";
+    }
     static String ready(int variant) {
         return new String[]{"Да, сэр. Слушаю вас.","К вашим услугам, сэр.","Разумеется, сэр. Я на связи."}[Math.floorMod(variant,3)];
     }

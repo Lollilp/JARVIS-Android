@@ -9,18 +9,20 @@ import org.json.JSONObject;
 
 /** Opt-in comparison for the existing command stream. No command, audio or network interface. */
 final class HybridShadow {
-    enum Legacy { NO_MATCH, ACTIVATION, SMART_INBOX, SHOW_TIME, OTHER }
+    enum Legacy { NO_MATCH, SMART_INBOX, SHOW_TIME, SHOW_DATE, OTHER }
     enum Match { AGREEMENT, DIFFERENT_INTENT, LEGACY_ONLY, SHADOW_ONLY, SHADOW_CLARIFICATION }
     record Attempt(HybridShadow owner, HybridCore.Turn turn) {}
     record Snapshot(long comparisons, long disagreements, long errors, long cpuMs, long elapsedUs,
-                    long legacyDispatches, long voskLoads, long voskReleases, Map<String, Long> routes,
+                    long legacyDispatches, long voskLoads, long voskReleases, long activationsExcluded, Map<String, Long> routes,
                     Map<String, Long> guards, Map<String, Long> dialogue, Map<Match, Long> matches) {
+        long revision() { return comparisons + errors + legacyDispatches + voskLoads + voskReleases + activationsExcluded; }
+
         JSONObject json() throws JSONException {
             return new JSONObject()
                     .put("libraryVersion", HybridCore.LIBRARY_VERSION).put("verificationMode", "LOCAL_ONLY")
                     .put("comparisons", comparisons).put("disagreements", disagreements).put("errors", errors)
                     .put("workerCpuMs", cpuMs).put("elapsedUs", elapsedUs).put("legacyDispatches", legacyDispatches)
-                    .put("voskLoads", voskLoads).put("voskReleases", voskReleases)
+                    .put("activationsExcluded", activationsExcluded).put("voskLoads", voskLoads).put("voskReleases", voskReleases)
                     .put("shadowActions", 0).put("shadowNetworkRequests", 0)
                     .put("routes", new JSONObject(routes)).put("guards", new JSONObject(guards))
                     .put("dialogue", new JSONObject(dialogue)).put("agreement", counts(matches));
@@ -37,7 +39,7 @@ final class HybridShadow {
     private final Map<String, Long> routes = new HashMap<>(), guards = new HashMap<>(), dialogue = new HashMap<>();
     private final Map<Match, Long> matches = new java.util.EnumMap<>(Match.class);
     private boolean closed;
-    private long comparisons, disagreements, errors, cpuMs, elapsedUs, legacyDispatches, voskLoads, voskReleases;
+    private long comparisons, disagreements, errors, cpuMs, elapsedUs, legacyDispatches, voskLoads, voskReleases, activationsExcluded;
 
     HybridShadow(HybridCore core) { this.core = core.newSession(); }
 
@@ -49,6 +51,11 @@ final class HybridShadow {
         if (closed || attempt == null || attempt.owner() != this) return;
         long wall = System.nanoTime(), cpu = SystemClock.currentThreadTimeMillis();
         try {
+            if (RussianWakeGate.TARGET.equals(free) || RussianWakeGate.TARGET.equals(hit)) {
+                core.abandon(attempt.turn(), now);
+                activationsExcluded++;
+                return;
+            }
             var result = core.compare(attempt.turn(), free, now);
             if (result == null) return;
             var legacy = legacy(hit);
@@ -88,14 +95,14 @@ final class HybridShadow {
 
     synchronized Snapshot snapshot() {
         return new Snapshot(comparisons, disagreements, errors, cpuMs, elapsedUs, legacyDispatches,
-                voskLoads, voskReleases, Map.copyOf(routes), Map.copyOf(guards), Map.copyOf(dialogue), Map.copyOf(matches));
+                voskLoads, voskReleases, activationsExcluded, Map.copyOf(routes), Map.copyOf(guards), Map.copyOf(dialogue), Map.copyOf(matches));
     }
 
     private static Legacy legacy(String hit) {
         if (hit == null) return Legacy.NO_MATCH;
-        if (RussianWakeGate.TARGET.equals(hit)) return Legacy.ACTIVATION;
         if (TdHandsFree.CHECK.equals(hit)) return Legacy.SMART_INBOX;
         if (RussianWakeGate.time(hit)) return Legacy.SHOW_TIME;
+        if (RussianWakeGate.DATE.equals(hit)) return Legacy.SHOW_DATE;
         return Legacy.OTHER;
     }
 

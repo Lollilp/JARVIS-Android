@@ -304,4 +304,6 @@
     <string name="hybrid_shadow_counts">Сравнений: %1$d · Расхождений: %2$d · Штатных запусков: %3$d</string>
     <string name="hybrid_shadow_export">Экспорт обезличенного JSON</string>
     <string name="hybrid_shadow_export_error">Не удалось сохранить отчёт.</string>
+    <string name="device_date">Сегодня %1$s.</string>
+    <string name="voice_diag_segment_length">Длительность сегмента VAD</string>
 </resources>
