@@ -243,6 +243,10 @@ public class WakeControllerTest {
         controller.onAudioStateChanged("call ended");
         assertEquals(1, controller.voiceDiagnostics().count(VoiceDiagnostics.Event.RETURN_START));
         assertEquals(1, controller.voiceDiagnostics().count(VoiceDiagnostics.Event.RETURN_OK));
+        assertEquals(1, controller.voiceDiagnostics().count(VoiceDiagnostics.Event.MIC_RECOVERY_ATTEMPT));
+        assertEquals(VoiceDiagnostics.Event.RETURN_OK,
+                controller.voiceDiagnostics().last(VoiceDiagnostics.Stage.REACQUIRE));
+        assertEquals(1, controller.voiceDiagnostics().timingCount(VoiceDiagnostics.Timing.MIC_RETURN));
         controller.stop();
         assertNull(controller.voiceDiagnostics());
     }
@@ -360,6 +364,7 @@ public class WakeControllerTest {
 
     @Test public void atMostTwoStartsAreAllowedBeforeRecoveryFailsClosed() {
         listen();
+        controller.setVoiceDiagnostics(true);
         audio.when(AudioProbe::isRunning).thenReturn(false);
         controller.onCaptureError(0L, "READ_ERROR", true);
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3));
@@ -370,6 +375,12 @@ public class WakeControllerTest {
         assertEquals(WakeController.State.ERROR, controller.state());
         assertEquals("MIC_REACQUIRE_TIMEOUT", controller.microphoneFault());
         audio.verify(() -> AudioProbe.start("REACQUIRE"), times(2));
+        var diagnostics = controller.voiceDiagnostics();
+        assertEquals(2, diagnostics.count(VoiceDiagnostics.Event.MIC_RECOVERY_ATTEMPT));
+        assertEquals(1, diagnostics.count(VoiceDiagnostics.Event.RETURN_TIMEOUT));
+        assertEquals(0, diagnostics.count(VoiceDiagnostics.Event.RETURN_CAPTURE_ERROR));
+        assertEquals(VoiceDiagnostics.Event.RETURN_TIMEOUT, diagnostics.last(VoiceDiagnostics.Stage.REACQUIRE));
+        assertEquals(0, diagnostics.timingCount(VoiceDiagnostics.Timing.MIC_RETURN));
     }
 
     @Test public void arrivalIsCancelledAfterEvidenceIsClearedAndMicReturns() {
