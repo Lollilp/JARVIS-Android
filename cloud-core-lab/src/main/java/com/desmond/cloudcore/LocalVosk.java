@@ -33,19 +33,7 @@ final class LocalVosk implements AutoCloseable {
 
     private void readFrames(Context context, PcmClip clip, boolean alternatives, BooleanSupplier cancelled,
                             ResultPart output) throws Exception {
-        if (model == null) {
-            LibVosk.vosk_set_log_level(-1);
-            Path path = context.getCacheDir().toPath().resolve("vosk-ru-0.22");
-            Path marker = path.resolve(".ready");
-            synchronized (MODEL_INSTALL) {
-                if (!Files.exists(marker)) {
-                    copyModel(context.getAssets(), "ru-vosk", path, cancelled);
-                    Files.createFile(marker);
-                }
-            }
-            if (cancelled.getAsBoolean()) throw new IOException("Cancelled");
-            model = new Model(path.toString());
-        }
+        load(context, cancelled);
         byte[] chunk = new byte[8000];
         try (Recognizer recognizer = new Recognizer(model, PcmClip.RATE)) {
             if (alternatives) recognizer.setMaxAlternatives(3);
@@ -58,6 +46,22 @@ final class LocalVosk implements AutoCloseable {
             output.accept(recognizer.getFinalResult());
         } finally {
             Arrays.fill(chunk, (byte) 0);
+        }
+    }
+
+    void load(Context context, BooleanSupplier cancelled) throws Exception {
+        if (model == null) {
+            LibVosk.vosk_set_log_level(-1);
+            Path path = context.getCacheDir().toPath().resolve("vosk-ru-0.22");
+            Path marker = path.resolve(".ready");
+            synchronized (MODEL_INSTALL) {
+                if (!Files.exists(marker)) {
+                    copyModel(context.getAssets(), "ru-vosk", path, cancelled);
+                    Files.createFile(marker);
+                }
+            }
+            if (cancelled.getAsBoolean()) throw new IOException("Cancelled");
+            model = new Model(path.toString());
         }
     }
 
@@ -84,6 +88,9 @@ final class LocalVosk implements AutoCloseable {
     }
 
     @Override public void close() {
-        if (model != null) model.close();
+        if (model != null) {
+            model.close();
+            model = null;
+        }
     }
 }

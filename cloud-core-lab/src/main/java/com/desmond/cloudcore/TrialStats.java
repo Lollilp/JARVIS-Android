@@ -15,6 +15,7 @@ final class TrialStats {
     final HybridDiagnostics hybrid = new HybridDiagnostics();
     final VoiceMetrics.Signal signal = new VoiceMetrics.Signal();
     final VoiceMetrics.Pair pair = new VoiceMetrics.Pair();
+    final DualAsrMetrics dual = new DualAsrMetrics();
     final EnumMap<IntentEngine.Reason, Long> contextualRejections = new EnumMap<>(IntentEngine.Reason.class);
     final EnumMap<ContextualDialogue.Event, Long> contextEvents = new EnumMap<>(ContextualDialogue.Event.class);
     final IntentStats[] intents = profileCounters();

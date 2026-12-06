@@ -5,3 +5,10 @@ https://alphacephei.com/vosk/models
 
 JNA 5.18.1 is redistributed under its Apache License 2.0 option.
 https://github.com/java-native-access/jna/tree/5.18.1
+
+Experimental Russian Zipformer 2 model: Alpha Cephei, small Russian
+Icefall export, Apache License 2.0.
+https://huggingface.co/alphacep/vosk-model-small-ru
+Offline transducer export and Android JNI: k2-fsa/sherpa-onnx,
+Apache License 2.0. ONNX Runtime and third-party notices are bundled.
+https://github.com/k2-fsa/sherpa-onnx

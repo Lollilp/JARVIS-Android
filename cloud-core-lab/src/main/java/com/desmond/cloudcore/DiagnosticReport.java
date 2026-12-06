@@ -8,7 +8,8 @@ import org.json.JSONObject;
 /** Explicit allowlist of numeric aggregates and fixed, application-defined enum identifiers. */
 final class DiagnosticReport {
     static String create(Map<LabScore.Scenario, TrialStats[]> stats, TestSeries series, int fuzzyThreshold,
-                         ContextualDialogue.Trace trace, VoiceMetrics.Mic mic) throws JSONException {
+                         ContextualDialogue.Trace trace, VoiceMetrics.Mic mic, Map<DualAsr.End, Long> dualEndings)
+            throws JSONException {
         var rows = new JSONArray();
         long revision = 0;
         for (var scenario : LabScore.Scenario.values()) {
@@ -22,11 +23,12 @@ final class DiagnosticReport {
                 }
             }
         }
+        long dualRevisions = dualEndings.values().stream().mapToLong(Long::longValue).sum();
         var report = new JSONObject()
-                .put("schemaVersion", 8)
-                .put("appVersion", "0.2.1")
+                .put("schemaVersion", 9)
+                .put("appVersion", "0.2.2")
                 .put("seriesId", series.id().toString())
-                .put("snapshotRevision", revision + trace.revision() + mic.recordings)
+                .put("snapshotRevision", revision + trace.revision() + mic.recordings + dualRevisions)
                 .put("conditions", new JSONObject().put("environment", series.environment().name())
                         .put("speech", series.speech().name()))
                 .put("libraryVersion", series.libraryVersion())
@@ -34,6 +36,7 @@ final class DiagnosticReport {
                 .put("rows", rows);
         if (trace.revision() > 0) report.put("dialogueTimeline", timeline(trace));
         if (mic.recordings > 0) report.put("micCapture", mic(mic));
+        if (!dualEndings.isEmpty()) report.put("dualAsrEndings", counts(dualEndings));
         return report.toString(2) + "\n";
     }
 
@@ -89,6 +92,7 @@ final class DiagnosticReport {
         if (!data.hybrid.local.isEmpty()) row.put("hybrid", hybrid(data.hybrid));
         if (data.signal.clips > 0) row.put("signalQuality", signal(data.signal));
         if (data.pair.completed + data.pair.failed > 0) row.put("pairVsOriginal", pair(data.pair));
+        if (data.dual.first.passes + data.dual.second.passes > 0) row.put("dualAsr", dual(data.dual));
         if (lane == VoiceExperiment.Lane.NBEST) {
             row.put("lowerAlternatives", data.lowerAlternatives)
                     .put("trialsWithLowerName", data.lowerNames)
@@ -96,6 +100,21 @@ final class DiagnosticReport {
                     .put("trialsWithLowerCommand", data.lowerCommands);
         }
         return row;
+    }
+
+    private static JSONObject dual(DualAsrMetrics data) throws JSONException {
+        return new JSONObject().put("evaluated", data.evaluated).put("correct", data.correct)
+                .put("guardTrials", data.guardTrials).put("guardRejected", data.guardRejected)
+                .put("firstEngine", loadByOrder(data.first)).put("secondEngine", loadByOrder(data.second));
+    }
+
+    private static JSONObject loadByOrder(DualAsrMetrics.ByOrder data) throws JSONException {
+        return new JSONObject().put("passes", data.passes).put("failed", data.failed)
+                .put("coldOpen", duration(data.coldOpen)).put("firstDecode", duration(data.firstDecode))
+                .put("warmDecode", duration(data.warmDecode)).put("processCpu", duration(data.cpu))
+                .put("processPssBeforeTotalKb", data.pssBeforeTotalKb).put("processPssBeforeCount", data.pssBeforeCount)
+                .put("processPssSampledPeakKb", data.pssPeakKb).put("processPssSamples", data.pssSamples)
+                .put("thermalBeforeMax", data.thermalBeforeMax).put("thermalPeak", data.thermalPeak);
     }
 
     private static JSONObject mic(VoiceMetrics.Mic mic) throws JSONException {

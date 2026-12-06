@@ -43,6 +43,8 @@ public class ContextualActivityTest {
         volatile int reviewCalls;
         volatile CountDownLatch reviewStarted;
         volatile CountDownLatch releaseReview;
+        volatile CountDownLatch dualDecodeEntered;
+        volatile CountDownLatch releaseDualDecode;
 
         @Override TrialRunner.Cloud reviewTransport(CloudClient client) {
             return (pcm, variant) -> {
@@ -61,6 +63,19 @@ public class ContextualActivityTest {
                     }
                 }
                 return new TrialRunner.CloudReply("джарвис сообщения", false, 50, 90, 0, false, 0);
+            };
+        }
+
+        @Override DualAsr.Session openComparisonEngine(DualAsr.Engine engine, BooleanSupplier stopped) {
+            return new DualAsr.Session() {
+                @Override public String decode(PcmClip pcm, BooleanSupplier cancelled) throws Exception {
+                    if (releaseDualDecode != null) {
+                        dualDecodeEntered.countDown();
+                        if (!releaseDualDecode.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("Test ASR stalled");
+                    }
+                    return engine == DualAsr.Engine.VOSK ? "джарвис сообщения" : "джарвис без сообщений";
+                }
+                @Override public void close() {}
             };
         }
 
@@ -101,6 +116,7 @@ public class ContextualActivityTest {
     @After public void close() {
         if (activity != null && activity.resumeAsr != null) activity.resumeAsr.countDown();
         if (activity != null && activity.releaseReview != null) activity.releaseReview.countDown();
+        if (activity != null && activity.releaseDualDecode != null) activity.releaseDualDecode.countDown();
         if (controller != null) controller.close();
         ShadowAudioRecord.clearSource();
     }
@@ -309,7 +325,7 @@ public class ContextualActivityTest {
         assertEquals(550, padded.signal.durationMs - raw.signal.durationMs);
         assertEquals(1, padded.hybrid.local.get(HybridIntelligenceRouter.Disposition.ACCEPT).longValue());
         TestSeries series = field("testSeries");
-        var report = DiagnosticReport.create(table, series, 85, dialogue().trace(), capture);
+        var report = DiagnosticReport.create(table, series, 85, dialogue().trace(), capture, java.util.Map.of());
         assertFalse(report.contains("Джарвис, сообщения"));
         assertFalse(report.contains("джарвис без сообщений"));
         var json = new org.json.JSONObject(report);
@@ -318,6 +334,62 @@ public class ContextualActivityTest {
         var last = json.getJSONArray("rows").getJSONObject(3);
         assertEquals("EDGE_PADDED", last.getString("lane"));
         assertEquals(1, last.getJSONObject("pairVsOriginal").getInt("wordErrorsTied"));
+    }
+
+    @Test public void dualActivityExportsBothEngineLanesAndAlternatesOrderWithoutContextOrCloud() throws Exception {
+        Spinner selection = field("voiceExperiment");
+        selection.setSelection(VoiceExperiment.Selection.DUAL_ASR.ordinal());
+        idle();
+        speak(LabScore.Scenario.NEGATION);
+        speak(LabScore.Scenario.NEGATION);
+        assertTrue(dialogue().trace().events().isEmpty());
+        assertEquals(0, activity.reviewCalls);
+        EnumMap<LabScore.Scenario, TrialStats[]> table = field("stats");
+        var lanes = table.get(LabScore.Scenario.NEGATION);
+        var vosk = lanes[VoiceExperiment.Lane.DUAL_VOSK.ordinal()];
+        var zip = lanes[VoiceExperiment.Lane.DUAL_ZIPFORMER.ordinal()];
+        assertEquals(2, vosk.dual.evaluated);
+        assertEquals(0, vosk.dual.guardRejected);
+        assertEquals(2, zip.dual.guardRejected);
+        assertEquals(2, zip.pair.completed);
+        assertEquals(1, zip.dual.first.passes);
+        assertEquals(1, zip.dual.second.passes);
+        assertEquals(1, vosk.dual.first.passes);
+        assertEquals(1, vosk.dual.second.passes);
+        assertEquals(100, (int) field("dualProgress"));
+        TestSeries series = field("testSeries");
+        String report = DiagnosticReport.create(table, series, 85, dialogue().trace(), field("micStats"), field("dualEndings"));
+        assertFalse(report.contains("джарвис без сообщений"));
+        var exported = new org.json.JSONObject(report);
+        assertEquals(2, exported.getJSONObject("dualAsrEndings").getInt("COMPLETE"));
+        var row = exported.getJSONArray("rows").getJSONObject(1);
+        assertEquals("DUAL_ZIPFORMER", row.getString("lane"));
+        assertEquals(2, row.getJSONObject("dualAsr").getInt("guardRejected"));
+        assertEquals(1, row.getJSONObject("dualAsr").getJSONObject("firstEngine").getInt("passes"));
+    }
+
+    @Test public void cancellingTheDualUiDiscardsAnInFlightNativeResult() throws Exception {
+        Spinner selection = field("voiceExperiment");
+        selection.setSelection(VoiceExperiment.Selection.DUAL_ASR.ordinal());
+        idle();
+        activity.dualDecodeEntered = new CountDownLatch(1);
+        activity.releaseDualDecode = new CountDownLatch(1);
+        record(LabScore.Scenario.INBOX);
+        PcmClip original = field("clip");
+        click("run");
+        assertTrue(activity.dualDecodeEntered.await(5, TimeUnit.SECONDS));
+        idle();
+        android.widget.ProgressBar bar = field("dualBar");
+        assertEquals(android.view.View.VISIBLE, bar.getVisibility());
+        assertTrue(bar.getProgress() > 0 && bar.getProgress() < 100);
+        click("cancelDual");
+        activity.releaseDualDecode.countDown();
+        await(() -> field("active") == null);
+        assertNull(stats(LabScore.Scenario.INBOX));
+        assertEquals(0, original.sample(0));
+        EnumMap<DualAsr.End, Long> endings = field("dualEndings");
+        assertEquals(java.util.Map.of(DualAsr.End.CANCELLED, 1L), endings);
+        assertEquals(android.view.View.GONE, bar.getVisibility());
     }
 
     private void configureReview() {

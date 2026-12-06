@@ -14,7 +14,7 @@ umask 077
 printf '%s' "$CLOUD_LAB_SIGNING_P12_BASE64" | base64 --decode > "$temp/signing.p12"
 unset CLOUD_LAB_SIGNING_P12_BASE64
 mkdir "$temp/artifact"
-apk="$temp/artifact/JARVIS-Cloud-Core-Lab-0.2.1-arm64.apk"
+apk="$temp/artifact/JARVIS-Cloud-Core-Lab-0.2.2-arm64.apk"
 "$bt/zipalign" -P 16 -f 4 "$unsigned" "$apk"
 "$bt/apksigner" sign --ks "$temp/signing.p12" --ks-key-alias cloud-core-lab \
   --ks-pass env:CLOUD_LAB_SIGNING_PASSWORD --v4-signing-enabled false "$apk"
@@ -22,7 +22,7 @@ unset CLOUD_LAB_SIGNING_PASSWORD
 bash "$here/verify-apk-certificate.sh" "$apk" > "$temp/artifact/signature.txt"
 "$bt/zipalign" -c -P 16 4 "$apk"
 "$bt/aapt2" dump badging "$apk" > "$temp/badging.txt"
-grep -F "package: name='com.desmond.cloudcore.lab' versionCode='13' versionName='0.2.1'" "$temp/badging.txt"
+grep -F "package: name='com.desmond.cloudcore.lab' versionCode='14' versionName='0.2.2'" "$temp/badging.txt"
 grep -Fx "native-code: 'arm64-v8a'" "$temp/badging.txt"
 grep -Fx "minSdkVersion:'32'" "$temp/badging.txt"
 if grep -q application-debuggable "$temp/badging.txt"; then exit 1; fi
@@ -34,7 +34,7 @@ grep -E 'android:usesCleartextTraffic\(0x[[:xdigit:]]+\)=false' "$temp/manifest.
 grep -E 'android:allowBackup\(0x[[:xdigit:]]+\)=false' "$temp/manifest.txt"
 if grep -Eq 'E: (service|receiver|provider|instrumentation) \(' "$temp/manifest.txt"; then exit 1; fi
 
-python3 - "$apk" <<'PY'
+python3 - "$apk" "$here/zipformer/SHA256SUMS.txt" <<'PY'
 from hashlib import sha256
 from pathlib import Path
 import re
@@ -44,7 +44,25 @@ from zipfile import ZipFile
 
 with ZipFile(sys.argv[1]) as apk:
     libraries = {name for name in apk.namelist() if name.startswith("lib/")}
-    assert libraries == {"lib/arm64-v8a/libjnidispatch.so", "lib/arm64-v8a/libvosk.so"}, libraries
+    expected_libraries = {"libjnidispatch.so", "libvosk.so", "libsherpa-onnx-jni.so", "libonnxruntime.so"}
+    assert libraries == {f"lib/arm64-v8a/{name}" for name in expected_libraries}, libraries
+    sherpa_arm64 = {
+        "libsherpa-onnx-jni.so": "a79ff75fbe1c3813cc239037b458a7828298a90a5b77f5314056508eefdf72bc",
+        "libonnxruntime.so": "994848008526a934dfb579ac773b00e5867929234852b061005d45aacaee9533",
+    }
+    for name, digest in sherpa_arm64.items():
+        with apk.open(f"lib/arm64-v8a/{name}") as entry:
+            assert sha256(entry.read()).hexdigest() == digest, name
+    model = {}
+    for line in Path(sys.argv[2]).read_text(encoding="ascii").splitlines():
+        digest, name = line.split("  ", 1)
+        model[f"assets/ru-zipformer/{name}"] = digest
+    assert {name for name in apk.namelist() if name.startswith("assets/ru-zipformer/")} == model.keys()
+    for name, digest in model.items():
+        with apk.open(name) as entry:
+            assert sha256(entry.read()).hexdigest() == digest, name
+    for license_name in ("Sherpa-ONNX-Apache-2.0.txt", "ONNX-Runtime-MIT.txt", "ONNX-Runtime-ThirdPartyNotices.txt"):
+        assert apk.getinfo(f"assets/licenses/{license_name}").file_size > 0
     assert sha256(apk.read("assets/ru-vosk/am/final.mdl")).hexdigest() == (
         "36d67b53dc90d96ea48097f9e17e7c5937689ad76cb8bed25091317bbaf25919"
     )
@@ -64,6 +82,8 @@ with ZipFile(sys.argv[1]) as apk:
                 if kind == 1:
                     assert align >= 16384 and offset % 16384 == address % 16384, name
     for name in apk.namelist():
+        if name in model:
+            continue
         assert Path(name).suffix.lower() not in {
             ".wav", ".pcm", ".ogg", ".mp3", ".flac", ".onnx", ".p12", ".jks", ".keystore", ".sqlite3", ".pem", ".key",
             ".tsv", ".jarlib"

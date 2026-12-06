@@ -1,5 +1,5 @@
 name: JARVIS Cloud Core Lab
-run-name: JARVIS Cloud Core Lab 0.2.1 Voice Reliability ARM64
+run-name: JARVIS Cloud Core Lab 0.2.2 Dual ASR Intelligence ARM64
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           git merge-base --is-ancestor "$base" HEAD
           git diff --exit-code "$base" HEAD -- app/ voice-core-lab/ tools/voice-core/ tools/voice-recognition/ \
             .github/workflows/voice-core-lab.yml docs/voice-core-lab.md docs/voice-recognition-p2.md
-          previous=2b08e98a769941586fdda1c63303ab0123ed1820
+          previous=13c2ea63116d42088112111876281dff39a58292
           git merge-base --is-ancestor "$previous" HEAD
           git diff --exit-code "$previous" HEAD -- cloud-core-gateway/ render.yaml \
             cloud-core-lab/signing-certificate.sha256 cloud-core-lab/verify-apk-certificate.sh \
             cloud-core-lab/src/main/AndroidManifest.xml cloud-core-lab/commands/updates/ \
-            cloud-core-lab/src/main/java/com/desmond/cloudcore/{ClipPlayback,CloudClient,ContextualDialogue,GatewayCredentials,IntentEngine,IntentRouter,PcmClip,LocalVosk,LanguageLibraryStore,LibraryDownload,SemanticProfile,SignedLibraryUpdate}.java
+            cloud-core-lab/src/main/java/com/desmond/cloudcore/{ClipPlayback,CloudClient,ContextualDialogue,GatewayCredentials,IntentEngine,IntentRouter,PcmClip,LanguageLibraryStore,LibraryDownload,SemanticProfile,SignedLibraryUpdate}.java
       - name: Test gateway with loopback and simulated OpenAI
         shell: bash
         run: |
@@ -68,9 +68,20 @@ jobs:
           (cd "$RUNNER_TEMP" && echo '961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4  cloud-core-vosk.zip' | sha256sum -c)
           unzip -q "$RUNNER_TEMP/cloud-core-vosk.zip" -d "$RUNNER_TEMP/cloud-core-assets"
           mv "$RUNNER_TEMP/cloud-core-assets/vosk-model-small-ru-0.22" "$RUNNER_TEMP/cloud-core-assets/ru-vosk"
+      - name: Fetch and verify the pinned Russian Zipformer model
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/sherpa-onnx-small-zipformer-ru-2024-09-18.tar.bz2"
+          curl --fail --location --retry 3 --max-time 240 \
+            https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-small-zipformer-ru-2024-09-18.tar.bz2 \
+            -o "$archive"
+          bash cloud-core-lab/zipformer/prepare-assets.sh "$archive" "$RUNNER_TEMP/cloud-core-zipformer" \
+            | tee "$RUNNER_TEMP/zipformer-verification.txt"
       - name: Run unit tests and Release Lint, build ARM64 release
         run: |
           ./gradlew --no-daemon -PcloudCoreLab=true -PcloudCoreAssets="$RUNNER_TEMP/cloud-core-assets" \
+            -PcloudCoreZipformerAssets="$RUNNER_TEMP/cloud-core-zipformer" \
             :cloud-core-lab:testDebugUnitTest :cloud-core-lab:lintRelease :cloud-core-lab:assembleRelease
       - name: Verify V5 with the archived 0.1.5 language engine
         shell: bash
@@ -97,7 +108,7 @@ jobs:
       - name: Upload signed APK and SHA-256
         uses: actions/upload-artifact@v7
         with:
-          name: JARVIS-Cloud-Core-Lab-0.2.1-ARM64-APK
+          name: JARVIS-Cloud-Core-Lab-0.2.2-ARM64-APK
           path: ${{ runner.temp }}/cloud-core-apk/
           if-no-files-found: error
           compression-level: 0
@@ -110,7 +121,7 @@ jobs:
       - name: Upload the public language update
         uses: actions/upload-artifact@v7
         with:
-          name: JARVIS-Cloud-Core-Lab-0.2.1-Language-v7
+          name: JARVIS-Cloud-Core-Lab-0.2.2-Language-v7
           path: ${{ runner.temp }}/language-update/
           if-no-files-found: error
           retention-days: 14
@@ -118,11 +129,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: jarvis-cloud-core-lab-0.2.1-reports
+          name: jarvis-cloud-core-lab-0.2.2-reports
           path: |
             ${{ runner.temp }}/gateway-tests.txt
             ${{ runner.temp }}/command-library-tests.txt
             ${{ runner.temp }}/legacy-library-check.txt
+            ${{ runner.temp }}/zipformer-verification.txt
             cloud-core-lab/build/test-results/testDebugUnitTest/
             cloud-core-lab/build/reports/lint-results-release.*
           if-no-files-found: warn

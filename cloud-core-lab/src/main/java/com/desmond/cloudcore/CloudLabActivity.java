@@ -55,6 +55,12 @@ public class CloudLabActivity extends Activity {
     private Spinner mode, condition, variant, intentThreshold, voiceExperiment, seriesEnvironment, seriesSpeech;
     private final ContextualDialogue dialogue = new ContextualDialogue();
     private final Runnable dialogueTick = this::renderDialogue;
+    private final EnumMap<DualAsr.End, Long> dualEndings = new EnumMap<>(DualAsr.End.class);
+    private boolean zipformerFirst;
+    private int dualProgress;
+    private Button cancelDual;
+    private android.widget.ProgressBar dualBar;
+    private TextView dualStatus;
     private IntentEngine intentEngine;
     private CheckBox useContext, useCloudReview;
     private Button cancelDialogue, reviewCloud;
@@ -102,7 +108,11 @@ public class CloudLabActivity extends Activity {
     private static final class Run {
         final AtomicBoolean cancelled = new AtomicBoolean();
         final CloudClient cloud;
-        Run(CloudClient cloud) { this.cloud = cloud; }
+        final boolean dual;
+        Run(CloudClient cloud, boolean dual) {
+            this.cloud = cloud;
+            this.dual = dual;
+        }
         synchronized void deliver(Handler handler, Runnable update) {
             if (!cancelled.get()) handler.postAtTime(update, this, SystemClock.uptimeMillis());
         }
@@ -127,7 +137,7 @@ public class CloudLabActivity extends Activity {
         mode.setId(R.id.lab_mode);
         mode.setSaveEnabled(false);
         voiceExperiment = spinner(content, new String[]{"Штатный PCM · без экспериментов",
-                "Сравнить PCM: громкость, шум, края", "То же сравнение и N-best Vosk"});
+                "Сравнить PCM: громкость, шум, края", "То же сравнение и N-best Vosk", "Dual ASR · Vosk и Zipformer INT8"});
         voiceExperiment.setSaveEnabled(false);
         useContext = new CheckBox(this);
         useContext.setText(R.string.hybrid_opt_in);
@@ -208,6 +218,17 @@ public class CloudLabActivity extends Activity {
         });
         play = button(content, "Прослушать фрагмент", view -> playClick());
         run = button(content, "Обработать фрагмент", view -> startTrial());
+        dualBar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        dualBar.setMax(100);
+        content.addView(dualBar);
+        dualStatus = label(content, "");
+        cancelDual = button(content, "Остановить Dual ASR", view -> {
+            if (active == null || !active.dual || active.cancelled.get()) return;
+            active.cancel(ui);
+            dualEndings.merge(DualAsr.End.CANCELLED, 1L, Long::sum);
+            message = "Остановка после текущего шага…";
+            render();
+        });
         viewTranscript = button(content, "Текст последней пробы", view -> showTranscript());
         viewTranscript.setId(R.id.last_transcript);
         export = button(content, "Сохранить обезличенный отчёт JSON", view -> exportReport());
@@ -215,6 +236,9 @@ public class CloudLabActivity extends Activity {
             discard(ContextualDialogue.End.MANUAL_RESET);
             dialogue.clearHistory();
             stats.clear();
+            dualEndings.clear();
+            zipformerFirst = false;
+            dualProgress = 0;
             micStats = new VoiceMetrics.Mic();
             testSeries = null;
             pendingReport = null;
@@ -665,7 +689,13 @@ public class CloudLabActivity extends Activity {
                 ? VoiceExperiment.Selection.values()[voiceExperiment.getSelectedItemPosition()]
                 : VoiceExperiment.Selection.OFF;
         var client = new CloudClient(origin.getText().toString().strip(), gatewayToken, timer);
-        Run job = new Run(client);
+        boolean dual = experiment == VoiceExperiment.Selection.DUAL_ASR;
+        boolean alternateOrder = zipformerFirst;
+        if (dual) {
+            zipformerFirst = !zipformerFirst;
+            dualProgress = 0;
+        }
+        Run job = new Run(client, dual);
         active = job;
         lastScenario = scenario;
         PcmClip sample = clip;
@@ -685,7 +715,9 @@ public class CloudLabActivity extends Activity {
         var context = getApplicationContext();
         worker.execute(() -> {
             try {
-                if (experiment == VoiceExperiment.Selection.OFF) {
+                if (dual) {
+                    compareEngines(job, sample, alternateOrder, scenario, engine, threshold);
+                } else if (experiment == VoiceExperiment.Selection.OFF) {
                     TrialRunner.run(selected, chosen, scenario, sample,
                             pcm -> recognizeLocal(pcm, job.cancelled::get),
                             client, engine, threshold, job.cancelled::get, result -> job.deliver(ui, () -> {
@@ -716,12 +748,93 @@ public class CloudLabActivity extends Activity {
                 ui.post(() -> {
                     if (active != job) return;
                     active = null;
-                    if (visible) message = job.cancelled.get() ? "Сеанс очищен." : "Проба завершена.";
+                    if (visible && job.cancelled.get()) message = job.dual ? "Сравнение остановлено." : "Сеанс очищен.";
+                    else if (visible && !job.dual) message = "Проба завершена.";
                     render();
                 });
             }
         });
         render();
+    }
+
+    DualAsr.Session openComparisonEngine(DualAsr.Engine engine, java.util.function.BooleanSupplier stopped) throws Exception {
+        var context = getApplicationContext();
+        if (engine == DualAsr.Engine.ZIPFORMER) return new LocalZipformer(context.getAssets());
+        var session = new LocalVosk();
+        try {
+            session.load(context, stopped);
+        } catch (Exception | LinkageError failure) {
+            session.close();
+            throw failure;
+        }
+        return new DualAsr.Session() {
+            @Override public String decode(PcmClip pcm, java.util.function.BooleanSupplier cancelled) throws Exception {
+                return session.recognize(context, pcm, cancelled);
+            }
+            @Override public void close() { session.close(); }
+        };
+    }
+
+    private void compareEngines(Run job, PcmClip sample, boolean alternateOrder, LabScore.Scenario scenario,
+                                IntentEngine intent, int threshold) {
+        try {
+            // The normal-route cache must be empty before either comparison session opens.
+            vosk.close();
+            var comparison = DualAsr.run(sample, alternateOrder, scenario, intent, threshold,
+                    this::openComparisonEngine, new VoiceLoadMonitor(getApplicationContext(), timer),
+                    SystemClock::elapsedRealtime, job.cancelled::get, progress -> job.deliver(ui, () -> {
+                        if (!visible || active != job || job.cancelled.get()) return;
+                        dualProgress = progress;
+                        renderDual();
+                    }));
+            job.deliver(ui, () -> {
+                if (!visible || active != job || job.cancelled.get()) return;
+                updateDual(scenario, comparison);
+            });
+        } catch (RuntimeException | LinkageError unavailable) {
+            sample.close();
+            job.deliver(ui, () -> {
+                if (visible && active == job && !job.cancelled.get()) {
+                    updateDual(scenario, new DualAsr.Comparison(DualAsr.End.FAILED, java.util.List.of()));
+                }
+            });
+        }
+    }
+
+    private void updateDual(LabScore.Scenario scenario, DualAsr.Comparison comparison) {
+        dualEndings.merge(comparison.end(), 1L, Long::sum);
+        VoiceExperiment.Observation raw = null, zipformer = null;
+        for (var output : comparison.results()) {
+            var row = output.row();
+            int lane = row.lane().ordinal();
+            var scores = statsRow(scenario, lane);
+            scores.add(row);
+            scores.dual.add(scenario, output);
+            lastResults[lane] = row.result();
+            lastExperiments[lane] = row;
+            if (row.lane() == VoiceExperiment.Lane.DUAL_VOSK) raw = row;
+            else zipformer = row;
+        }
+        if (raw != null && zipformer != null) statsRow(scenario, zipformer.lane().ordinal()).pair.add(raw, zipformer);
+        message = switch (comparison.end()) {
+            case COMPLETE -> "Парное сравнение завершено.";
+            case CANCELLED -> "Сравнение остановлено.";
+            case THERMAL_LIMIT -> "Сравнение остановлено из-за теплового состояния устройства.";
+            case TIME_LIMIT -> "Достигнут лимит времени сравнения.";
+            case FAILED -> "Ошибка при запуске или декодировании Dual ASR.";
+        };
+    }
+
+    private void renderDual() {
+        boolean comparing = active != null && active.dual;
+        dualBar.setVisibility(comparing ? View.VISIBLE : View.GONE);
+        dualStatus.setVisibility(comparing ? View.VISIBLE : View.GONE);
+        cancelDual.setVisibility(comparing ? View.VISIBLE : View.GONE);
+        cancelDual.setEnabled(comparing && !active.cancelled.get());
+        if (comparing) {
+            dualBar.setProgress(dualProgress);
+            dualStatus.setText(getString(R.string.dual_asr_progress, dualProgress));
+        }
     }
 
     String recognizeLocal(PcmClip clip, java.util.function.BooleanSupplier cancelled) throws Exception {
@@ -819,7 +932,7 @@ public class CloudLabActivity extends Activity {
         var audio = reviewAudio;
         reviewAudio = null;
         dropReviewAudio();
-        var job = new Run(new CloudClient(origin.getText().toString().strip(), gatewayToken, timer));
+        var job = new Run(new CloudClient(origin.getText().toString().strip(), gatewayToken, timer), false);
         active = job;
         message = "Облачная сверка…";
         worker.execute(() -> {
@@ -931,7 +1044,7 @@ public class CloudLabActivity extends Activity {
             startTestSeriesIfNeeded();
             endDialogue(ContextualDialogue.End.BACKGROUND);
             pendingReport = DiagnosticReport.create(stats, testSeries,
-                    INTENT_THRESHOLDS[intentThreshold.getSelectedItemPosition()], dialogue.trace(), micStats);
+                    INTENT_THRESHOLDS[intentThreshold.getSelectedItemPosition()], dialogue.trace(), micStats, dualEndings);
             var file = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
                     .putExtra(Intent.EXTRA_TITLE, "jarvis-voice-diagnostics.json");
@@ -1048,6 +1161,7 @@ public class CloudLabActivity extends Activity {
         reviewCloud.setVisibility(needsCloudReview() ? View.VISIBLE : View.GONE);
         reviewCloud.setEnabled(canReviewCloud());
         renderDialogue();
+        renderDual();
         condition.setEnabled(!busy && clip == null);
         seriesEnvironment.setEnabled(!busy && clip == null && testSeries == null);
         seriesSpeech.setEnabled(!busy && clip == null && testSeries == null);
@@ -1124,6 +1238,9 @@ public class CloudLabActivity extends Activity {
                 if (data.pair.completed + data.pair.failed > 0) summary.append(String.format(Locale.ROOT,
                         "Парно · меньше ошибок %d · столько же %d · больше %d · сбой %d\n",
                         data.pair.wordErrorsImproved, data.pair.wordErrorsTied, data.pair.wordErrorsWorse, data.pair.failed));
+                if (data.dual.evaluated > 0) summary.append(String.format(Locale.ROOT,
+                        "Dual ASR · верные решения %d/%d · защитные отказы %d/%d\n",
+                        data.dual.correct, data.dual.evaluated, data.dual.guardRejected, data.dual.guardTrials));
                 if (data.mocked > 0) summary.append("Имитация API, без оценки точности: ").append(data.mocked).append('\n');
                 if (data.failures > 0) summary.append("Ошибки: ").append(data.failures).append(' ')
                         .append(errorText(data.recentFailure)).append('\n');
