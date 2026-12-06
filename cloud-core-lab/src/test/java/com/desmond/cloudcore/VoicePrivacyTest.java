@@ -24,8 +24,8 @@ public class VoicePrivacyTest {
         var stats = new EnumMap<LabScore.Scenario, TrialStats[]>(LabScore.Scenario.class);
         stats.put(scenario, profiles);
         var series = TestSeries.start(TestSeries.Environment.UNCONFIRMED, TestSeries.Speech.QUIET, 3);
-        String exported = DiagnosticReport.create(stats, series, 85, new ContextualDialogue().trace(), new VoiceMetrics.Mic(), java.util.Map.of());
-        assertEquals(exported, DiagnosticReport.create(stats, series, 85, new ContextualDialogue().trace(), new VoiceMetrics.Mic(), java.util.Map.of()));
+        String exported = DiagnosticReport.create(stats, series, 85, new ContextualDialogue().trace(), new VoiceMetrics.Mic(), java.util.Map.of(), null);
+        assertEquals(exported, DiagnosticReport.create(stats, series, 85, new ContextualDialogue().trace(), new VoiceMetrics.Mic(), java.util.Map.of(), null));
         assertFalse(exported.contains(sentinel));
         assertFalse(exported.contains("Секретная"));
         assertFalse(exported.contains("секретная"));
@@ -63,9 +63,9 @@ public class VoicePrivacyTest {
         lanes[0].add(TrialRunner.Result.recognized(null, texts.get(0),
                 30, cloud, EngineTestLibrary.ENGINE, 85, scenario));
         String export = DiagnosticReport.create(stats,
-                TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 5), 85, new ContextualDialogue().trace(), new VoiceMetrics.Mic(), java.util.Map.of());
+                TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 5), 85, new ContextualDialogue().trace(), new VoiceMetrics.Mic(), java.util.Map.of(), null);
         var root = new JSONObject(export);
-        assertEquals(9, root.getInt("schemaVersion"));
+        assertEquals(10, root.getInt("schemaVersion"));
         var row = root.getJSONArray("rows").getJSONObject(0);
         assertEquals(1, row.getInt("asrMock"));
         for (int i = 0; i < 3; i++) {
@@ -91,7 +91,7 @@ public class VoicePrivacyTest {
         var lanes = new TrialStats[VoiceExperiment.Lane.values().length];
         lanes[0] = data;
         var series = TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 7);
-        String report = DiagnosticReport.create(java.util.Map.of(scenario, lanes), series, 85, dialogue.trace(), new VoiceMetrics.Mic(), java.util.Map.of());
+        String report = DiagnosticReport.create(java.util.Map.of(scenario, lanes), series, 85, dialogue.trace(), new VoiceMetrics.Mic(), java.util.Map.of(), null);
         var row = new JSONObject(report).getJSONArray("rows").getJSONObject(0);
         var semantic = row.getJSONArray("intentProfiles").getJSONObject(3);
         assertEquals(2, semantic.getInt("correct")); // Historical Intent Accuracy projects both outcomes to NONE.
@@ -136,7 +136,7 @@ public class VoicePrivacyTest {
         var lanes = new TrialStats[VoiceExperiment.Lane.values().length];
         lanes[0] = stats;
         String report = DiagnosticReport.create(java.util.Map.of(scenario, lanes),
-                TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 7), 85, dialogue.trace(), new VoiceMetrics.Mic(), java.util.Map.of());
+                TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 7), 85, dialogue.trace(), new VoiceMetrics.Mic(), java.util.Map.of(), null);
         assertFalse(report.contains("секретную"));
         assertFalse(report.contains(semanticText));
         assertFalse(report.contains("SMART_INBOX"));
@@ -171,7 +171,7 @@ public class VoicePrivacyTest {
         var lanes = new TrialStats[VoiceExperiment.Lane.values().length];
         lanes[0] = data;
         var series = TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 6);
-        String export = DiagnosticReport.create(java.util.Map.of(scenario, lanes), series, 85, new ContextualDialogue().trace(), new VoiceMetrics.Mic(), java.util.Map.of());
+        String export = DiagnosticReport.create(java.util.Map.of(scenario, lanes), series, 85, new ContextualDialogue().trace(), new VoiceMetrics.Mic(), java.util.Map.of(), null);
         var row = new JSONObject(export).getJSONArray("rows").getJSONObject(0);
         assertEquals(1, row.getInt("asrExact"));
         assertEquals(1, row.getJSONObject("asrGrammar").getInt("AGREEMENT_MISMATCH"));

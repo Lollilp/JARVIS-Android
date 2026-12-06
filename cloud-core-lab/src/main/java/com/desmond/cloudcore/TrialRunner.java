@@ -14,7 +14,7 @@ final class TrialRunner {
     }
 
     enum Error {
-        CONFIG, OFFLINE, TIMEOUT, AUTH, BUDGET, RATE, API, RESPONSE, LOCAL
+        CONFIG, OFFLINE, TIMEOUT, AUTH, BUDGET, RATE, API, RESPONSE, LOCAL, ASR_RESOURCE
     }
 
     static final class CloudFailure extends Exception {

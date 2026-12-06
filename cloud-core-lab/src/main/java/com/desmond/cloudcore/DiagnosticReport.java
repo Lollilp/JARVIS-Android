@@ -8,8 +8,8 @@ import org.json.JSONObject;
 /** Explicit allowlist of numeric aggregates and fixed, application-defined enum identifiers. */
 final class DiagnosticReport {
     static String create(Map<LabScore.Scenario, TrialStats[]> stats, TestSeries series, int fuzzyThreshold,
-                         ContextualDialogue.Trace trace, VoiceMetrics.Mic mic, Map<DualAsr.End, Long> dualEndings)
-            throws JSONException {
+                         ContextualDialogue.Trace trace, VoiceMetrics.Mic mic, Map<DualAsr.End, Long> dualEndings,
+                         RuntimeTelemetry.Report runtime) throws JSONException {
         var rows = new JSONArray();
         long revision = 0;
         for (var scenario : LabScore.Scenario.values()) {
@@ -24,11 +24,12 @@ final class DiagnosticReport {
             }
         }
         long dualRevisions = dualEndings.values().stream().mapToLong(Long::longValue).sum();
+        long runtimeRevision = runtimeRevision(runtime);
         var report = new JSONObject()
-                .put("schemaVersion", 9)
-                .put("appVersion", "0.2.2")
+                .put("schemaVersion", 10)
+                .put("appVersion", "0.2.3")
                 .put("seriesId", series.id().toString())
-                .put("snapshotRevision", revision + trace.revision() + mic.recordings + dualRevisions)
+                .put("snapshotRevision", revision + trace.revision() + mic.recordings + dualRevisions + runtimeRevision)
                 .put("conditions", new JSONObject().put("environment", series.environment().name())
                         .put("speech", series.speech().name()))
                 .put("libraryVersion", series.libraryVersion())
@@ -37,6 +38,7 @@ final class DiagnosticReport {
         if (trace.revision() > 0) report.put("dialogueTimeline", timeline(trace));
         if (mic.recordings > 0) report.put("micCapture", mic(mic));
         if (!dualEndings.isEmpty()) report.put("dualAsrEndings", counts(dualEndings));
+        if (runtimeRevision > 0) report.put("adaptiveAsr", adaptive(runtime));
         return report.toString(2) + "\n";
     }
 
@@ -100,6 +102,40 @@ final class DiagnosticReport {
                     .put("trialsWithLowerCommand", data.lowerCommands);
         }
         return row;
+    }
+
+    private static long runtimeRevision(RuntimeTelemetry.Report report) {
+        if (report == null) return 0;
+        var lifecycle = report.lifecycle();
+        return lifecycle.openAttempts() + lifecycle.loads() + lifecycle.loadFailures() + lifecycle.recognitions()
+                + lifecycle.signals().values().stream().mapToLong(Long::longValue).sum()
+                + report.requests().outcomes.values().stream().mapToLong(Long::longValue).sum()
+                + report.preloads().processCpu.count;
+    }
+
+    private static JSONObject adaptive(RuntimeTelemetry.Report report) throws JSONException {
+        var lifecycle = report.lifecycle();
+        return new JSONObject().put("state", lifecycle.state().name())
+                .put("openAttempts", lifecycle.openAttempts()).put("loads", lifecycle.loads())
+                .put("loadFailures", lifecycle.loadFailures()).put("decodeFailures", lifecycle.decodeFailures())
+                .put("preloadLoads", lifecycle.preloadLoads()).put("loadMsTotal", lifecycle.loadMsTotal())
+                .put("recognitions", lifecycle.recognitions()).put("reuses", lifecycle.reuses())
+                .put("reuseGapMsTotal", lifecycle.reuseGapMsTotal()).put("releasedResidencyMsTotal", lifecycle.residentMsTotal())
+                .put("releasedResidencyMsMax", lifecycle.residentMsMax())
+                .put("releases", counts(lifecycle.releases())).put("releaseSignals", counts(lifecycle.signals()))
+                .put("outcomes", counts(report.requests().outcomes))
+                .put("processingButtonToDecision", duration(report.requests().endToEnd))
+                .put("workerQueue", duration(report.requests().workerQueue))
+                .put("requestResources", resources(report.requests()))
+                .put("preloadResources", resources(report.preloads()));
+    }
+
+    private static JSONObject resources(RuntimeTelemetry data) throws JSONException {
+        return new JSONObject().put("processCpu", duration(data.processCpu))
+                .put("processPssSampledPeakKb", data.pssPeakKb).put("processPssSamples", data.pssSamples)
+                .put("thermalPeak", data.thermalPeak).put("chargeCounterSamples", data.chargeSamples)
+                .put("dischargeUah", data.chargeDeltaUah).put("energyCounterSamples", data.energySamples)
+                .put("dischargeNwh", data.energyDeltaNwh);
     }
 
     private static JSONObject dual(DualAsrMetrics data) throws JSONException {

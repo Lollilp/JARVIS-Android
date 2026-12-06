@@ -5,7 +5,7 @@ import java.util.function.Consumer;
 
 /** Executes local, paired comparisons on a single owned microphone buffer. */
 final class VoiceExperiment {
-    enum Selection { OFF, PCM, PCM_AND_NBEST, DUAL_ASR }
+    enum Selection { OFF, PCM, PCM_AND_NBEST, DUAL_ASR, LOCAL_ZIPFORMER }
 
     enum Lane {
         ORIGINAL("Vosk · исходный PCM"),
@@ -18,7 +18,9 @@ final class VoiceExperiment {
         NBEST("Vosk · первая из N-best"),
         EDGE_PADDED("Vosk · тишина по краям"),
         DUAL_VOSK("Dual ASR · Vosk"),
-        DUAL_ZIPFORMER("Dual ASR · Zipformer INT8");
+        DUAL_ZIPFORMER("Dual ASR · Zipformer INT8"),
+        LOCAL_ZIPFORMER("Local · Zipformer INT8"),
+        LOCAL_FALLBACK("Local · Vosk после сбоя Zipformer");
 
         final String title;
         Lane(String title) { this.title = title; }

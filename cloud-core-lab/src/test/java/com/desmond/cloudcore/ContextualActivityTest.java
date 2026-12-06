@@ -45,6 +45,15 @@ public class ContextualActivityTest {
         volatile CountDownLatch releaseReview;
         volatile CountDownLatch dualDecodeEntered;
         volatile CountDownLatch releaseDualDecode;
+        volatile CountDownLatch adaptiveDecodeEntered;
+        volatile CountDownLatch releaseAdaptiveDecode;
+        volatile boolean adaptiveFailure;
+        volatile boolean systemLowMemory;
+        volatile int adaptiveOpened, adaptiveClosed, localCalls;
+
+        @Override boolean lowMemory(android.content.Context context) {
+            return systemLowMemory;
+        }
 
         @Override TrialRunner.Cloud reviewTransport(CloudClient client) {
             return (pcm, variant) -> {
@@ -79,7 +88,27 @@ public class ContextualActivityTest {
             };
         }
 
+        @Override DualAsr.Session openAdaptiveZipformer(BooleanSupplier stopped) {
+            assertEquals(adaptiveOpened, adaptiveClosed);
+            adaptiveOpened++;
+            return new DualAsr.Session() {
+                @Override public String decode(PcmClip pcm, BooleanSupplier cancelled) throws Exception {
+                    if (releaseAdaptiveDecode != null) {
+                        adaptiveDecodeEntered.countDown();
+                        if (!releaseAdaptiveDecode.await(10, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException("Adaptive test ASR stalled");
+                        }
+                    }
+                    if (adaptiveFailure) throw new java.io.IOException("Simulated native decoder failure");
+                    return decoded;
+                }
+
+                @Override public void close() { adaptiveClosed++; }
+            };
+        }
+
         @Override String recognizeLocal(PcmClip clip, BooleanSupplier cancelled) throws Exception {
+            localCalls++;
             assertTrue(clip.length >= PcmClip.MIN_BYTES);
             localPcm = new byte[clip.length];
             clip.copyChunk(0, localPcm);
@@ -117,6 +146,7 @@ public class ContextualActivityTest {
         if (activity != null && activity.resumeAsr != null) activity.resumeAsr.countDown();
         if (activity != null && activity.releaseReview != null) activity.releaseReview.countDown();
         if (activity != null && activity.releaseDualDecode != null) activity.releaseDualDecode.countDown();
+        if (activity != null && activity.releaseAdaptiveDecode != null) activity.releaseAdaptiveDecode.countDown();
         if (controller != null) controller.close();
         ShadowAudioRecord.clearSource();
     }
@@ -325,7 +355,7 @@ public class ContextualActivityTest {
         assertEquals(550, padded.signal.durationMs - raw.signal.durationMs);
         assertEquals(1, padded.hybrid.local.get(HybridIntelligenceRouter.Disposition.ACCEPT).longValue());
         TestSeries series = field("testSeries");
-        var report = DiagnosticReport.create(table, series, 85, dialogue().trace(), capture, java.util.Map.of());
+        var report = DiagnosticReport.create(table, series, 85, dialogue().trace(), capture, java.util.Map.of(), null);
         assertFalse(report.contains("Джарвис, сообщения"));
         assertFalse(report.contains("джарвис без сообщений"));
         var json = new org.json.JSONObject(report);
@@ -358,7 +388,7 @@ public class ContextualActivityTest {
         assertEquals(1, vosk.dual.second.passes);
         assertEquals(100, (int) field("dualProgress"));
         TestSeries series = field("testSeries");
-        String report = DiagnosticReport.create(table, series, 85, dialogue().trace(), field("micStats"), field("dualEndings"));
+        String report = DiagnosticReport.create(table, series, 85, dialogue().trace(), field("micStats"), field("dualEndings"), null);
         assertFalse(report.contains("джарвис без сообщений"));
         var exported = new org.json.JSONObject(report);
         assertEquals(2, exported.getJSONObject("dualAsrEndings").getInt("COMPLETE"));
@@ -390,6 +420,150 @@ public class ContextualActivityTest {
         EnumMap<DualAsr.End, Long> endings = field("dualEndings");
         assertEquals(java.util.Map.of(DualAsr.End.CANCELLED, 1L), endings);
         assertEquals(android.view.View.GONE, bar.getVisibility());
+    }
+
+    @Test public void adaptiveActivityReusesZipformerAndFallsBackOnlyAfterTechnicalFailure() throws Exception {
+        selectAdaptive();
+        speak(LabScore.Scenario.NEGATION);
+        assertEquals(HybridIntelligenceRouter.Disposition.REJECT, hybrid().disposition());
+        speak(LabScore.Scenario.INBOX, "");
+        assertEquals(HybridIntelligenceRouter.Disposition.REJECT, hybrid().disposition());
+        assertEquals(1, activity.adaptiveOpened);
+        assertEquals(1, runtime().snapshot().reuses());
+        assertEquals(0, activity.localCalls);
+
+        activity.adaptiveFailure = true;
+        speak(LabScore.Scenario.INBOX);
+        assertEquals(1, activity.adaptiveClosed);
+        assertEquals(1, activity.localCalls);
+        assertEquals(HybridIntelligenceRouter.Disposition.ACCEPT, hybrid().disposition());
+        EnumMap<LabScore.Scenario, TrialStats[]> table = field("stats");
+        var inbox = table.get(LabScore.Scenario.INBOX);
+        assertEquals(1, inbox[VoiceExperiment.Lane.LOCAL_FALLBACK.ordinal()].done);
+        assertEquals(AdaptiveAsrRuntime.State.FAILED, runtime().snapshot().state());
+
+        activity.adaptiveFailure = false;
+        click("retryZip");
+        await(() -> !Boolean.TRUE.equals(field("zipPreloading")));
+        speak(LabScore.Scenario.CONTEXT_TIME_DATE);
+        speak(LabScore.Scenario.CONTEXT_SELECT_DATE);
+        assertEquals(ContextualDialogue.Event.RESOLVED, result().event());
+        assertEquals(2, activity.adaptiveOpened);
+        RuntimeTelemetry telemetry = field("runtimeTelemetry");
+        assertEquals(5, telemetry.endToEnd.count);
+        var series = (TestSeries) field("testSeries");
+        var report = DiagnosticReport.create(table, series, 85, dialogue().trace(),
+                field("micStats"), field("dualEndings"), new RuntimeTelemetry.Report(runtime().snapshot(),
+                        telemetry, field("preloadTelemetry")));
+        var json = new org.json.JSONObject(report).getJSONObject("adaptiveAsr");
+        assertEquals(2, json.getInt("loads"));
+        assertEquals(1, json.getJSONObject("outcomes").getInt("VOSK_FALLBACK"));
+        assertFalse(report.contains("джарвис без сообщений"));
+    }
+
+    @SuppressWarnings("deprecation")
+    @Test public void memoryPressureCancelsAnActiveDecodeAndRequiresAnExplicitReload() throws Exception {
+        selectAdaptive();
+        var pcm = startBlockedAdaptive();
+        activity.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW);
+        assertEquals(0, activity.adaptiveClosed);
+        finishBlockedAdaptive();
+        await(() -> runtime().snapshot().state() == AdaptiveAsrRuntime.State.SUSPENDED);
+        assertEquals(1, activity.adaptiveClosed);
+        assertEquals(0, activity.localCalls);
+        assertNull(hybrid());
+        assertEquals(0, pcm.sample(0));
+        click("retryZip");
+        await(() -> runtime().snapshot().state() == AdaptiveAsrRuntime.State.IDLE && !Boolean.TRUE.equals(field("zipPreloading")));
+        speak(LabScore.Scenario.INBOX);
+        assertEquals(2, activity.adaptiveOpened);
+        assertEquals(0, activity.localCalls);
+        assertEquals(HybridIntelligenceRouter.Disposition.ACCEPT, hybrid().disposition());
+    }
+
+    @Test public void platformMemoryQueryBlocksPreloadEvenWithoutATrimCallback() throws Exception {
+        activity.systemLowMemory = true;
+        Spinner selection = field("voiceExperiment");
+        selection.setSelection(VoiceExperiment.Selection.LOCAL_ZIPFORMER.ordinal());
+        idle();
+        await(() -> runtime().snapshot().state() == AdaptiveAsrRuntime.State.SUSPENDED
+                && !Boolean.TRUE.equals(field("zipPreloading")));
+        assertEquals(0, activity.adaptiveOpened);
+        speak(LabScore.Scenario.INBOX);
+        assertEquals(0, activity.localCalls);
+        assertEquals(HybridIntelligenceRouter.Disposition.REJECT, hybrid().disposition());
+        assertEquals(HybridIntelligenceRouter.Reason.LOCAL_ASR_ERROR, hybrid().reason());
+        activity.systemLowMemory = false;
+        click("retryZip");
+        await(() -> runtime().snapshot().state() == AdaptiveAsrRuntime.State.IDLE
+                && !Boolean.TRUE.equals(field("zipPreloading")));
+        assertEquals(1, activity.adaptiveOpened);
+    }
+
+    @Test public void screenOffAndBackgroundDiscardAnInFlightResultAndReleaseOnlyOnceEach() throws Exception {
+        selectAdaptive();
+        var pcm = startBlockedAdaptive();
+        android.content.BroadcastReceiver receiver = field("screenOff");
+        receiver.onReceive(activity, new android.content.Intent(android.content.Intent.ACTION_SCREEN_OFF));
+        controller.pause();
+        assertEquals(0, activity.adaptiveClosed);
+        finishBlockedAdaptive();
+        await(() -> runtime().snapshot().signals().containsKey(AdaptiveAsrRuntime.Release.SCREEN_OFF));
+        assertNull(hybrid());
+        assertEquals(1, activity.adaptiveClosed);
+        assertEquals(0, activity.localCalls);
+        assertEquals(0, pcm.sample(0));
+
+        controller.resume();
+        await(() -> runtime().snapshot().state() == AdaptiveAsrRuntime.State.IDLE && !Boolean.TRUE.equals(field("zipPreloading")));
+        startBlockedAdaptive();
+        controller.pause();
+        finishBlockedAdaptive();
+        await(() -> runtime().snapshot().signals().containsKey(AdaptiveAsrRuntime.Release.BACKGROUND));
+        assertEquals(2, activity.adaptiveClosed);
+        assertNull(hybrid());
+        controller.resume();
+    }
+
+    @Test public void cancelButtonDiscardsLateZipformerResultWithoutStartingVosk() throws Exception {
+        selectAdaptive();
+        var pcm = startBlockedAdaptive();
+        click("cancelZip");
+        assertEquals(0, activity.adaptiveClosed);
+        finishBlockedAdaptive();
+        await(() -> runtime().snapshot().state() == AdaptiveAsrRuntime.State.UNLOADED);
+        assertEquals(1, activity.adaptiveClosed);
+        assertEquals(0, activity.localCalls);
+        assertEquals(0, pcm.sample(0));
+        assertNull(hybrid());
+        RuntimeTelemetry telemetry = field("runtimeTelemetry");
+        assertEquals(1L, telemetry.outcomes.get(AdaptiveAsrRuntime.Outcome.CANCELLED).longValue());
+    }
+
+    private void selectAdaptive() throws Exception {
+        Spinner selection = field("voiceExperiment");
+        selection.setSelection(VoiceExperiment.Selection.LOCAL_ZIPFORMER.ordinal());
+        idle();
+        await(() -> runtime().snapshot().state() == AdaptiveAsrRuntime.State.IDLE && !Boolean.TRUE.equals(field("zipPreloading")));
+    }
+
+    private AdaptiveAsrRuntime runtime() { return field("adaptive"); }
+
+    private PcmClip startBlockedAdaptive() throws Exception {
+        activity.adaptiveDecodeEntered = new CountDownLatch(1);
+        activity.releaseAdaptiveDecode = new CountDownLatch(1);
+        record(LabScore.Scenario.INBOX);
+        PcmClip pcm = field("clip");
+        startDecoding(LabScore.Scenario.INBOX.reference, false);
+        assertTrue(activity.adaptiveDecodeEntered.await(5, TimeUnit.SECONDS));
+        idle();
+        return pcm;
+    }
+
+    private void finishBlockedAdaptive() throws Exception {
+        activity.releaseAdaptiveDecode.countDown();
+        await(() -> field("active") == null);
+        activity.releaseAdaptiveDecode = null;
     }
 
     private void configureReview() {

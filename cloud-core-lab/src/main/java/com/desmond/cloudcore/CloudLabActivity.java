@@ -2,8 +2,13 @@ package com.desmond.cloudcore;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
+import android.content.ComponentCallbacks2;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -31,9 +36,10 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Locale;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 
 public class CloudLabActivity extends Activity {
     private static final int MIC_PERMISSION = 1;
@@ -46,9 +52,24 @@ public class CloudLabActivity extends Activity {
     };
     private static final int[] INTENT_THRESHOLDS = {80, IntentEngine.DEFAULT_THRESHOLD, 90, 95};
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
     private final LocalVosk vosk = new LocalVosk();
+    private final AtomicLong zipEpoch = new AtomicLong();
+    private final AdaptiveAsrRuntime adaptive = new AdaptiveAsrRuntime(worker, SystemClock::elapsedRealtime,
+            this::openAdaptiveZipformer, () -> ui.post(this::renderRuntime));
+    private RuntimeTelemetry runtimeTelemetry = new RuntimeTelemetry(), preloadTelemetry = new RuntimeTelemetry();
+    private TrialRunner.Mode previousMode = TrialRunner.Mode.LOCAL;
+    private VoiceExperiment.Selection previousExperiment = VoiceExperiment.Selection.OFF;
+    private Button retryZip, cancelZip;
+    private TextView runtimeStatus;
+    private boolean zipPreloading, zipCancelPending;
+    private VoiceExperiment.Lane lastHybridLane;
+    private final BroadcastReceiver screenOff = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) leaveScreen(AdaptiveAsrRuntime.Release.SCREEN_OFF);
+        }
+    };
     private final EnumMap<LabScore.Scenario, TrialStats[]> stats = new EnumMap<>(LabScore.Scenario.class);
     private final TrialRunner.Result[] lastResults = new TrialRunner.Result[LANES.length];
     private final VoiceExperiment.Observation[] lastExperiments = new VoiceExperiment.Observation[LANES.length];
@@ -108,10 +129,11 @@ public class CloudLabActivity extends Activity {
     private static final class Run {
         final AtomicBoolean cancelled = new AtomicBoolean();
         final CloudClient cloud;
-        final boolean dual;
-        Run(CloudClient cloud, boolean dual) {
+        final boolean dual, zip;
+        Run(CloudClient cloud, boolean dual, boolean zip) {
             this.cloud = cloud;
             this.dual = dual;
+            this.zip = zip;
         }
         synchronized void deliver(Handler handler, Runnable update) {
             if (!cancelled.get()) handler.postAtTime(update, this, SystemClock.uptimeMillis());
@@ -133,12 +155,15 @@ public class CloudLabActivity extends Activity {
         scroll.addView(content);
         setContentView(scroll);
         label(content, "Запишите тестовую фразу до 10 секунд. Обработка начнётся после нажатия отдельной кнопки.");
-        mode = spinner(content, new String[]{"Local · Vosk", "Cloud · шлюз", "Compare · Vosk и шлюз"});
+        mode = spinner(content, new String[]{"Local · офлайн (Vosk по умолчанию)", "Cloud · шлюз", "Compare · Vosk и шлюз"});
         mode.setId(R.id.lab_mode);
         mode.setSaveEnabled(false);
         voiceExperiment = spinner(content, new String[]{"Штатный PCM · без экспериментов",
-                "Сравнить PCM: громкость, шум, края", "То же сравнение и N-best Vosk", "Dual ASR · Vosk и Zipformer INT8"});
+                "Сравнить PCM: громкость, шум, края", "То же сравнение и N-best Vosk", "Dual ASR · Vosk и Zipformer INT8", "Local Zipformer INT8 · эксперимент"});
         voiceExperiment.setSaveEnabled(false);
+        runtimeStatus = label(content, "");
+        retryZip = button(content, "Загрузить Zipformer", view -> preloadZip(true));
+        cancelZip = button(content, "Остановить Zipformer", view -> cancelZip());
         useContext = new CheckBox(this);
         useContext.setText(R.string.hybrid_opt_in);
         useContext.setSaveEnabled(false);
@@ -234,6 +259,11 @@ public class CloudLabActivity extends Activity {
         export = button(content, "Сохранить обезличенный отчёт JSON", view -> exportReport());
         clear = button(content, "Отменить и очистить", view -> {
             discard(ContextualDialogue.End.MANUAL_RESET);
+            zipEpoch.incrementAndGet();
+            zipPreloading = zipCancelPending = false;
+            worker.execute(adaptive::reset);
+            runtimeTelemetry = new RuntimeTelemetry();
+            preloadTelemetry = new RuntimeTelemetry();
             dialogue.clearHistory();
             stats.clear();
             dualEndings.clear();
@@ -251,12 +281,7 @@ public class CloudLabActivity extends Activity {
         counters = label(content, "");
         var callback = new android.widget.AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                if ((parent == mode || parent == voiceExperiment) && !contextAvailable()) {
-                    endDialogue(ContextualDialogue.End.MODE_CHANGED);
-                    lastContextual = null;
-                    lastHybrid = null;
-                    dropReviewAudio();
-                }
+                if (parent == mode || parent == voiceExperiment) syncSelection();
                 render();
             }
             @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
@@ -303,30 +328,80 @@ public class CloudLabActivity extends Activity {
         return button;
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        var filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, filter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(screenOff, filter);
+    }
+
     @Override protected void onResume() {
         super.onResume();
         visible = true;
+        if (zipSelected()) preloadZip(false);
         render();
     }
 
     @Override protected void onPause() {
-        visible = false;
-        if (tokenDialog != null) tokenDialog.dismiss();
-        discard(ContextualDialogue.End.BACKGROUND);
-        message = "";
+        leaveScreen(AdaptiveAsrRuntime.Release.BACKGROUND);
         super.onPause();
     }
 
+    private void leaveScreen(AdaptiveAsrRuntime.Release reason) {
+        if (!visible) return;
+        visible = false;
+        if (tokenDialog != null) tokenDialog.dismiss();
+        if (zipSelected()) invalidateZip(reason, true);
+        discard(ContextualDialogue.End.BACKGROUND);
+        message = "";
+    }
+
     @Override protected void onStop() {
+        unregisterReceiver(screenOff);
         gatewayToken = "";
         super.onStop();
     }
 
+    @SuppressWarnings("deprecation")
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+                || level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) handleMemoryPressure();
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override public void onLowMemory() {
+        super.onLowMemory();
+        handleMemoryPressure();
+    }
+
+    private void handleMemoryPressure() {
+        if (destroyed.get()) return;
+        if (active != null && active.zip && !active.cancelled.get()) {
+            active.cancel(ui);
+            runtimeTelemetry.outcomes.merge(AdaptiveAsrRuntime.Outcome.RESOURCE_LIMIT, 1L, Long::sum);
+        }
+        if (zipSelected()) {
+            endDialogue(ContextualDialogue.End.REFUSED);
+            dropReviewAudio();
+            message = "Zipformer остановлен из-за нехватки памяти.";
+        }
+        invalidateZip(AdaptiveAsrRuntime.Release.MEMORY, true);
+        render();
+    }
+
     @Override protected void onDestroy() {
         destroyed.set(true);
-        worker.execute(vosk::close);
+        zipEpoch.incrementAndGet();
+        worker.execute(() -> {
+            try {
+                adaptive.release(AdaptiveAsrRuntime.Release.DESTROYED);
+                vosk.close();
+            } finally {
+                timer.shutdown();
+            }
+        });
         worker.shutdown();
-        timer.shutdown();
         super.onDestroy();
     }
 
@@ -566,6 +641,7 @@ public class CloudLabActivity extends Activity {
     private void clearLastTrial() {
         dropReviewAudio();
         lastHybrid = null;
+        lastHybridLane = null;
         if (transcriptDialog != null) transcriptDialog.dismiss();
         audioDiagnostics = null;
         lastCaptureTiming = null;
@@ -685,17 +761,19 @@ public class CloudLabActivity extends Activity {
         int index = variant.getSelectedItemPosition();
         var chosen = index == profiles.length ? profiles : new TrialRunner.Variant[]{profiles[index]};
         int threshold = INTENT_THRESHOLDS[intentThreshold.getSelectedItemPosition()];
-        var experiment = selected == TrialRunner.Mode.LOCAL
-                ? VoiceExperiment.Selection.values()[voiceExperiment.getSelectedItemPosition()]
-                : VoiceExperiment.Selection.OFF;
+        var experiment = selectedExperiment();
         var client = new CloudClient(origin.getText().toString().strip(), gatewayToken, timer);
         boolean dual = experiment == VoiceExperiment.Selection.DUAL_ASR;
+        boolean zip = experiment == VoiceExperiment.Selection.LOCAL_ZIPFORMER;
+        if (zip) zipCancelPending = false;
+        long scope = zipEpoch.get();
+        long requestedAt = SystemClock.elapsedRealtime();
         boolean alternateOrder = zipformerFirst;
         if (dual) {
             zipformerFirst = !zipformerFirst;
             dualProgress = 0;
         }
-        Run job = new Run(client, dual);
+        Run job = new Run(client, dual, zip);
         active = job;
         lastScenario = scenario;
         PcmClip sample = clip;
@@ -717,11 +795,16 @@ public class CloudLabActivity extends Activity {
             try {
                 if (dual) {
                     compareEngines(job, sample, alternateOrder, scenario, engine, threshold);
+                } else if (zip) {
+                    runAdaptive(job, sample, scope, requestedAt, scenario, engine, threshold, dialogCapture, cloudReview);
                 } else if (experiment == VoiceExperiment.Selection.OFF) {
                     TrialRunner.run(selected, chosen, scenario, sample,
                             pcm -> recognizeLocal(pcm, job.cancelled::get),
                             client, engine, threshold, job.cancelled::get, result -> job.deliver(ui, () -> {
-                                if (visible && active == job && !job.cancelled.get()) update(scenario, result, dialogCapture, cloudReview);
+                                if (visible && active == job && !job.cancelled.get()) {
+                                    update(scenario, result, dialogCapture, cloudReview,
+                                            VoiceExperiment.Lane.forVariant(result.variant()));
+                                }
                             }));
                 } else {
                     var comparison = new ArrayList<VoiceExperiment.Observation>();
@@ -748,13 +831,211 @@ public class CloudLabActivity extends Activity {
                 ui.post(() -> {
                     if (active != job) return;
                     active = null;
-                    if (visible && job.cancelled.get()) message = job.dual ? "Сравнение остановлено." : "Сеанс очищен.";
-                    else if (visible && !job.dual) message = "Проба завершена.";
+                    if (visible && !job.zip) {
+                        if (job.cancelled.get()) message = job.dual ? "Сравнение остановлено." : "Сеанс очищен.";
+                        else if (!job.dual) message = "Проба завершена.";
+                    }
                     render();
                 });
             }
         });
         render();
+    }
+
+    private void syncSelection() {
+        var mode = selectedMode();
+        var experiment = selectedExperiment();
+        if (mode == previousMode && experiment == previousExperiment) return;
+        boolean leavingZip = previousExperiment == VoiceExperiment.Selection.LOCAL_ZIPFORMER;
+        previousMode = mode;
+        previousExperiment = experiment;
+        endDialogue(ContextualDialogue.End.MODE_CHANGED);
+        lastContextual = null;
+        lastHybrid = null;
+        lastHybridLane = null;
+        dropReviewAudio();
+        if (leavingZip) invalidateZip(AdaptiveAsrRuntime.Release.MODE_CHANGED, false);
+        if (visible && zipSelected()) preloadZip(false);
+    }
+
+    DualAsr.Session openAdaptiveZipformer(BooleanSupplier stopped) throws Exception {
+        if (stopped.getAsBoolean()) throw new IOException("Zipformer opening cancelled");
+        vosk.close();
+        if (stopped.getAsBoolean()) throw new IOException("Zipformer opening cancelled");
+        return new LocalZipformer(getAssets());
+    }
+
+    private void preloadZip(boolean retry) {
+        if (!visible || !zipSelected() || zipPreloading || (active != null && !active.cancelled.get())) return;
+        var state = adaptive.snapshot().state();
+        if (retry && state != AdaptiveAsrRuntime.State.FAILED && state != AdaptiveAsrRuntime.State.SUSPENDED
+                && state != AdaptiveAsrRuntime.State.UNLOADED) return;
+        zipCancelPending = false;
+        zipPreloading = true;
+        long scope = zipEpoch.get();
+        worker.execute(() -> {
+            BooleanSupplier stopped = () -> destroyed.get() || zipEpoch.get() != scope;
+            try {
+                if (stopped.getAsBoolean() || (!retry && adaptive.snapshot().state() != AdaptiveAsrRuntime.State.UNLOADED)) return;
+                var context = getApplicationContext();
+                if (lowMemory(context)) {
+                    adaptive.release(AdaptiveAsrRuntime.Release.MEMORY);
+                    vosk.close();
+                    return;
+                }
+                var monitor = new VoiceLoadMonitor(context, timer);
+                if (monitor.tooHot()) {
+                    ui.post(() -> {
+                        if (visible && zipEpoch.get() == scope) {
+                            message = "Загрузка Zipformer отложена из-за нагрева.";
+                            render();
+                        }
+                    });
+                    return;
+                }
+                var before = RuntimeTelemetry.Energy.read(context);
+                var sample = monitor.start();
+                DualAsr.Load load;
+                try {
+                    adaptive.preload(stopped, monitor::tooHot, retry);
+                } finally {
+                    load = sample.finish();
+                }
+                var after = RuntimeTelemetry.Energy.read(context);
+                ui.post(() -> {
+                    if (visible && zipEpoch.get() == scope) preloadTelemetry.addLoad(load, before, after);
+                });
+            } finally {
+                ui.post(() -> {
+                    if (zipEpoch.get() != scope) return;
+                    zipPreloading = false;
+                    renderRuntime();
+                });
+            }
+        });
+        renderRuntime();
+    }
+
+    private void invalidateZip(AdaptiveAsrRuntime.Release reason, boolean releaseVosk) {
+        zipEpoch.incrementAndGet();
+        zipPreloading = false;
+        zipCancelPending = reason == AdaptiveAsrRuntime.Release.CANCELLED;
+        long scope = zipEpoch.get();
+        worker.execute(() -> {
+            try {
+                adaptive.release(reason);
+                if (releaseVosk) vosk.close();
+            } finally {
+                if (reason == AdaptiveAsrRuntime.Release.CANCELLED) ui.post(() -> {
+                    if (zipEpoch.get() != scope) return;
+                    zipCancelPending = false;
+                    if (visible && zipSelected()) message = "Zipformer остановлен.";
+                    render();
+                });
+            }
+        });
+    }
+
+    private void cancelZip() {
+        if (zipCancelPending) return;
+        if (active != null && active.zip && !active.cancelled.get()) {
+            active.cancel(ui);
+            runtimeTelemetry.outcomes.merge(AdaptiveAsrRuntime.Outcome.CANCELLED, 1L, Long::sum);
+            endDialogue(ContextualDialogue.End.MANUAL_RESET);
+            dropReviewAudio();
+        }
+        invalidateZip(AdaptiveAsrRuntime.Release.CANCELLED, true);
+        message = "Остановка Zipformer…";
+        render();
+    }
+
+    private void runAdaptive(Run job, PcmClip pcm, long scope, long requestedAt, LabScore.Scenario scenario,
+                             IntentEngine engine, int threshold, DialogueCapture capture, boolean cloudReview) {
+        BooleanSupplier stopped = () -> job.cancelled.get() || zipEpoch.get() != scope || destroyed.get();
+        try (pcm) {
+            if (stopped.getAsBoolean()) return;
+            long began = SystemClock.elapsedRealtime();
+            var context = getApplicationContext();
+            var monitor = new VoiceLoadMonitor(context, timer);
+            var before = RuntimeTelemetry.Energy.read(context);
+            var sample = monitor.start();
+            AdaptiveAsrRuntime.Result response;
+            DualAsr.Load load;
+            try {
+                if (lowMemory(context)) {
+                    adaptive.release(AdaptiveAsrRuntime.Release.MEMORY);
+                    vosk.close();
+                }
+                response = adaptive.decode(pcm, buffer -> recognizeLocal(buffer, stopped), stopped,
+                        () -> monitor.tooHot() || SystemClock.elapsedRealtime() - requestedAt >= DualAsr.LIMIT_MS);
+                if (!stopped.getAsBoolean() && response.text() != null && lowMemory(context)) {
+                    adaptive.release(AdaptiveAsrRuntime.Release.MEMORY);
+                    vosk.close();
+                    response = new AdaptiveAsrRuntime.Result(null, AdaptiveAsrRuntime.Outcome.RESOURCE_LIMIT);
+                }
+            } finally {
+                load = sample.finish();
+            }
+            var decoded = response;
+            if (stopped.getAsBoolean() || decoded.outcome() == AdaptiveAsrRuntime.Outcome.CANCELLED) return;
+            long elapsed = SystemClock.elapsedRealtime() - began;
+            var after = RuntimeTelemetry.Energy.read(context);
+            boolean fallback = decoded.outcome() == AdaptiveAsrRuntime.Outcome.VOSK_FALLBACK;
+            var lane = fallback ? VoiceExperiment.Lane.LOCAL_FALLBACK : VoiceExperiment.Lane.LOCAL_ZIPFORMER;
+            var result = decoded.text() == null ? TrialRunner.Result.failed(null,
+                    decoded.outcome() == AdaptiveAsrRuntime.Outcome.RESOURCE_LIMIT ? TrialRunner.Error.ASR_RESOURCE : TrialRunner.Error.LOCAL,
+                    elapsed) : TrialRunner.Result.recognized(null, decoded.text(), elapsed, null, engine, threshold, scenario);
+            job.deliver(ui, () -> {
+                if (!visible || active != job || stopped.getAsBoolean()) return;
+                runtimeTelemetry.outcomes.merge(decoded.outcome(), 1L, Long::sum);
+                runtimeTelemetry.workerQueue.add(began - requestedAt);
+                runtimeTelemetry.addLoad(load, before, after);
+                update(scenario, result, capture, cloudReview, lane);
+                runtimeTelemetry.endToEnd.add(SystemClock.elapsedRealtime() - requestedAt);
+                message = switch (decoded.outcome()) {
+                    case ZIPFORMER -> "Проба завершена · Zipformer.";
+                    case VOSK_FALLBACK -> "Проба завершена · Vosk после технического сбоя Zipformer.";
+                    case RESOURCE_LIMIT -> "Лимит ресурсов. Zipformer освобождён.";
+                    default -> "Ошибка локальной обработки.";
+                };
+            });
+        }
+    }
+
+    boolean lowMemory(Context context) {
+        try {
+            var manager = context.getSystemService(ActivityManager.class);
+            if (manager != null) {
+                var info = new ActivityManager.MemoryInfo();
+                manager.getMemoryInfo(info);
+                return info.lowMemory;
+            }
+        } catch (RuntimeException unavailable) { /* The pressure callbacks remain active. */ }
+        return false;
+    }
+
+    private void renderRuntime() {
+        if (!visible || runtimeStatus == null) return;
+        boolean show = zipSelected();
+        var state = adaptive.snapshot().state();
+        runtimeStatus.setVisibility(show ? View.VISIBLE : View.GONE);
+        boolean loading = zipPreloading || state == AdaptiveAsrRuntime.State.LOADING;
+        boolean decoding = active != null && active.zip;
+        cancelZip.setVisibility(show && (loading || decoding) ? View.VISIBLE : View.GONE);
+        cancelZip.setEnabled(!zipCancelPending && (!decoding || !active.cancelled.get()));
+        retryZip.setVisibility(show && !loading && !decoding && state != AdaptiveAsrRuntime.State.RELEASING
+                ? View.VISIBLE : View.GONE);
+        retryZip.setEnabled(state == AdaptiveAsrRuntime.State.FAILED || state == AdaptiveAsrRuntime.State.SUSPENDED
+                || state == AdaptiveAsrRuntime.State.UNLOADED);
+        runtimeStatus.setText(switch (loading ? AdaptiveAsrRuntime.State.LOADING : state) {
+            case UNLOADED -> "Zipformer · модель освобождена";
+            case LOADING -> "Zipformer · загрузка";
+            case READY, IDLE -> "Zipformer · готов, модель в памяти";
+            case DECODING -> "Zipformer · декодирование";
+            case RELEASING -> "Zipformer · освобождение";
+            case FAILED -> "Zipformer · технический сбой, доступен Vosk";
+            case SUSPENDED -> "Zipformer · остановлен из-за ресурсов";
+        });
     }
 
     DualAsr.Session openComparisonEngine(DualAsr.Engine engine, java.util.function.BooleanSupplier stopped) throws Exception {
@@ -841,8 +1122,9 @@ public class CloudLabActivity extends Activity {
         return vosk.recognize(getApplicationContext(), clip, cancelled);
     }
 
-    private void update(LabScore.Scenario scenario, TrialRunner.Result result, DialogueCapture captured, boolean cloudReview) {
-        int index = VoiceExperiment.Lane.forVariant(result.variant()).ordinal();
+    private void update(LabScore.Scenario scenario, TrialRunner.Result result, DialogueCapture captured,
+                        boolean cloudReview, VoiceExperiment.Lane lane) {
+        int index = lane.ordinal();
         var statsRow = statsRow(scenario, index);
         statsRow.add(result);
         if (result.variant() == null && audioDiagnostics != null) statsRow.signal.add(audioDiagnostics);
@@ -858,6 +1140,7 @@ public class CloudLabActivity extends Activity {
                 lastHybrid = HybridIntelligenceRouter.asrError();
             }
             statsRow.hybrid.local(scenario, result, lastHybrid);
+            lastHybridLane = lane;
             if (lastHybrid.disposition() != HybridIntelligenceRouter.Disposition.NEEDS_CLOUD) {
                 dropReviewAudio();
             } else if (reviewAudio != null) {
@@ -926,13 +1209,14 @@ public class CloudLabActivity extends Activity {
     private void startCloudReview() {
         if (!canReviewCloud()) return;
         var pending = lastHybrid;
+        var localLane = lastHybridLane;
         var scenario = lastScenario;
         var engine = intentEngine;
         var threshold = INTENT_THRESHOLDS[intentThreshold.getSelectedItemPosition()];
         var audio = reviewAudio;
         reviewAudio = null;
         dropReviewAudio();
-        var job = new Run(new CloudClient(origin.getText().toString().strip(), gatewayToken, timer), false);
+        var job = new Run(new CloudClient(origin.getText().toString().strip(), gatewayToken, timer), false, false);
         active = job;
         message = "Облачная сверка…";
         worker.execute(() -> {
@@ -942,7 +1226,7 @@ public class CloudLabActivity extends Activity {
                         result -> job.deliver(ui, () -> {
                             if (!visible || active != job || job.cancelled.get() || lastHybrid != pending) return;
                             lastHybrid = HybridIntelligenceRouter.confirm(pending, result);
-                            statsRow(scenario, VoiceExperiment.Lane.ORIGINAL.ordinal()).hybrid.cloud(result, lastHybrid);
+                            statsRow(scenario, localLane.ordinal()).hybrid.cloud(result, lastHybrid);
                             var cloud = result.cloud();
                             if (cloud != null && !cloud.mock()) reservedMicros = Math.max(reservedMicros, cloud.reservedMicros());
                         }));
@@ -1044,7 +1328,8 @@ public class CloudLabActivity extends Activity {
             startTestSeriesIfNeeded();
             endDialogue(ContextualDialogue.End.BACKGROUND);
             pendingReport = DiagnosticReport.create(stats, testSeries,
-                    INTENT_THRESHOLDS[intentThreshold.getSelectedItemPosition()], dialogue.trace(), micStats, dualEndings);
+                    INTENT_THRESHOLDS[intentThreshold.getSelectedItemPosition()], dialogue.trace(), micStats, dualEndings,
+                    new RuntimeTelemetry.Report(adaptive.snapshot(), runtimeTelemetry, preloadTelemetry));
             var file = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
                     .putExtra(Intent.EXTRA_TITLE, "jarvis-voice-diagnostics.json");
@@ -1107,9 +1392,17 @@ public class CloudLabActivity extends Activity {
         return TrialRunner.Mode.values()[mode.getSelectedItemPosition()];
     }
 
+    private VoiceExperiment.Selection selectedExperiment() {
+        return selectedMode() == TrialRunner.Mode.LOCAL
+                ? VoiceExperiment.Selection.values()[voiceExperiment.getSelectedItemPosition()]
+                : VoiceExperiment.Selection.OFF;
+    }
+
+    private boolean zipSelected() { return selectedExperiment() == VoiceExperiment.Selection.LOCAL_ZIPFORMER; }
+
     private boolean contextAvailable() {
         return selectedMode() == TrialRunner.Mode.LOCAL && intentEngine.libraryVersion >= 6
-                && voiceExperiment.getSelectedItemPosition() == VoiceExperiment.Selection.OFF.ordinal();
+                && (selectedExperiment() == VoiceExperiment.Selection.OFF || zipSelected());
     }
 
     private boolean contextEnabled() {
@@ -1150,7 +1443,7 @@ public class CloudLabActivity extends Activity {
         prompt.setText(scenario.reference.isEmpty() ? "Сохраняйте тишину." : "Фраза: «" + scenario.reference + "»");
         mode.setEnabled(!busy);
         voiceExperiment.setVisibility(cloud ? View.GONE : View.VISIBLE);
-        voiceExperiment.setEnabled(!busy && stats.isEmpty());
+        voiceExperiment.setEnabled(!busy && clip == null);
         useContext.setVisibility(contextAvailable() ? View.VISIBLE : View.GONE);
         useContext.setEnabled(!busy && clip == null && stats.isEmpty());
         boolean hybrid = contextEnabled();
@@ -1162,6 +1455,7 @@ public class CloudLabActivity extends Activity {
         reviewCloud.setEnabled(canReviewCloud());
         renderDialogue();
         renderDual();
+        renderRuntime();
         condition.setEnabled(!busy && clip == null);
         seriesEnvironment.setEnabled(!busy && clip == null && testSeries == null);
         seriesSpeech.setEnabled(!busy && clip == null && testSeries == null);
@@ -1332,7 +1626,8 @@ public class CloudLabActivity extends Activity {
             case RATE -> "Слишком много запросов в минуту.";
             case API -> "Ошибка шлюза или провайдера.";
             case RESPONSE -> "Некорректный ответ шлюза.";
-            case LOCAL -> "Ошибка локального Vosk.";
+            case LOCAL -> "Ошибка локального распознавания.";
+            case ASR_RESOURCE -> "Ограничение памяти, нагрева или времени локального ASR.";
         };
     }
 }
