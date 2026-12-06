@@ -117,7 +117,7 @@ public class HybridIntelligenceRouterTest {
 
     private TrialRunner.Result review(String text, boolean mock) {
         var scenario = LabScore.Scenario.SEMANTIC_INBOX;
-        return TrialRunner.Result.recognized(TrialRunner.Variant.NONE, LabScore.evaluate(scenario, text), 50,
-                new TrialRunner.CloudReplyTimes(mock, 5, 10, 0, false, 0), engine, 85);
+        return TrialRunner.Result.recognized(TrialRunner.Variant.NONE, text, 50,
+                new TrialRunner.CloudReplyTimes(mock, 5, 10, 0, false, 0), engine, 85, scenario);
     }
 }

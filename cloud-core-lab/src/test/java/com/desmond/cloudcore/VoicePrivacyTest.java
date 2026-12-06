@@ -18,14 +18,14 @@ public class VoicePrivacyTest {
         var profiles = new TrialStats[VoiceExperiment.Lane.values().length];
         profiles[0] = new TrialStats(scenario);
         String sentinel = "Секретная фраза и уникальный токен";
-        var recognized = TrialRunner.Result.recognized(null, LabScore.evaluate(scenario, sentinel),
-                510, null, EngineTestLibrary.ENGINE, 85);
+        var recognized = TrialRunner.Result.recognized(null, sentinel,
+                510, null, EngineTestLibrary.ENGINE, 85, scenario);
         profiles[0].add(recognized);
         var stats = new EnumMap<LabScore.Scenario, TrialStats[]>(LabScore.Scenario.class);
         stats.put(scenario, profiles);
         var series = TestSeries.start(TestSeries.Environment.UNCONFIRMED, TestSeries.Speech.QUIET, 3);
-        String exported = DiagnosticReport.create(stats, series, 85, new ContextualDialogue().trace());
-        assertEquals(exported, DiagnosticReport.create(stats, series, 85, new ContextualDialogue().trace()));
+        String exported = DiagnosticReport.create(stats, series, 85, new ContextualDialogue().trace(), new VoiceMetrics.Mic());
+        assertEquals(exported, DiagnosticReport.create(stats, series, 85, new ContextualDialogue().trace(), new VoiceMetrics.Mic()));
         assertFalse(exported.contains(sentinel));
         assertFalse(exported.contains("Секретная"));
         assertFalse(exported.contains("секретная"));
@@ -57,16 +57,15 @@ public class VoicePrivacyTest {
                 "Джарвис, не покажи новое сообщение", "Джарвис, покажи новое сообщение пожалуйста",
                 "Джарвис, покажи новое сообщение заряд батареи");
         for (String text : texts) {
-            var score = LabScore.evaluate(scenario, text);
-            lanes[0].add(TrialRunner.Result.recognized(null, score, 30, null, EngineTestLibrary.ENGINE, 85));
+            lanes[0].add(TrialRunner.Result.recognized(null, text, 30, null, EngineTestLibrary.ENGINE, 85, scenario));
         }
         var cloud = new TrialRunner.CloudReplyTimes(true, 0, 0, 0, false, 0);
-        lanes[0].add(TrialRunner.Result.recognized(null, LabScore.evaluate(scenario, texts.get(0)),
-                30, cloud, EngineTestLibrary.ENGINE, 85));
+        lanes[0].add(TrialRunner.Result.recognized(null, texts.get(0),
+                30, cloud, EngineTestLibrary.ENGINE, 85, scenario));
         String export = DiagnosticReport.create(stats,
-                TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 5), 85, new ContextualDialogue().trace());
+                TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 5), 85, new ContextualDialogue().trace(), new VoiceMetrics.Mic());
         var root = new JSONObject(export);
-        assertEquals(7, root.getInt("schemaVersion"));
+        assertEquals(8, root.getInt("schemaVersion"));
         var row = root.getJSONArray("rows").getJSONObject(0);
         assertEquals(1, row.getInt("asrMock"));
         for (int i = 0; i < 3; i++) {
@@ -85,14 +84,14 @@ public class VoicePrivacyTest {
         var engine = ContextualDialogueTest.activeV7();
         var dialogue = new ContextualDialogue();
         for (String heard : List.of("джарвис подскажи секретные сведения", scenario.reference)) {
-            var result = TrialRunner.Result.recognized(null, LabScore.evaluate(scenario, heard), 50, null, engine, 85);
+            var result = TrialRunner.Result.recognized(null, heard, 50, null, engine, 85, scenario);
             data.add(result);
             data.add(dialogue.turn(null, heard, result.intents()[3].decision(), 100));
         }
         var lanes = new TrialStats[VoiceExperiment.Lane.values().length];
         lanes[0] = data;
         var series = TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 7);
-        String report = DiagnosticReport.create(java.util.Map.of(scenario, lanes), series, 85, dialogue.trace());
+        String report = DiagnosticReport.create(java.util.Map.of(scenario, lanes), series, 85, dialogue.trace(), new VoiceMetrics.Mic());
         var row = new JSONObject(report).getJSONArray("rows").getJSONObject(0);
         var semantic = row.getJSONArray("intentProfiles").getJSONObject(3);
         assertEquals(2, semantic.getInt("correct")); // Historical Intent Accuracy projects both outcomes to NONE.
@@ -119,25 +118,25 @@ public class VoicePrivacyTest {
         var stats = new TrialStats(scenario);
         var dialogue = new ContextualDialogue();
         String protectedText = "дарвис открой секретную переписку";
-        var local = TrialRunner.Result.recognized(null, LabScore.evaluate(scenario, protectedText),
-                35, null, engine, 85);
+        var local = TrialRunner.Result.recognized(null, protectedText,
+                35, null, engine, 85, scenario);
         var context = dialogue.turn(null, protectedText, local.intents()[3].decision(), 0);
         stats.add(local);
         stats.hybrid.local(scenario, local, HybridIntelligenceRouter.route(local.intents(), context, true));
         String semanticText = scenario.reference;
-        var candidate = TrialRunner.Result.recognized(null, LabScore.evaluate(scenario, semanticText),
-                40, null, engine, 85);
+        var candidate = TrialRunner.Result.recognized(null, semanticText,
+                40, null, engine, 85, scenario);
         var pending = HybridIntelligenceRouter.route(candidate.intents(),
                 dialogue.turn(null, semanticText, candidate.intents()[3].decision(), 1), true);
         stats.add(candidate);
         stats.hybrid.local(scenario, candidate, pending);
-        var mock = TrialRunner.Result.recognized(TrialRunner.Variant.NONE, LabScore.evaluate(scenario, semanticText),
-                90, new TrialRunner.CloudReplyTimes(true, 3, 4, 0, false, 0), engine, 85);
+        var mock = TrialRunner.Result.recognized(TrialRunner.Variant.NONE, semanticText,
+                90, new TrialRunner.CloudReplyTimes(true, 3, 4, 0, false, 0), engine, 85, scenario);
         stats.hybrid.cloud(mock, HybridIntelligenceRouter.confirm(pending, mock));
         var lanes = new TrialStats[VoiceExperiment.Lane.values().length];
         lanes[0] = stats;
         String report = DiagnosticReport.create(java.util.Map.of(scenario, lanes),
-                TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 7), 85, dialogue.trace());
+                TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 7), 85, dialogue.trace(), new VoiceMetrics.Mic());
         assertFalse(report.contains("секретную"));
         assertFalse(report.contains(semanticText));
         assertFalse(report.contains("SMART_INBOX"));
@@ -167,12 +166,12 @@ public class VoicePrivacyTest {
         var engine = SemanticProfileTest.activeV6();
         String allowed = "джарвис покажи новое сообщение";
         for (String transcript : List.of(scenario.reference, allowed)) {
-            data.add(TrialRunner.Result.recognized(null, LabScore.evaluate(scenario, transcript), 12, null, engine, 85));
+            data.add(TrialRunner.Result.recognized(null, transcript, 12, null, engine, 85, scenario));
         }
         var lanes = new TrialStats[VoiceExperiment.Lane.values().length];
         lanes[0] = data;
         var series = TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 6);
-        String export = DiagnosticReport.create(java.util.Map.of(scenario, lanes), series, 85, new ContextualDialogue().trace());
+        String export = DiagnosticReport.create(java.util.Map.of(scenario, lanes), series, 85, new ContextualDialogue().trace(), new VoiceMetrics.Mic());
         var row = new JSONObject(export).getJSONArray("rows").getJSONObject(0);
         assertEquals(1, row.getInt("asrExact"));
         assertEquals(1, row.getJSONObject("asrGrammar").getInt("AGREEMENT_MISMATCH"));

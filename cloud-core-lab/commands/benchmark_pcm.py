@@ -39,7 +39,10 @@ def vary_signal(pcm, condition, seed):
 def prepare(pcm, java, classes, profile):
     prepared = subprocess.run([java, "-cp", classes, "com.desmond.cloudcore.AudioTransform", profile],
                               input=pcm, stdout=subprocess.PIPE, check=True).stdout
-    if len(prepared) != len(pcm):
+    if profile == "PAD_EDGES":
+        if not len(pcm) <= len(prepared) <= 320_000:
+            raise ValueError("Edge padding discarded samples or exceeded the clip cap")
+    elif len(prepared) != len(pcm):
         raise ValueError("PCM transform changed the sample count")
     return prepared
 
@@ -60,6 +63,7 @@ def main():
                 ("raw", pcm, 0),
                 ("gain", prepare(pcm, args.java, args.classes, "NORMALIZE"), 0),
                 ("noise_reduction", prepare(pcm, args.java, args.classes, "REDUCE_NOISE"), 0),
+                ("edge_padding", prepare(pcm, args.java, args.classes, "PAD_EDGES"), 0),
                 ("nbest_top1", pcm, 3),
             )
             for lane, audio, nbest in lanes:

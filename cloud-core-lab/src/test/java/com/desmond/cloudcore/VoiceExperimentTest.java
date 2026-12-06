@@ -38,20 +38,22 @@ public class VoiceExperimentTest {
         VoiceExperiment.run(VoiceExperiment.Selection.PCM_AND_NBEST, LabScore.Scenario.INBOX, original,
                 (pcm, nbest) -> {
                     seen.add(pcm);
-                    assertEquals(original.length, pcm.length);
+                    if (seen.size() == 4) assertEquals(original.durationMs() + 550, pcm.durationMs());
+                    else assertEquals(original.length, pcm.length);
                     if (nbest) {
                         assertSame(original, pcm);
                         return new VoskAlternatives.Decoded("Дарвис, сообщения", List.of("Джарвис, сообщения"));
                     }
                     return new VoskAlternatives.Decoded("Джарвис, сообщение", List.of());
                 }, EngineTestLibrary.ENGINE, 85, () -> false, results::add);
-        assertEquals(4, results.size());
+        assertEquals(5, results.size());
         assertSame(original, seen.get(0));
-        assertSame(original, seen.get(3));
+        assertSame(original, seen.get(4));
         assertNotSame(original, seen.get(1));
         assertNotSame(original, seen.get(2));
         assertEquals(VoiceExperiment.Lane.PAIRED_ORIGINAL, results.get(0).lane());
-        var nbest = results.get(3);
+        assertEquals(VoiceExperiment.Lane.EDGE_PADDED, results.get(3).lane());
+        var nbest = results.get(4);
         assertTrue(nbest.lowerNameOnly());
         assertTrue(nbest.lowerCommand());
         assertEquals(IntentEngine.Intent.NONE, nbest.result().intents()[1].decision().intent());
@@ -72,6 +74,55 @@ public class VoiceExperimentTest {
         assertEquals(1, results.size());
         assertEquals(2, seen.size());
         for (var used : seen) assertErased(used);
+    }
+
+    @Test public void edgePaddingPreservesEverySampleAndLeavesTheOriginalUnmodified() {
+        try (var original = clip(1700, true); var padded = PcmPreparation.padEdges(original)) {
+            int lead = 3_200;
+            assertEquals(550, padded.durationMs() - original.durationMs());
+            for (int i = 0; i < padded.sampleCount(); i++) {
+                short expected = i >= lead && i < lead + original.sampleCount() ? original.sample(i - lead) : 0;
+                assertEquals(expected, padded.sample(i));
+            }
+            assertEquals(1700, PcmDiagnostics.measure(original).peak());
+            assertEquals(1700, PcmDiagnostics.measure(padded).peak());
+        }
+    }
+
+    @Test public void capNeverTruncatesSpeechAndFullLengthSkipsPaddingComparison() {
+        var source = new byte[PcmClip.MAX_BYTES - 4];
+        source[source.length - 1] = 7;
+        try (var almostFull = new PcmClip(source, source.length); var padded = PcmPreparation.padEdges(almostFull)) {
+            assertEquals(PcmClip.MAX_BYTES, padded.length);
+            assertEquals(almostFull.sample(almostFull.sampleCount() - 1), padded.sample(padded.sampleCount() - 2));
+        }
+        var full = new PcmClip(new byte[PcmClip.MAX_BYTES], PcmClip.MAX_BYTES);
+        var rows = new ArrayList<VoiceExperiment.Observation>();
+        VoiceExperiment.run(VoiceExperiment.Selection.PCM, LabScore.Scenario.SILENCE, full,
+                (pcm, nbest) -> new VoskAlternatives.Decoded("", List.of()),
+                EngineTestLibrary.ENGINE, 85, () -> false, rows::add);
+        assertEquals(List.of(VoiceExperiment.Lane.PAIRED_ORIGINAL, VoiceExperiment.Lane.NORMALIZED,
+                VoiceExperiment.Lane.DENOISED), rows.stream().map(VoiceExperiment.Observation::lane).toList());
+    }
+
+    @Test public void aChangedCategoryChangesOnlyScoringAndNeverTheDecodedBytesOrDecision() {
+        var first = compareAs(LabScore.Scenario.INBOX);
+        var second = compareAs(LabScore.Scenario.NEGATION);
+        assertTrue(first.get(0).result().recognition().score().exact());
+        assertFalse(second.get(0).result().recognition().score().exact());
+        for (int i = 0; i < first.size(); i++) {
+            assertEquals(first.get(i).lane(), second.get(i).lane());
+            assertEquals(first.get(i).pcm(), second.get(i).pcm());
+            assertEquals(first.get(i).hybrid(), second.get(i).hybrid());
+        }
+    }
+
+    private static List<VoiceExperiment.Observation> compareAs(LabScore.Scenario scenario) {
+        var rows = new ArrayList<VoiceExperiment.Observation>();
+        VoiceExperiment.run(VoiceExperiment.Selection.PCM, scenario, clip(1700, true),
+                (pcm, nbest) -> new VoskAlternatives.Decoded("Джарвис, сообщения", List.of()),
+                EngineTestLibrary.ENGINE, 85, () -> false, rows::add);
+        return rows;
     }
 
     private static void assertErased(PcmClip used) {

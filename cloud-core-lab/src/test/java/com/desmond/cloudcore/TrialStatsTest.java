@@ -82,6 +82,6 @@ public class TrialStatsTest {
 
     private static TrialRunner.Result result(LabScore.Scenario scenario, String text, boolean mock) {
         var timing = new TrialRunner.CloudReplyTimes(mock, 4, 10, 13, true, 10_000);
-        return TrialRunner.Result.recognized(TrialRunner.Variant.NONE, LabScore.evaluate(scenario, text), 25, timing, EngineTestLibrary.ENGINE, IntentEngine.DEFAULT_THRESHOLD);
+        return TrialRunner.Result.recognized(TrialRunner.Variant.NONE, text, 25, timing, EngineTestLibrary.ENGINE, IntentEngine.DEFAULT_THRESHOLD, scenario);
     }
 }

@@ -8,7 +8,7 @@ import org.json.JSONObject;
 /** Explicit allowlist of numeric aggregates and fixed, application-defined enum identifiers. */
 final class DiagnosticReport {
     static String create(Map<LabScore.Scenario, TrialStats[]> stats, TestSeries series, int fuzzyThreshold,
-                         ContextualDialogue.Trace trace) throws JSONException {
+                         ContextualDialogue.Trace trace, VoiceMetrics.Mic mic) throws JSONException {
         var rows = new JSONArray();
         long revision = 0;
         for (var scenario : LabScore.Scenario.values()) {
@@ -23,16 +23,17 @@ final class DiagnosticReport {
             }
         }
         var report = new JSONObject()
-                .put("schemaVersion", 7)
-                .put("appVersion", "0.2.0")
+                .put("schemaVersion", 8)
+                .put("appVersion", "0.2.1")
                 .put("seriesId", series.id().toString())
-                .put("snapshotRevision", revision + trace.revision())
+                .put("snapshotRevision", revision + trace.revision() + mic.recordings)
                 .put("conditions", new JSONObject().put("environment", series.environment().name())
                         .put("speech", series.speech().name()))
                 .put("libraryVersion", series.libraryVersion())
                 .put("fuzzyThreshold", fuzzyThreshold)
                 .put("rows", rows);
         if (trace.revision() > 0) report.put("dialogueTimeline", timeline(trace));
+        if (mic.recordings > 0) report.put("micCapture", mic(mic));
         return report.toString(2) + "\n";
     }
 
@@ -66,6 +67,11 @@ final class DiagnosticReport {
                 .put("asrMock", data.mocked)
                 .put("wordErrors", data.errors)
                 .put("referenceWords", data.words)
+                .put("asrWordEdits", new JSONObject().put("substitutions", data.substitutions)
+                        .put("deletions", data.deletions).put("insertions", data.insertions)
+                        .put("nearEndingSubstitutions", data.nearEndingSubstitutions))
+                .put("expectedFirstNameMissing", data.expectedNameMissing)
+                .put("expectedFirstNameLater", data.expectedNameMoved)
                 .put("exactName", data.names)
                 .put("exactNameFirst", data.namesFirst)
                 .put("insertedName", data.inserted)
@@ -81,6 +87,8 @@ final class DiagnosticReport {
                     .put("rejectionsByReason", counts(data.contextualRejections)));
         }
         if (!data.hybrid.local.isEmpty()) row.put("hybrid", hybrid(data.hybrid));
+        if (data.signal.clips > 0) row.put("signalQuality", signal(data.signal));
+        if (data.pair.completed + data.pair.failed > 0) row.put("pairVsOriginal", pair(data.pair));
         if (lane == VoiceExperiment.Lane.NBEST) {
             row.put("lowerAlternatives", data.lowerAlternatives)
                     .put("trialsWithLowerName", data.lowerNames)
@@ -88,6 +96,39 @@ final class DiagnosticReport {
                     .put("trialsWithLowerCommand", data.lowerCommands);
         }
         return row;
+    }
+
+    private static JSONObject mic(VoiceMetrics.Mic mic) throws JSONException {
+        return new JSONObject().put("recordings", mic.recordings).put("endings", counts(mic.endings))
+                .put("reportedRateHz", mic.reportedRateHz).put("bufferFramesMax", mic.bufferFramesMax)
+                .put("openFromRequest", duration(mic.open)).put("firstReadFromRequest", duration(mic.firstRead))
+                .put("readyFromRequest", duration(mic.ready)).put("readyUiQueue", duration(mic.readyUiQueue))
+                .put("stopToEnd", duration(mic.stopToEnd)).put("captureElapsed", duration(mic.elapsed))
+                .put("originalSignal", signal(mic.signal));
+    }
+
+    private static JSONObject duration(VoiceMetrics.Duration timing) throws JSONException {
+        return new JSONObject().put("count", timing.count).put("totalMs", timing.totalMs).put("maxMs", timing.maxMs);
+    }
+
+    private static JSONObject signal(VoiceMetrics.Signal data) throws JSONException {
+        return new JSONObject().put("clips", data.clips).put("durationMsTotal", data.durationMs)
+                .put("samples", data.samples).put("zeroSamples", data.zeroSamples)
+                .put("clippedSamples", data.clippedSamples).put("clippedClips", data.clippedClips)
+                .put("peakMax", data.peakMax).put("rmsFiniteClips", data.rmsFinite)
+                .put("rmsTenthsDbfsTotal", data.rmsTenthsTotal).put("activeWindows20Ms", data.activeWindows)
+                .put("totalWindows20Ms", data.totalWindows).put("noActivity", data.noActivity)
+                .put("activityNearStart", data.nearStart).put("activityNearEnd", data.nearEnd)
+                .put("atPcmCap", data.atCap);
+    }
+
+    private static JSONObject pair(VoiceMetrics.Pair data) throws JSONException {
+        return new JSONObject().put("completed", data.completed).put("failed", data.failed)
+                .put("wordErrorsImproved", data.wordErrorsImproved).put("wordErrorsTied", data.wordErrorsTied)
+                .put("wordErrorsWorse", data.wordErrorsWorse).put("wordErrorDelta", data.wordErrorDelta)
+                .put("decodeMsDelta", data.decodeMsDelta).put("firstNameGained", data.firstNameGained)
+                .put("firstNameLost", data.firstNameLost).put("decisionChanged", data.decisionChanged)
+                .put("acceptGained", data.acceptGained).put("acceptLost", data.acceptLost);
     }
 
     private static JSONObject decisions(TrialStats.DecisionStats data) throws JSONException {

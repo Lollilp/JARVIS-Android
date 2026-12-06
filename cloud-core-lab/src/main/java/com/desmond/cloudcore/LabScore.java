@@ -72,8 +72,14 @@ final class LabScore {
 
     enum Target { INTENT, CLARIFICATION, SAFE_REJECT, GRAMMAR_REJECT, CONTEXT_CHOICE, CANCEL, AFTER_TIMEOUT, AFTER_RESET }
 
+    record Edits(int substitutions, int deletions, int insertions, int nearEndingSubstitutions) {
+        int total() { return substitutions + deletions + insertions; }
+    }
+
     record Score(boolean exact, boolean name, boolean insertedName, boolean falseCommand,
-                 int errors, int referenceWords) {}
+                 Edits edits, int referenceWords) {
+        int errors() { return edits.total(); }
+    }
 
     record Recognition(String raw, String normalized, Score score) {
         @Override public String toString() { return "Recognition[redacted]"; }
@@ -115,20 +121,48 @@ final class LabScore {
         return normalized.equals("джарвис") || normalized.startsWith("джарвис ");
     }
 
-    private static int distance(String[] reference, String[] actual) {
-        int[] row = new int[reference.length + 1];
-        for (int j = 0; j < row.length; j++) row[j] = j;
-        int seen = 0;
-        for (String word : actual) {
-            int previous = row[0];
-            row[0] = ++seen;
-            for (int j = 1; j < row.length; j++) {
-                int old = row[j];
-                int replace = previous + (reference[j - 1].equals(word) ? 0 : 1);
-                row[j] = Math.min(replace, Math.min(old + 1, row[j - 1] + 1));
-                previous = old;
+    private static Edits distance(String[] reference, String[] actual) {
+        var costs = new int[reference.length + 1][actual.length + 1];
+        for (int i = 1; i <= reference.length; i++) costs[i][0] = i;
+        for (int j = 1; j <= actual.length; j++) costs[0][j] = j;
+        for (int i = 1; i <= reference.length; i++) {
+            for (int j = 1; j <= actual.length; j++) {
+                int diagonal = costs[i - 1][j - 1] + (reference[i - 1].equals(actual[j - 1]) ? 0 : 1);
+                costs[i][j] = Math.min(diagonal, 1 + Math.min(costs[i - 1][j], costs[i][j - 1]));
             }
         }
-        return row[reference.length];
+        int i = reference.length, j = actual.length;
+        int substitutions = 0, deletions = 0, insertions = 0, nearEnding = 0;
+        while (i > 0 || j > 0) {
+            if (i > 0 && j > 0) {
+                String expected = reference[i - 1];
+                String heard = actual[j - 1];
+                boolean equal = expected.equals(heard);
+                if (costs[i][j] == costs[i - 1][j - 1] + (equal ? 0 : 1)) {
+                    if (!equal) {
+                        substitutions++;
+                        if (nearEnding(expected, heard)) nearEnding++;
+                    }
+                    i--;
+                    j--;
+                    continue;
+                }
+            }
+            if (i > 0 && costs[i][j] == costs[i - 1][j] + 1) {
+                deletions++;
+                i--;
+            } else {
+                insertions++;
+                j--;
+            }
+        }
+        return new Edits(substitutions, deletions, insertions, nearEnding);
+    }
+
+    private static boolean nearEnding(String expected, String heard) {
+        int common = 0;
+        while (common < Math.min(expected.length(), heard.length())
+                && expected.charAt(common) == heard.charAt(common)) common++;
+        return common >= 4 && Math.max(expected.length(), heard.length()) - common <= 2;
     }
 }

@@ -83,10 +83,10 @@ public class ScreenshotSupportTest {
             IntentEngine engine = ReflectionHelpers.getField(activity, "intentEngine");
             assertEquals(3, engine.libraryVersion);
             TrialRunner.Result[] rows = ReflectionHelpers.getField(activity, "lastResults");
-            rows[0] = TrialRunner.Result.recognized(null, LabScore.evaluate(scenario, "Джарвис, сообщения!"), 10, null, engine, 85);
+            rows[0] = TrialRunner.Result.recognized(null, "Джарвис, сообщения!", 10, null, engine, 85, scenario);
             rows[1] = TrialRunner.Result.recognized(TrialRunner.Variant.NONE,
-                    LabScore.evaluate(scenario, "Джарвис, без сообщений"), 10,
-                    new TrialRunner.CloudReplyTimes(true, 0, 0, 0, false, 0), engine, 85);
+                    "Джарвис, без сообщений", 10,
+                    new TrialRunner.CloudReplyTimes(true, 0, 0, 0, false, 0), engine, 85, scenario);
             ReflectionHelpers.callInstanceMethod(activity, "render");
             assertTrue(open.isEnabled());
             assertTrue(open.performClick());

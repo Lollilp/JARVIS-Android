@@ -48,6 +48,10 @@ final class HybridIntelligenceRouter {
         return new Decision(Disposition.ACCEPT, Reason.CLOUD_CONFIRMED, cloud.detail(), pending.intent());
     }
 
+    static Decision standalone(IntentEngine.Outcome[] outcomes) {
+        return local(outcomes, false);
+    }
+
     static Decision asrError() {
         return stopped(Disposition.REJECT, Reason.LOCAL_ASR_ERROR, null);
     }

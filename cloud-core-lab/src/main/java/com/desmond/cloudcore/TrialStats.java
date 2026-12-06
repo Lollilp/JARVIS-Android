@@ -6,12 +6,15 @@ import java.util.Arrays;
 /** Aggregate values for one reference scenario and one engine profile. */
 final class TrialStats {
     long done, exact, names, namesFirst, inserted, falseCommands, errors, words, empty, failures, mocked;
+    long insertions, deletions, substitutions, nearEndingSubstitutions, expectedNameMissing, expectedNameMoved;
     long preparationNs, lowerAlternatives, lowerNames, lowerNameOnly, lowerCommands;
     long elapsed, provider, gateway, transport, estimates, providerEstimates;
     TrialRunner.Error recentFailure;
     private final LabScore.Scenario scenario;
     final DecisionStats contextual = new DecisionStats();
     final HybridDiagnostics hybrid = new HybridDiagnostics();
+    final VoiceMetrics.Signal signal = new VoiceMetrics.Signal();
+    final VoiceMetrics.Pair pair = new VoiceMetrics.Pair();
     final EnumMap<IntentEngine.Reason, Long> contextualRejections = new EnumMap<>(IntentEngine.Reason.class);
     final EnumMap<ContextualDialogue.Event, Long> contextEvents = new EnumMap<>(ContextualDialogue.Event.class);
     final IntentStats[] intents = profileCounters();
@@ -57,6 +60,14 @@ final class TrialStats {
         if (score.falseCommand()) falseCommands++;
         if (recognition.normalized().isEmpty()) empty++;
         errors += score.errors();
+        insertions += score.edits().insertions();
+        deletions += score.edits().deletions();
+        substitutions += score.edits().substitutions();
+        nearEndingSubstitutions += score.edits().nearEndingSubstitutions();
+        if (LabScore.startsWithExactName(scenario.reference) && !LabScore.startsWithExactName(recognition.normalized())) {
+            if (score.name()) expectedNameMoved++;
+            else expectedNameMissing++;
+        }
         words += score.referenceWords();
         elapsed += result.totalMs();
         if (cloud != null) {
@@ -70,8 +81,10 @@ final class TrialStats {
 
     void add(VoiceExperiment.Observation observation) {
         add(observation.result());
-        if (observation.result().error() != null) return;
+        signal.add(observation.pcm());
         preparationNs += observation.preparationNs();
+        hybrid.local(scenario, observation.result(), observation.hybrid());
+        if (observation.result().error() != null) return;
         lowerAlternatives += observation.alternatives();
         if (observation.lowerName()) lowerNames++;
         if (observation.lowerNameOnly()) lowerNameOnly++;

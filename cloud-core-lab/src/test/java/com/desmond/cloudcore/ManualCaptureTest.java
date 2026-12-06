@@ -41,6 +41,13 @@ public class ManualCaptureTest {
         }, result::set));
         capture.get().run();
         assertFalse(result.get().failed());
+        var timing = result.get().timing();
+        assertEquals(ManualCapture.End.COMPLETE, timing.end());
+        assertEquals(PcmClip.RATE, timing.reportedRateHz());
+        assertTrue(timing.openMs() <= timing.firstReadMs());
+        assertTrue(timing.firstReadMs() <= timing.readyMs());
+        assertTrue(timing.readyMs() <= timing.elapsedMs());
+        assertTrue(timing.stopToEndMs() >= 0);
         try (var clip = result.get().clip()) {
             assertEquals(8000, clip.sampleCount());
             assertEquals(500, result.get().diagnostics().durationMs());
@@ -66,6 +73,25 @@ public class ManualCaptureTest {
         assertNull(result.get().clip());
         assertNull(result.get().diagnostics());
         assertFalse(result.get().failed());
+        assertEquals(ManualCapture.End.CANCELLED, result.get().timing().end());
+    }
+
+    @Test public void readFailureAndWatchdogTimeoutAreDistinctFromSilentValidPcm() {
+        ShadowAudioRecord.setSource(new ShadowAudioRecord.AudioRecordSource() {
+            @Override public int readInShortArray(short[] target, int offset, int size, boolean blocking) {
+                return android.media.AudioRecord.ERROR_DEAD_OBJECT;
+            }
+        });
+        new ManualCapture(() -> fail("A failed read cannot signal readiness"), result::set).run();
+        assertNull(result.get().clip());
+        assertEquals(ManualCapture.End.READ_ERROR, result.get().timing().end());
+        assertEquals(-1, result.get().timing().firstReadMs());
+
+        var timedOut = new ManualCapture(() -> fail("Timeout before opening cannot signal readiness"), result::set);
+        timedOut.timeout();
+        timedOut.run();
+        assertEquals(ManualCapture.End.TIMEOUT, result.get().timing().end());
+        assertNull(result.get().clip());
     }
 
     private static short sample(int index) {

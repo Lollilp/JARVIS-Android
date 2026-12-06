@@ -2,9 +2,11 @@ package com.desmond.cloudcore;
 
 import java.util.Arrays;
 
-/** Sample-preserving, offline experimental preparation for a single recorded clip. */
+/** Offline experimental preparation for a single recorded clip. */
 final class PcmPreparation {
     enum Profile { NORMALIZE, REDUCE_NOISE }
+    private static final int LEADING_SAMPLES = PcmClip.RATE / 5;
+    private static final int TRAILING_SAMPLES = PcmClip.RATE * 350 / 1000;
     private static final int FRAME = PcmClip.RATE / 50;
     private static final double RMS_TARGET = 3277; // -20 dBFS
     private static final double PEAK_LIMIT = 29490;
@@ -28,6 +30,20 @@ final class PcmPreparation {
         } finally {
             Arrays.fill(samples, (short) 0);
         }
+    }
+
+    static PcmClip padEdges(PcmClip input) {
+        int available = (PcmClip.MAX_BYTES - input.length) / 2;
+        int leading = Math.min(LEADING_SAMPLES, available / 2);
+        int trailing = Math.min(TRAILING_SAMPLES, available - leading);
+        byte[] padded = new byte[input.length + 2 * (leading + trailing)];
+        for (int i = 0; i < input.sampleCount(); i++) {
+            short sample = input.sample(i);
+            int offset = 2 * (i + leading);
+            padded[offset] = (byte) sample;
+            padded[offset + 1] = (byte) (sample >> 8);
+        }
+        return new PcmClip(padded, padded.length);
     }
 
     private static void normalize(short[] samples) {

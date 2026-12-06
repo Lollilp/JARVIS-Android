@@ -288,6 +288,38 @@ public class ContextualActivityTest {
         assertTrue(stats(LabScore.Scenario.SEMANTIC_INBOX).hybrid.cloud.isEmpty());
     }
 
+    @Test public void pairedActivityRunExportsOneRecordingAndIndependentLaneDiagnostics() throws Exception {
+        Spinner selection = field("voiceExperiment");
+        selection.setSelection(VoiceExperiment.Selection.PCM.ordinal());
+        idle();
+        var scenario = LabScore.Scenario.NEGATION;
+        speak(scenario, "Джарвис, сообщения");
+        VoiceMetrics.Mic capture = field("micStats");
+        assertEquals(1, capture.recordings);
+        assertEquals(1, capture.signal.clips);
+        assertTrue(dialogue().trace().events().isEmpty());
+        assertEquals(0, activity.reviewCalls);
+        EnumMap<LabScore.Scenario, TrialStats[]> table = field("stats");
+        var lanes = table.get(scenario);
+        var raw = lanes[VoiceExperiment.Lane.PAIRED_ORIGINAL.ordinal()];
+        var padded = lanes[VoiceExperiment.Lane.EDGE_PADDED.ordinal()];
+        assertEquals(1, raw.done);
+        assertEquals(1, padded.pair.completed);
+        assertEquals(1, padded.pair.wordErrorsTied);
+        assertEquals(550, padded.signal.durationMs - raw.signal.durationMs);
+        assertEquals(1, padded.hybrid.local.get(HybridIntelligenceRouter.Disposition.ACCEPT).longValue());
+        TestSeries series = field("testSeries");
+        var report = DiagnosticReport.create(table, series, 85, dialogue().trace(), capture);
+        assertFalse(report.contains("Джарвис, сообщения"));
+        assertFalse(report.contains("джарвис без сообщений"));
+        var json = new org.json.JSONObject(report);
+        assertEquals(1, json.getJSONObject("micCapture").getInt("recordings"));
+        assertEquals(4, json.getJSONArray("rows").length());
+        var last = json.getJSONArray("rows").getJSONObject(3);
+        assertEquals("EDGE_PADDED", last.getString("lane"));
+        assertEquals(1, last.getJSONObject("pairVsOriginal").getInt("wordErrorsTied"));
+    }
+
     private void configureReview() {
         android.widget.EditText origin = field("origin");
         origin.setText("https://mock.example");

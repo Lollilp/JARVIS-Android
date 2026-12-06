@@ -83,6 +83,9 @@ public class CloudLabActivity extends Activity {
     private ClipPlayback playback;
     private PcmClip clip;
     private PcmDiagnostics audioDiagnostics;
+    private ManualCapture.Timing lastCaptureTiming;
+    private long captureReadyUiQueueMs = -1;
+    private VoiceMetrics.Mic micStats = new VoiceMetrics.Mic();
     private LabScore.Scenario lastScenario;
     private Run active;
     private long generation, captureOwner;
@@ -124,7 +127,7 @@ public class CloudLabActivity extends Activity {
         mode.setId(R.id.lab_mode);
         mode.setSaveEnabled(false);
         voiceExperiment = spinner(content, new String[]{"Штатный PCM · без экспериментов",
-                "Сравнить исходный PCM, громкость и шумоподавление", "То же сравнение и N-best Vosk"});
+                "Сравнить PCM: громкость, шум, края", "То же сравнение и N-best Vosk"});
         voiceExperiment.setSaveEnabled(false);
         useContext = new CheckBox(this);
         useContext.setText(R.string.hybrid_opt_in);
@@ -212,6 +215,7 @@ public class CloudLabActivity extends Activity {
             discard(ContextualDialogue.End.MANUAL_RESET);
             dialogue.clearHistory();
             stats.clear();
+            micStats = new VoiceMetrics.Mic();
             testSeries = null;
             pendingReport = null;
             reservedMicros = 0;
@@ -323,6 +327,7 @@ public class CloudLabActivity extends Activity {
             if (experimental != null && experimental.pcm() != null) {
                 label(columns, formatPcm(experimental.pcm()));
                 label(columns, String.format(Locale.ROOT, "Подготовка PCM %.2f мс", experimental.preparationNs() / 1e6));
+                label(columns, hybridText(experimental.hybrid()));
             }
             if (item.error() != null) {
                 label(columns, errorText(item.error()));
@@ -539,6 +544,7 @@ public class CloudLabActivity extends Activity {
         lastHybrid = null;
         if (transcriptDialog != null) transcriptDialog.dismiss();
         audioDiagnostics = null;
+        lastCaptureTiming = null;
         lastScenario = null;
         lastContextual = null;
         Arrays.fill(lastResults, null);
@@ -586,13 +592,19 @@ public class CloudLabActivity extends Activity {
         captureOwner = id;
         capturedDialogue = contextEnabled() ? new DialogueCapture(dialogue.captureRequested(now)) : null;
         captureReady = false;
-        capture = new ManualCapture(() -> ui.post(() -> {
-            if (!visible || generation != id || captureOwner != id || capture == null) return;
-            if (capturedDialogue != null) dialogue.captureReady(capturedDialogue.ticket(), SystemClock.elapsedRealtime());
-            captureReady = true;
-            message = "Говорите. После фразы нажмите «Закончить запись».";
-            render();
-        }), result -> ui.post(() -> captureFinished(id, result)));
+        captureReadyUiQueueMs = -1;
+        capture = new ManualCapture(() -> {
+            long queuedAt = SystemClock.elapsedRealtime();
+            ui.post(() -> {
+                if (!visible || generation != id || captureOwner != id || capture == null) return;
+                long delivered = SystemClock.elapsedRealtime();
+                if (capturedDialogue != null) dialogue.captureReady(capturedDialogue.ticket(), delivered);
+                captureReadyUiQueueMs = delivered - queuedAt;
+                captureReady = true;
+                message = "Говорите. После фразы нажмите «Закончить запись».";
+                render();
+            });
+        }, result -> ui.post(() -> captureFinished(id, result)));
         message = "Подготовка микрофона…";
         new Thread(capture, "cloud-lab-capture").start();
         captureDeadline = () -> {
@@ -623,20 +635,26 @@ public class CloudLabActivity extends Activity {
                 } else dialogue.progress(capturedDialogue.ticket(), now, ContextualDialogue.Phase.CLIP_READY);
             }
             audioDiagnostics = result.diagnostics();
+            lastCaptureTiming = result.timing();
+            micStats.add(lastCaptureTiming, captureReadyUiQueueMs, audioDiagnostics);
             message = clip != null ? "Фрагмент готов."
                     : result.failed() ? "Ошибка микрофона." : "Фрагмент короче 250 мс.";
         }
         render();
     }
 
+    private void startTestSeriesIfNeeded() {
+        if (testSeries == null) {
+            testSeries = TestSeries.start(TestSeries.Environment.values()[seriesEnvironment.getSelectedItemPosition()],
+                    TestSeries.Speech.values()[seriesSpeech.getSelectedItemPosition()], intentEngine.libraryVersion);
+        }
+    }
+
     private void startTrial() {
         if (!visible || libraryBusy || choosingLibrary || clip == null || capture != null || active != null
                 || playback.isPlaying()) return;
         IntentEngine engine = intentEngine;
-        if (stats.isEmpty()) {
-            testSeries = TestSeries.start(TestSeries.Environment.values()[seriesEnvironment.getSelectedItemPosition()],
-                    TestSeries.Speech.values()[seriesSpeech.getSelectedItemPosition()], engine.libraryVersion);
-        }
+        startTestSeriesIfNeeded();
         TrialRunner.Mode selected = selectedMode();
         var scenario = scenario();
         var profiles = TrialRunner.Variant.values();
@@ -677,14 +695,18 @@ public class CloudLabActivity extends Activity {
                     var comparison = new ArrayList<VoiceExperiment.Observation>();
                     VoiceExperiment.run(experiment, scenario, sample,
                             (pcm, nbest) -> nbest ? vosk.alternatives(context, pcm, job.cancelled::get)
-                                    : new VoskAlternatives.Decoded(vosk.recognize(context, pcm, job.cancelled::get),
+                                    : new VoskAlternatives.Decoded(recognizeLocal(pcm, job.cancelled::get),
                                             java.util.List.of()),
                             engine, threshold, job.cancelled::get, comparison::add);
                     job.deliver(ui, () -> {
                         if (!visible || active != job || job.cancelled.get()) return;
+                        if (comparison.isEmpty()) return;
+                        var baseline = comparison.get(0);
                         for (var row : comparison) {
                             int laneIndex = row.lane().ordinal();
-                            statsRow(scenario, laneIndex).add(row);
+                            var statsRow = statsRow(scenario, laneIndex);
+                            statsRow.add(row);
+                            if (row != baseline) statsRow.pair.add(baseline, row);
                             lastResults[laneIndex] = row.result();
                             lastExperiments[laneIndex] = row;
                         }
@@ -710,6 +732,7 @@ public class CloudLabActivity extends Activity {
         int index = VoiceExperiment.Lane.forVariant(result.variant()).ordinal();
         var statsRow = statsRow(scenario, index);
         statsRow.add(result);
+        if (result.variant() == null && audioDiagnostics != null) statsRow.signal.add(audioDiagnostics);
         if (captured != null && contextEnabled() && result.variant() == null) {
             long now = SystemClock.elapsedRealtime();
             if (result.error() == null) {
@@ -841,7 +864,7 @@ public class CloudLabActivity extends Activity {
 
     private boolean canChangeLibrary() {
         return !libraryBusy && !choosingLibrary && capture == null && clip == null && active == null
-                && !playback.isPlaying() && stats.isEmpty() && !librarySelection.damaged();
+                && !playback.isPlaying() && testSeries == null && !librarySelection.damaged();
     }
 
     private LanguageLibraryStore.Selection downloadUpdate()
@@ -902,12 +925,13 @@ public class CloudLabActivity extends Activity {
     }
 
     private void exportReport() {
-        if (!visible || active != null || capture != null || playback.isPlaying() || stats.isEmpty()
+        if (!visible || active != null || capture != null || playback.isPlaying() || (stats.isEmpty() && micStats.recordings == 0)
                 || clip != null || pendingReport != null) return;
         try {
+            startTestSeriesIfNeeded();
             endDialogue(ContextualDialogue.End.BACKGROUND);
             pendingReport = DiagnosticReport.create(stats, testSeries,
-                    INTENT_THRESHOLDS[intentThreshold.getSelectedItemPosition()], dialogue.trace());
+                    INTENT_THRESHOLDS[intentThreshold.getSelectedItemPosition()], dialogue.trace(), micStats);
             var file = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
                     .putExtra(Intent.EXTRA_TITLE, "jarvis-voice-diagnostics.json");
@@ -1025,9 +1049,9 @@ public class CloudLabActivity extends Activity {
         reviewCloud.setEnabled(canReviewCloud());
         renderDialogue();
         condition.setEnabled(!busy && clip == null);
-        seriesEnvironment.setEnabled(!busy && clip == null && stats.isEmpty());
-        seriesSpeech.setEnabled(!busy && clip == null && stats.isEmpty());
-        intentThreshold.setEnabled(!busy && stats.isEmpty() && intentEngine.libraryVersion != 0);
+        seriesEnvironment.setEnabled(!busy && clip == null && testSeries == null);
+        seriesSpeech.setEnabled(!busy && clip == null && testSeries == null);
+        intentThreshold.setEnabled(!busy && testSeries == null && intentEngine.libraryVersion != 0);
         if (librarySelection.damaged()) {
             libraryStatus.setText(getString(R.string.language_library_damaged, intentEngine.libraryVersion));
         } else {
@@ -1058,10 +1082,11 @@ public class CloudLabActivity extends Activity {
         run.setEnabled(clip != null && !busy);
         run.setText(cloud ? "Обработать и отправить в шлюз" : "Обработать локально");
         viewTranscript.setEnabled(!busy && Arrays.stream(lastResults).anyMatch(java.util.Objects::nonNull));
-        clear.setEnabled(capture != null || active != null || audioDiagnostics != null || !stats.isEmpty());
-        export.setEnabled(!busy && clip == null && !stats.isEmpty() && pendingReport == null);
+        clear.setEnabled(capture != null || active != null || micStats.recordings > 0 || !stats.isEmpty());
+        export.setEnabled(!busy && clip == null && (micStats.recordings > 0 || !stats.isEmpty()) && pendingReport == null);
         state.setText(message);
-        pcmStatus.setText(formatPcm(audioDiagnostics));
+        pcmStatus.setText(getString(R.string.pcm_and_mic_status, formatPcm(audioDiagnostics),
+                formatCaptureTiming(lastCaptureTiming, captureReadyUiQueueMs)));
         StringBuilder summary = new StringBuilder();
         TrialStats[] rows = stats.get(scenario);
         if (rows != null) {
@@ -1080,6 +1105,9 @@ public class CloudLabActivity extends Activity {
                     summary.append("Среднее ").append(data.elapsed / data.done).append(" мс\n");
                     if (!lane.cloud()) summary.append("Точное имя в начале ").append(data.namesFirst)
                             .append('/').append(data.done).append('\n');
+                    summary.append(String.format(Locale.ROOT,
+                            "Замены %d · пропуски %d · вставки %d · близкие окончания %d\n",
+                            data.substitutions, data.deletions, data.insertions, data.nearEndingSubstitutions));
                     if (lane == VoiceExperiment.Lane.NBEST) summary.append(String.format(Locale.ROOT,
                             "Нижние гипотезы %d · имя %d · имя только ниже первого %d · полная фраза %d\n",
                             data.lowerAlternatives, data.lowerNames, data.lowerNameOnly, data.lowerCommands));
@@ -1093,6 +1121,9 @@ public class CloudLabActivity extends Activity {
                             data.provider / data.done, data.gateway / data.done, data.transport / data.done,
                             data.estimates / 1e6, data.providerEstimates, data.done));
                 }
+                if (data.pair.completed + data.pair.failed > 0) summary.append(String.format(Locale.ROOT,
+                        "Парно · меньше ошибок %d · столько же %d · больше %d · сбой %d\n",
+                        data.pair.wordErrorsImproved, data.pair.wordErrorsTied, data.pair.wordErrorsWorse, data.pair.failed));
                 if (data.mocked > 0) summary.append("Имитация API, без оценки точности: ").append(data.mocked).append('\n');
                 if (data.failures > 0) summary.append("Ошибки: ").append(data.failures).append(' ')
                         .append(errorText(data.recentFailure)).append('\n');
@@ -1145,6 +1176,8 @@ public class CloudLabActivity extends Activity {
                 "PCM16 моно · %d Гц · %d мс · %d отсчётов\nRMS %s dBFS · пик %d/32768 · клиппинг %d (%.2f%%)\n",
                 audio.sampleRateHz(), audio.durationMs(), audio.samples(), rms, audio.peak(), audio.clippedSamples(),
                 100.0 * audio.clippedSamples() / audio.samples()));
+        details.append(String.format(Locale.ROOT, "Активные окна %d/%d · нулевые отсчёты %d\n",
+                audio.activeWindows(), audio.totalWindows(), audio.zeroSamples()));
         if (audio.hasSignal()) {
             int leading = audio.signalStartMs();
             int trailing = audio.durationMs() - audio.signalEndMs();
@@ -1157,9 +1190,19 @@ public class CloudLabActivity extends Activity {
         } else {
             details.append("Активность выше −42 dBFS не обнаружена.");
         }
-        if (audio.reachedLimit()) details.append("\nДостигнут предел записи 10 с.");
+        if (audio.reachedLimit()) details.append("\nPCM достиг предела 10 с.");
         return details.toString();
     }
+
+    private static String formatCaptureTiming(ManualCapture.Timing timing, long uiQueueMs) {
+        if (timing == null) return "";
+        return "\nМикрофон · " + timing.end() + " · открытие " + milliseconds(timing.openMs())
+                + " · первые данные " + milliseconds(timing.firstReadMs()) + " · готовность "
+                + milliseconds(timing.readyMs()) + " · очередь интерфейса " + milliseconds(uiQueueMs)
+                + " · после остановки " + milliseconds(timing.stopToEndMs());
+    }
+
+    private static String milliseconds(long value) { return value < 0 ? "—" : value + " мс"; }
 
     private static String errorText(TrialRunner.Error error) {
         if (error == null) return "";

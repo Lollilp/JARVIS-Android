@@ -29,9 +29,10 @@ final class TrialRunner {
 
     record Result(Variant variant, LabScore.Recognition recognition, IntentEngine.Outcome[] intents,
                   Error error, long totalMs, CloudReplyTimes cloud) {
-        static Result recognized(Variant variant, LabScore.Recognition recognition, long totalMs, CloudReplyTimes cloud,
-                                 IntentEngine engine, int threshold) {
-            return new Result(variant, recognition, engine.evaluate(recognition.raw(), threshold), null, totalMs, cloud);
+        static Result recognized(Variant variant, String transcript, long totalMs, CloudReplyTimes cloud, IntentEngine engine,
+                                 int threshold, LabScore.Scenario scenario) {
+            var outcomes = engine.evaluate(transcript, threshold);
+            return new Result(variant, LabScore.evaluate(scenario, transcript), outcomes, null, totalMs, cloud);
         }
 
         static Result failed(Variant variant, Error error, long totalMs) {
@@ -57,8 +58,8 @@ final class TrialRunner {
                 long start = System.nanoTime();
                 Result localResult;
                 try {
-                    var recognition = LabScore.evaluate(scenario, local.recognize(clip));
-                    localResult = Result.recognized(null, recognition, elapsed(start), null, engine, threshold);
+                    String transcript = local.recognize(clip);
+                    localResult = Result.recognized(null, transcript, elapsed(start), null, engine, threshold, scenario);
                 } catch (Exception | LinkageError failure) {
                     localResult = Result.failed(null, Error.LOCAL, elapsed(start));
                 }
@@ -71,9 +72,8 @@ final class TrialRunner {
                 try {
                     CloudReply reply = cloud.recognize(clip, variant);
                     if (!cancelled.getAsBoolean()) {
-                        var recognition = LabScore.evaluate(scenario, reply.text());
-                        result.accept(Result.recognized(variant, recognition, elapsed(start),
-                                new CloudReplyTimes(reply), engine, threshold));
+                        result.accept(Result.recognized(variant, reply.text(), elapsed(start),
+                                new CloudReplyTimes(reply), engine, threshold, scenario));
                     }
                 } catch (CloudFailure failure) {
                     if (!cancelled.getAsBoolean()) {

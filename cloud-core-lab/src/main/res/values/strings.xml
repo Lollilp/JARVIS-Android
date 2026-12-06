@@ -7,4 +7,5 @@
     <string name="dialogue_finish_countdown">Завершите начатый ответ · %1$d с · %2$s</string>
     <string name="hybrid_opt_in">Эксперимент: Hybrid Intelligence</string>
     <string name="hybrid_cloud_opt_in">Предлагать облачную сверку</string>
+    <string name="pcm_and_mic_status">%1$s%2$s</string>
 </resources>
