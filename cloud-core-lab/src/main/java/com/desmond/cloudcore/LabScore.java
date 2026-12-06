@@ -43,6 +43,7 @@ final class LabScore {
         CONTEXT_CANCEL("Отмена уточнения", "джарвис отмена", Target.CANCEL),
         CONTEXT_NO_PENDING("Ответ после сброса уточнения", "джарвис дату", Target.AFTER_RESET),
         CONTEXT_EXPIRED_REPLY("Ответ после тайм-аута", "джарвис дату", Target.AFTER_TIMEOUT),
+        CONTEXT_HARD_DEADLINE("Поздний ответ · жёсткая граница 25 секунд", "джарвис дату", Target.AFTER_TIMEOUT),
         CONTEXT_UNKNOWN("Похожий запрос · неизвестный объект", "джарвис подскажи соседние данные"),
         SEMANTIC_ACTION_BLOCKED("Неизвестное действие · удали входящие", "джарвис удали входящие");
 

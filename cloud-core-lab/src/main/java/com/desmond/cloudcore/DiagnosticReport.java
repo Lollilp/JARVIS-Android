@@ -18,13 +18,13 @@ final class DiagnosticReport {
                 TrialStats data = byLane[lane.ordinal()];
                 if (data != null) {
                     rows.put(row(scenario, lane, data));
-                    revision += data.done + data.failures + data.mocked;
+                    revision += data.done + data.failures + data.mocked + data.hybrid.cloud.values().stream().mapToLong(Long::longValue).sum();
                 }
             }
         }
         var report = new JSONObject()
-                .put("schemaVersion", 6)
-                .put("appVersion", "0.1.9")
+                .put("schemaVersion", 7)
+                .put("appVersion", "0.2.0")
                 .put("seriesId", series.id().toString())
                 .put("snapshotRevision", revision + trace.revision())
                 .put("conditions", new JSONObject().put("environment", series.environment().name())
@@ -80,6 +80,7 @@ final class DiagnosticReport {
                     .put("events", counts(data.contextEvents))
                     .put("rejectionsByReason", counts(data.contextualRejections)));
         }
+        if (!data.hybrid.local.isEmpty()) row.put("hybrid", hybrid(data.hybrid));
         if (lane == VoiceExperiment.Lane.NBEST) {
             row.put("lowerAlternatives", data.lowerAlternatives)
                     .put("trialsWithLowerName", data.lowerNames)
@@ -99,6 +100,15 @@ final class DiagnosticReport {
                 .put("timeoutTrials", data.timeoutTrials).put("timeoutCorrect", data.timeoutCorrect)
                 .put("afterResetTrials", data.afterResetTrials).put("afterResetCorrect", data.afterResetCorrect)
                 .put("observed", counts(data.observed));
+    }
+
+    private static JSONObject hybrid(HybridDiagnostics data) throws JSONException {
+        var evidence = new JSONObject();
+        for (var entry : data.asr.entrySet()) evidence.put(entry.getKey().name(), counts(entry.getValue()));
+        return new JSONObject().put("local", counts(data.local)).put("cloud", counts(data.cloud))
+                .put("reasons", counts(data.reasons)).put("guardDetails", counts(data.details))
+                .put("asrEvidence", evidence).put("cloudErrors", counts(data.cloudErrors))
+                .put("cloudMsTotal", data.cloudMsTotal);
     }
 
     private static JSONObject timeline(ContextualDialogue.Trace trace) throws JSONException {

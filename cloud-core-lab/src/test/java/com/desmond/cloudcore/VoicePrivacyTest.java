@@ -66,7 +66,7 @@ public class VoicePrivacyTest {
         String export = DiagnosticReport.create(stats,
                 TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 5), 85, new ContextualDialogue().trace());
         var root = new JSONObject(export);
-        assertEquals(6, root.getInt("schemaVersion"));
+        assertEquals(7, root.getInt("schemaVersion"));
         var row = root.getJSONArray("rows").getJSONObject(0);
         assertEquals(1, row.getInt("asrMock"));
         for (int i = 0; i < 3; i++) {
@@ -111,6 +111,43 @@ public class VoicePrivacyTest {
         assertEquals(1, opened.getLong("sessionId"));
         assertEquals(0, opened.getLong("offsetMs"));
         assertEquals("OPENED", opened.getString("phase"));
+    }
+
+    @Test public void hybridExportShowsAsrEvidenceAndSeparateCloudCountsWithoutWords() throws Exception {
+        var scenario = LabScore.Scenario.SEMANTIC_INBOX;
+        var engine = ContextualDialogueTest.activeV7();
+        var stats = new TrialStats(scenario);
+        var dialogue = new ContextualDialogue();
+        String protectedText = "дарвис открой секретную переписку";
+        var local = TrialRunner.Result.recognized(null, LabScore.evaluate(scenario, protectedText),
+                35, null, engine, 85);
+        var context = dialogue.turn(null, protectedText, local.intents()[3].decision(), 0);
+        stats.add(local);
+        stats.hybrid.local(scenario, local, HybridIntelligenceRouter.route(local.intents(), context, true));
+        String semanticText = scenario.reference;
+        var candidate = TrialRunner.Result.recognized(null, LabScore.evaluate(scenario, semanticText),
+                40, null, engine, 85);
+        var pending = HybridIntelligenceRouter.route(candidate.intents(),
+                dialogue.turn(null, semanticText, candidate.intents()[3].decision(), 1), true);
+        stats.add(candidate);
+        stats.hybrid.local(scenario, candidate, pending);
+        var mock = TrialRunner.Result.recognized(TrialRunner.Variant.NONE, LabScore.evaluate(scenario, semanticText),
+                90, new TrialRunner.CloudReplyTimes(true, 3, 4, 0, false, 0), engine, 85);
+        stats.hybrid.cloud(mock, HybridIntelligenceRouter.confirm(pending, mock));
+        var lanes = new TrialStats[VoiceExperiment.Lane.values().length];
+        lanes[0] = stats;
+        String report = DiagnosticReport.create(java.util.Map.of(scenario, lanes),
+                TestSeries.start(TestSeries.Environment.QUIET, TestSeries.Speech.NATURAL, 7), 85, dialogue.trace());
+        assertFalse(report.contains("секретную"));
+        assertFalse(report.contains(semanticText));
+        assertFalse(report.contains("SMART_INBOX"));
+        var root = new JSONObject(report);
+        assertEquals(3, root.getInt("snapshotRevision"));
+        var row = root.getJSONArray("rows").getJSONObject(0).getJSONObject("hybrid");
+        assertEquals(1, row.getJSONObject("asrEvidence").getJSONObject("EXPECTED_NAME_MISSING").getInt("REJECT"));
+        assertEquals(1, row.getJSONObject("local").getInt("NEEDS_CLOUD"));
+        assertEquals(1, row.getJSONObject("cloud").getInt("NEEDS_CLOUD"));
+        assertEquals(1, row.getJSONObject("reasons").getInt("CLOUD_MOCK"));
     }
 
     @Test public void lowerHypothesesAreOnlyKeptForACompleteSingleSpeechPart() throws Exception {

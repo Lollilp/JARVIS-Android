@@ -6,6 +6,7 @@ import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.Manifest;
+import android.app.AlertDialog;
 import android.os.Looper;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -28,6 +29,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowAudioRecord;
+import org.robolectric.shadows.ShadowAlertDialog;
 import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
@@ -37,9 +39,35 @@ public class ContextualActivityTest {
         volatile String decoded;
         volatile CountDownLatch decoding;
         volatile CountDownLatch resumeAsr;
+        volatile byte[] localPcm;
+        volatile int reviewCalls;
+        volatile CountDownLatch reviewStarted;
+        volatile CountDownLatch releaseReview;
+
+        @Override TrialRunner.Cloud reviewTransport(CloudClient client) {
+            return (pcm, variant) -> {
+                reviewCalls++;
+                assertEquals(TrialRunner.Variant.NONE, variant);
+                byte[] captured = new byte[pcm.length];
+                pcm.copyChunk(0, captured);
+                assertArrayEquals(localPcm, captured);
+                if (releaseReview != null) {
+                    reviewStarted.countDown();
+                    try {
+                        if (!releaseReview.await(10, TimeUnit.SECONDS)) throw new TrialRunner.CloudFailure(TrialRunner.Error.TIMEOUT);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new TrialRunner.CloudFailure(TrialRunner.Error.OFFLINE);
+                    }
+                }
+                return new TrialRunner.CloudReply("джарвис сообщения", false, 50, 90, 0, false, 0);
+            };
+        }
 
         @Override String recognizeLocal(PcmClip clip, BooleanSupplier cancelled) throws Exception {
             assertTrue(clip.length >= PcmClip.MIN_BYTES);
+            localPcm = new byte[clip.length];
+            clip.copyChunk(0, localPcm);
             String result = decoded;
             var resume = resumeAsr;
             if (resume != null) {
@@ -72,6 +100,7 @@ public class ContextualActivityTest {
 
     @After public void close() {
         if (activity != null && activity.resumeAsr != null) activity.resumeAsr.countDown();
+        if (activity != null && activity.releaseReview != null) activity.releaseReview.countDown();
         if (controller != null) controller.close();
         ShadowAudioRecord.clearSource();
     }
@@ -176,6 +205,98 @@ public class ContextualActivityTest {
         assertEquals(MODE_CHANGED, result().priorEnd());
         assertEquals(2, stats(LabScore.Scenario.CONTEXT_NO_PENDING).contextual.afterResetCorrect);
     }
+
+    @Test public void hybridRejectsABoundAsrResultAtTheHardDeadline() throws Exception {
+        speak(LabScore.Scenario.CONTEXT_TIME_DATE);
+        assertEquals(HybridIntelligenceRouter.Disposition.CLARIFICATION_REQUIRED, hybrid().disposition());
+        advance(19_000);
+        var late = LabScore.Scenario.CONTEXT_HARD_DEADLINE;
+        record(late);
+        startDecoding(late.reference, true);
+        advance(6_000);
+        releaseDecoder();
+        assertEquals(STALE_REPLY, result().event());
+        assertEquals(TIMEOUT, result().priorEnd());
+        assertEquals(HybridIntelligenceRouter.Disposition.REJECT, hybrid().disposition());
+        assertEquals(HybridIntelligenceRouter.Reason.CONTEXT_REFUSED, hybrid().reason());
+        assertEquals(1, stats(late).contextual.timeoutCorrect);
+        assertEquals(25_000, dialogue().trace().events().stream()
+                .filter(event -> event.end() == TIMEOUT).findFirst().orElseThrow().offsetMs());
+    }
+
+    @Test public void optionalCloudRequiresASecondExplicitActionAndReusesTheExactPcm() throws Exception {
+        CheckBox review = field("useCloudReview");
+        assertFalse(review.isChecked());
+        configureReview();
+        speak(LabScore.Scenario.SEMANTIC_INBOX);
+        assertEquals(HybridIntelligenceRouter.Disposition.NEEDS_CLOUD, hybrid().disposition());
+        assertEquals(0, activity.reviewCalls);
+        click("reviewCloud");
+        assertEquals(0, activity.reviewCalls);
+        AlertDialog confirmation = ShadowAlertDialog.getLatestAlertDialog();
+        assertTrue(confirmation.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
+        await(() -> field("active") == null);
+        assertEquals(1, activity.reviewCalls);
+        assertEquals(HybridIntelligenceRouter.Reason.CLOUD_CONFIRMED, hybrid().reason());
+        assertNull(field("reviewAudio"));
+        assertEquals(1L, stats(LabScore.Scenario.SEMANTIC_INBOX).hybrid.cloud
+                .get(HybridIntelligenceRouter.Disposition.ACCEPT).longValue());
+    }
+
+    @Test public void theCloudCandidateExpiresWithoutARequestAndCannotBeReused() throws Exception {
+        configureReview();
+        speak(LabScore.Scenario.SEMANTIC_INBOX);
+        assertNotNull(field("reviewAudio"));
+        click("reviewCloud");
+        AlertDialog confirmation = ShadowAlertDialog.getLatestAlertDialog();
+        advance(30_000);
+        assertFalse(confirmation.isShowing());
+        assertNull(field("reviewAudio"));
+        assertEquals(0, activity.reviewCalls);
+        Button cloud = field("reviewCloud");
+        assertFalse(cloud.isEnabled());
+    }
+
+    @Test public void localDefaultNeverKeepsAPcmCopyAndEvenOptInDoesNotSendAGuardRejection() throws Exception {
+        speak(LabScore.Scenario.SEMANTIC_INBOX);
+        assertEquals(HybridIntelligenceRouter.Reason.LOCAL_SEMANTIC, hybrid().reason());
+        assertNull(field("reviewAudio"));
+        assertEquals(0, activity.reviewCalls);
+        click("clear");
+        configureReview();
+        speak(LabScore.Scenario.SEMANTIC_INBOX, "дарвис открой список сообщений");
+        assertEquals(HybridIntelligenceRouter.Disposition.REJECT, hybrid().disposition());
+        assertEquals(IntentEngine.Reason.NAME_REQUIRED, hybrid().detail());
+        assertEquals(0, activity.reviewCalls);
+        assertNull(field("reviewAudio"));
+    }
+
+    @Test public void leavingTheActivityInvalidatesAnInFlightCloudConfirmation() throws Exception {
+        configureReview();
+        speak(LabScore.Scenario.SEMANTIC_INBOX);
+        activity.reviewStarted = new CountDownLatch(1);
+        activity.releaseReview = new CountDownLatch(1);
+        click("reviewCloud");
+        assertTrue(ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick());
+        idle();
+        assertTrue(activity.reviewStarted.await(5, TimeUnit.SECONDS));
+        controller.pause();
+        activity.releaseReview.countDown();
+        await(() -> field("active") == null);
+        assertNull(hybrid());
+        assertNull(field("reviewAudio"));
+        assertTrue(stats(LabScore.Scenario.SEMANTIC_INBOX).hybrid.cloud.isEmpty());
+    }
+
+    private void configureReview() {
+        android.widget.EditText origin = field("origin");
+        origin.setText("https://mock.example");
+        ReflectionHelpers.setField(activity, "gatewayToken", "ab".repeat(32));
+        CheckBox review = field("useCloudReview");
+        review.setChecked(true);
+    }
+
+    private HybridIntelligenceRouter.Decision hybrid() { return field("lastHybrid"); }
 
     private void speak(LabScore.Scenario scenario) throws Exception {
         speak(scenario, scenario.reference);

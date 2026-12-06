@@ -5,4 +5,6 @@
     <string name="language_library_damaged">Библиотека команд · %1$d · журнал повреждён, загрузка заблокирована</string>
     <string name="dialogue_reply_countdown">Уточните: «Джарвис, …» · %1$d с · %2$s</string>
     <string name="dialogue_finish_countdown">Завершите начатый ответ · %1$d с · %2$s</string>
+    <string name="hybrid_opt_in">Эксперимент: Hybrid Intelligence</string>
+    <string name="hybrid_cloud_opt_in">Предлагать облачную сверку</string>
 </resources>

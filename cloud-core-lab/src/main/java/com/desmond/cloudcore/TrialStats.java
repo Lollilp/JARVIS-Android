@@ -11,6 +11,7 @@ final class TrialStats {
     TrialRunner.Error recentFailure;
     private final LabScore.Scenario scenario;
     final DecisionStats contextual = new DecisionStats();
+    final HybridDiagnostics hybrid = new HybridDiagnostics();
     final EnumMap<IntentEngine.Reason, Long> contextualRejections = new EnumMap<>(IntentEngine.Reason.class);
     final EnumMap<ContextualDialogue.Event, Long> contextEvents = new EnumMap<>(ContextualDialogue.Event.class);
     final IntentStats[] intents = profileCounters();

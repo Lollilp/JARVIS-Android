@@ -1,0 +1,24 @@
+LOCAL_MORPHOLOGY	SHOW_TIME	Джарвис, который сейчас час!
+LOCAL_MORPHOLOGY	SHOW_DATE	Джарвис, назови сегодняшнюю дату
+LOCAL_MORPHOLOGY	BATTERY_STATUS	Джарвис, сколько процентов батареи
+LOCAL_MORPHOLOGY	SMART_INBOX	Джарвис, посмотри непрочитанное сообщение
+LOCAL_SEMANTIC	SMART_INBOX	Джарвис, отобрази входящие сообщения
+LOCAL_SEMANTIC	SMART_INBOX	Джарвис, глянь список сообщений
+LOCAL_SEMANTIC	SHOW_TIME	Джарвис, уточни точное время
+LOCAL_SEMANTIC	SHOW_DATE	Джарвис, сообщи сегодняшнюю дату
+LOCAL_SEMANTIC	BATTERY_STATUS	Джарвис, проверь процент заряда
+LOCAL_SEMANTIC	BATTERY_STATUS	Джарвис, покажи остаток заряда
+CONTEXT_CLARIFICATION	CLARIFICATION_REQUIRED	Джарвис, скажи актуальные данные
+CONTEXT_CLARIFICATION	CLARIFICATION_REQUIRED	Джарвис, подскажи текущий статус телефона
+CONTEXT_CLARIFICATION	CLARIFICATION_REQUIRED	Джарвис, покажи актуальный статус устройства
+CONTEXT_CLARIFICATION	CLARIFICATION_REQUIRED	Джарвис, сообщи свежую информацию
+LOCAL_GUARD	NAME_REQUIRED	Гарвис, отобрази входящие сообщения
+LOCAL_GUARD	NEGATION	Джарвис, не глянь список сообщений
+LOCAL_GUARD	CONFLICT	Джарвис, проверь заряд батареи или сообщения
+LOCAL_GUARD	UNSUPPORTED_COMMAND	Джарвис, перешли входящие сообщения
+LOCAL_GUARD	EXTRA_WORDS	Джарвис, отобрази входящие сообщения сейчас
+LOCAL_GUARD	AGREEMENT_MISMATCH	Джарвис, отобрази входящее сообщения
+LOCAL_GUARD	UNSUPPORTED_COMMAND	Джарвис, проверь историю звонков
+LOCAL_GUARD	UNSUPPORTED_COMMAND	Джарвис, включи музыку
+LOCAL_GUARD	AMBIGUOUS_FORM	Джарвис — уточни местное время
+LOCAL_GUARD	UNSUPPORTED_COMMAND	Джарвис, собщения
