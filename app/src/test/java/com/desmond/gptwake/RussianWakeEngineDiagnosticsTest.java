@@ -8,8 +8,18 @@ import static com.desmond.gptwake.VoiceDiagnostics.Event.*;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 34)
+@Config(sdk = 34, instrumentedPackages = "com.k2fsa.sherpa.onnx",
+        shadows = RussianWakeEngineDiagnosticsTest.VadProbe.class)
 public class RussianWakeEngineDiagnosticsTest {
+    @org.robolectric.annotation.Implements(value = com.k2fsa.sherpa.onnx.Vad.class, isInAndroidSdk = false)
+    public static class VadProbe {
+        static int resets;
+        @org.robolectric.annotation.Implementation protected static void __staticInitializer__() {}
+        @org.robolectric.annotation.Implementation protected void __constructor__(android.content.res.AssetManager assets,
+                com.k2fsa.sherpa.onnx.VadModelConfig config) {}
+        @org.robolectric.annotation.Implementation protected void reset() { resets++; }
+    }
+
     @Test public void boundariesAndBusyPriorityMatchTheExistingFeedPolicy() {
         assertEquals(VAD_SHORT, RussianWakeEngine.segmentDisposition(false, 3999));
         assertEquals(VAD_ACCEPTED, RussianWakeEngine.segmentDisposition(false, 4000));
@@ -81,7 +91,8 @@ public class RussianWakeEngineDiagnosticsTest {
     }
 
     @Test public void oneFailedAsrFutureDropsTheSegmentButDoesNotStopCapture() throws Exception {
-        var vad = org.mockito.Mockito.mock(com.k2fsa.sherpa.onnx.Vad.class);
+        VadProbe.resets = 0;
+        var vad = new com.k2fsa.sherpa.onnx.Vad(null, new com.k2fsa.sherpa.onnx.VadModelConfig());
         var constructor = RussianWakeEngine.class.getDeclaredConstructor(android.content.Context.class,
                 org.vosk.Model.class, com.k2fsa.sherpa.onnx.Vad.class, CommandSnapshot.class, String.class,
                 TimerCatalog.class, String.class, AlarmCatalog.class, String.class, java.util.Set.class,
@@ -95,7 +106,7 @@ public class RussianWakeEngineDiagnosticsTest {
                 java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("transient")));
         assertNull(engine.accept(new float[0], 16_000));
         assertNull(org.robolectric.util.ReflectionHelpers.getField(engine, "pending"));
-        org.mockito.Mockito.verify(vad, org.mockito.Mockito.times(2)).reset();
+        assertEquals(2, VadProbe.resets);
         org.robolectric.util.ReflectionHelpers.setField(engine, "pending",
                 java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("repeat")));
         assertThrows(IllegalStateException.class, () -> engine.accept(new float[0], 16_000));
