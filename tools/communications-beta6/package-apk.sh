@@ -28,7 +28,7 @@ name=JARVIS-Communications-Beta-6.0-arm64.apk
 mkdir "$tmp/artifact"
 signed="$tmp/artifact/$name"
 "$bt/apksigner" sign --ks "$keystore" --ks-key-alias communications-beta6 \
-  --ks-pass "file:$passwd" --key-pass "file:$passwd" --v4-signing-enabled false --out "$signed" "$tmp/aligned.apk"
+  --ks-pass "file:$passwd" --v4-signing-enabled false --out "$signed" "$tmp/aligned.apk" </dev/null
 "$bt/apksigner" verify --verbose --print-certs "$signed" > "$tmp/artifact/signature.txt"
 grep -Fx 'Number of signers: 1' "$tmp/artifact/signature.txt"
 grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' "$tmp/artifact/signature.txt"
