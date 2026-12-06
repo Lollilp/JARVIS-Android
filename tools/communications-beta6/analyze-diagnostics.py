@@ -2,6 +2,7 @@
 """Offline, aggregate-only analysis of JARVIS Beta 6.2 diagnostic schema 3."""
 import argparse
 import json
+from itertools import permutations
 from pathlib import Path
 from collections import Counter
 
@@ -14,18 +15,25 @@ def count(value, field):
 
 def latest_reports(reports):
     latest = {}
+    seen = {}
     for report in reports:
-        if not isinstance(report, dict) or report.get("schemaVersion") != 3:
+        if (not isinstance(report, dict) or type(report.get("schemaVersion")) is not int
+                or report["schemaVersion"] != 3):
             raise ValueError("Expected diagnostic schema 3")
         series = report.get("seriesId")
         if not isinstance(series, str) or not series:
             raise ValueError("Missing seriesId")
         revision = count(report.get("revision"), "revision")
+        # Detect conflicts even if a newer revision was already encountered.
+        # JSON comparison distinguishes booleans and numbers unlike dict equality.
+        key = (series, revision)
+        canonical = json.dumps(report, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        if key in seen and seen[key] != canonical:
+            raise ValueError("Conflicting snapshots at the same revision")
+        seen[key] = canonical
         previous = latest.get(series)
         if previous is None or revision > previous["revision"]:
             latest[series] = report
-        elif revision == previous["revision"] and report != previous:
-            raise ValueError("Conflicting snapshots at the same revision")
     return list(latest.values())
 
 
@@ -99,12 +107,35 @@ def self_test():
     assert result["totals"]["segments/MARKED"] == 1
     assert result["warnings"] == {"trace_truncated": 1}
     assert summarize([base])["warnings"]["unfinished_trials"] == 1
+    # Check all permutations, including conflicts at superseded revisions.
+    for order in permutations([base, dict(base, events={}), newer]):
+        try:
+            summarize(order)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Conflicting snapshot accepted")
+    for invalid in (dict(base, schemaVersion=3.0), dict(base, schemaVersion=True),
+                    dict(base, revision=True)):
+        try:
+            summarize([invalid])
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Invalid schema or revision accepted")
+    # bool and int compare equal as Python values but are distinct in JSON.
     try:
-        summarize([base, dict(base, events={})])
+        summarize([base, dict(base, events={"TRIAL_MARKED": True})])
     except ValueError:
         pass
     else:
-        raise AssertionError("Conflicting snapshot accepted")
+        raise AssertionError("Conflicting counter type accepted")
+    other = dict(base, seriesId="synthetic-2")
+    for order in permutations([newer, base, other]):
+        totals = summarize(order)["totals"]
+        assert totals["series"] == 2
+        assert totals["trials_marked"] == 2
+        assert totals["trials_finished"] == 1
     try:
         summarize([dict(base, shadowActions=-1)])
     except ValueError:
