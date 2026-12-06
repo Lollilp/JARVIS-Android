@@ -34,6 +34,7 @@ public final class AudioProbe {
     private static volatile Thread worker;
     private static volatile long generation;
     private static volatile boolean releaseFailed;
+    private static volatile Object manualOwner;
     private static volatile AudioRecord activeRecord;
     private static volatile int audioSessionId = -1;
     private static volatile String lastResult = "none";
@@ -63,11 +64,24 @@ public final class AudioProbe {
     }
 
     static String diagnosticOwner() {
+        if (manualOwner != null) return "MANUAL_DRAFT";
         return !RUNNING.get() ? hasWorker() ? "RELEASING" : "NONE"
                 : !RECORDING.get() ? "STARTING" : FEEDING.get() ? "FEEDING_ASR" : "PAUSED";
     }
 
     static boolean pausedForHit() { return isRunning() && !FEEDING.get(); }
+
+    static synchronized boolean claimManualCapture(Object owner) {
+        if (releaseFailed || manualOwner != null || hasWorker()) return false;
+        manualOwner = java.util.Objects.requireNonNull(owner);
+        return true;
+    }
+
+    static synchronized void releaseManualCapture(Object owner, boolean released) {
+        if (manualOwner != owner) return;
+        if (!released) releaseFailed = true;
+        manualOwner = null;
+    }
 
     static int audioSessionId() {
         return audioSessionId;
@@ -88,7 +102,7 @@ public final class AudioProbe {
     }
 
     public static synchronized void start(String who) {
-        if (releaseFailed) return;
+        if (releaseFailed || manualOwner != null) return;
         if (hasWorker()) {
             L.i("AUDIO_ALREADY_RUNNING who=" + who);
             return;

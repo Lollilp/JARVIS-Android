@@ -30,6 +30,7 @@ final class TdVoiceDraft {
         if(!allowed(a)||!ACTIVE.compareAndSet(false,true))return false;
         new Thread(()->{
             String text="";AudioRecord audio=null;
+            boolean ownsCapture = false;
             try{
                 File dir=new File(a.getFilesDir(),"td-vosk-ru-022");
                 File ready=new File(dir,".ready");
@@ -39,6 +40,8 @@ final class TdVoiceDraft {
                     if(!allowed(a))return;
                     int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
                     if(min<=0)return;
+                    ownsCapture = AudioProbe.claimManualCapture(this);
+                    if (!ownsCapture || !allowed(a)) return;
                     audio=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(6400,min));
                     if(audio.getState()!=AudioRecord.STATE_INITIALIZED||!allowed(a))return;
                     audio.startRecording();a.runOnUiThread(()->{if(allowed(a))recording.run();});
@@ -53,7 +56,13 @@ final class TdVoiceDraft {
                 }
             }catch(Exception|LinkageError ignored){}
             finally{
-                if(audio!=null){try{audio.stop();}catch(RuntimeException ignored){}audio.release();}
+                boolean released = true;
+                if (audio != null) {
+                    try { audio.stop(); } catch (RuntimeException ignored) {}
+                    try { audio.release(); }
+                    catch (RuntimeException | LinkageError error) { released = false; }
+                }
+                if (ownsCapture) AudioProbe.releaseManualCapture(this, released);
                 ACTIVE.set(false);final String value=text;
                 a.runOnUiThread(()->result.accept(allowed(a)?value:""));
             }

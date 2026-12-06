@@ -100,11 +100,29 @@ public class AudioProbeTest {
             long firstOwner = AudioProbe.generation();
             AudioProbe.start("test-competing-owner");
             assertEquals(firstOwner, AudioProbe.generation());
+            assertFalse(AudioProbe.claimManualCapture(new Object()));
         } finally {
             allowFrame.countDown();
         }
         assertTrue(failed.await(3, TimeUnit.SECONDS));
         assertTrue(wasRecordingAtFirstFrame.get());
         assertFalse(AudioProbe.isRunning());
+    }
+
+    @Test
+    public void manualDraftExcludesForegroundCaptureUntilItsOwnerReleases() {
+        var manual = new Object();
+        assertTrue(AudioProbe.claimManualCapture(manual));
+        try {
+            var generation = AudioProbe.generation();
+            AudioProbe.releaseManualCapture(new Object(), true);
+            AudioProbe.start("test-foreground-during-manual-draft");
+            assertEquals(generation, AudioProbe.generation());
+            assertEquals("MANUAL_DRAFT", AudioProbe.diagnosticOwner());
+            assertFalse(AudioProbe.hasWorker());
+        } finally {
+            AudioProbe.releaseManualCapture(manual, true);
+        }
+        assertEquals("NONE", AudioProbe.diagnosticOwner());
     }
 }

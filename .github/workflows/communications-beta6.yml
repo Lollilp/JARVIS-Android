@@ -30,7 +30,7 @@ jobs:
           base=c9fd9172116da5fd499f70474b4dd32a579bdb23
           git merge-base --is-ancestor "$base" HEAD
           git diff --exit-code "$base" HEAD -- app/src/main/AndroidManifest.xml app/src/main/assets \
-            app/src/main/java/com/desmond/gptwake/{TdVault,TdVoiceDraft,TdSendReviewActivity,TelegramOffer,TdMessages,RussianWakeGate}.java \
+            app/src/main/java/com/desmond/gptwake/{CommandStore,TdVault,TdAccountActivity,TdSendReviewActivity,TelegramOffer,TdMessages,RussianWakeGate}.java \
             cloud-core-lab cloud-core-gateway render.yaml tools/build-tdlib-android.sh
           git diff --exit-code "$base" HEAD -- hybrid-core tools/communications-beta6/signing-certificate.sha256
           printf '%s\n' '82ee5cd099126d3b4b77c00f9cfa15cacc652cf300f89ad3c6bc783a84384ee5  hybrid-core/src/main/assets/hybrid-core/library-v7.jarlib' | sha256sum -c -
