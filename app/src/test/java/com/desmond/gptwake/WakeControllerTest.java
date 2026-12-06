@@ -302,6 +302,113 @@ public class WakeControllerTest {
         }
     }
 
+    @Test public void coalescedArrivalRetainsNewerUnreadEvidenceWhenFirstIsCleared() {
+        try (var td = mockStatic(TdHandsFree.class)) {
+            var scope = new Object();
+            td.when(TdHandsFree::alertScope).thenReturn(scope);
+            td.when(() -> TdHandsFree.allowed(any())).thenReturn(true);
+            td.when(() -> TdHandsFree.unlocked(any())).thenReturn(true);
+            WakeWordStore.saveRussian(RuntimeEnvironment.getApplication());
+            listen();
+            monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
+            controller.onKeyword(RussianWakeGate.DATE);
+            var finishDate = delayed.get(delayed.size() - 1);
+            var firstUnread = new java.util.concurrent.atomic.AtomicBoolean(true);
+            controller.tdArrival(scope, false, firstUnread::get);
+            var retry = delayed.get(delayed.size() - 1);
+            controller.tdArrival(scope, true, () -> true);
+            firstUnread.set(false);
+            assertSame(retry, delayed.get(delayed.size() - 1));
+            finishDate.run();
+            retry.run();
+            delayed.get(delayed.size() - 1).run();
+            retry.run();
+            verify(feedback, times(1)).playArrival(any(), isNull());
+            assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+        }
+    }
+
+    @Test public void coalescingDoesNotExtendFirstArrivalExpiry() {
+        try (var td = mockStatic(TdHandsFree.class)) {
+            var scope = new Object();
+            td.when(TdHandsFree::alertScope).thenReturn(scope);
+            td.when(() -> TdHandsFree.allowed(any())).thenReturn(true);
+            td.when(() -> TdHandsFree.unlocked(any())).thenReturn(true);
+            WakeWordStore.saveRussian(RuntimeEnvironment.getApplication());
+            listen();
+            monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
+            controller.onKeyword(RussianWakeGate.DATE);
+            var finishDate = delayed.get(delayed.size() - 1);
+            controller.tdArrival(scope, false, () -> true);
+            var retry = delayed.get(delayed.size() - 1);
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(
+                    java.time.Duration.ofMillis(WakeController.TD_ALERT_TTL_MS - 1));
+            controller.tdArrival(scope, true, () -> true);
+            assertSame(retry, delayed.get(delayed.size() - 1));
+            retry.run();
+            var expiry = delayed.get(delayed.size() - 1);
+            assertNotSame(retry, expiry);
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(1));
+            finishDate.run();
+            expiry.run();
+            expiry.run();
+            verify(feedback, never()).playArrival(any(), any());
+            assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+        }
+    }
+
+    @Test public void pendingArrivalEvidenceIsBoundedToFourChecks() {
+        try (var td = mockStatic(TdHandsFree.class)) {
+            var scope = new Object();
+            td.when(TdHandsFree::alertScope).thenReturn(scope);
+            td.when(() -> TdHandsFree.allowed(any())).thenReturn(true);
+            td.when(() -> TdHandsFree.unlocked(any())).thenReturn(true);
+            WakeWordStore.saveRussian(RuntimeEnvironment.getApplication());
+            listen();
+            monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
+            controller.onKeyword(RussianWakeGate.DATE);
+            var finishDate = delayed.get(delayed.size() - 1);
+            controller.tdArrival(scope, false, () -> false);
+            var retry = delayed.get(delayed.size() - 1);
+            for (int i = 0; i < 3; i++) controller.tdArrival(scope, false, () -> false);
+            // The only relevant evidence is beyond the documented capacity.
+            controller.tdArrival(scope, true, () -> true);
+            assertSame(retry, delayed.get(delayed.size() - 1));
+            finishDate.run();
+            retry.run();
+            verify(feedback, never()).playArrival(any(), any());
+            assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+        }
+    }
+
+    @Test public void successfulArrivalRateLimitEndsAtFiveSecondsAfterPlayback() {
+        try (var td = mockStatic(TdHandsFree.class)) {
+            var scope = new Object();
+            td.when(TdHandsFree::alertScope).thenReturn(scope);
+            td.when(() -> TdHandsFree.allowed(any())).thenReturn(true);
+            td.when(() -> TdHandsFree.unlocked(any())).thenReturn(true);
+            listen();
+            monitor.when(AudioStateMonitor::hasOwnLiveCapture).thenReturn(true);
+            controller.tdArrival(scope, false, () -> true);
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(400));
+            delayed.get(delayed.size() - 1).run();
+            verify(feedback, times(1)).playArrival(any(), isNull());
+            controller.tdArrival(scope, true, () -> true);
+            var retry = delayed.get(delayed.size() - 1);
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(4999));
+            retry.run();
+            verify(feedback, times(1)).playArrival(any(), isNull());
+            assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(1));
+            delayed.get(delayed.size() - 1).run();
+            assertEquals(WakeController.State.MIC_HANDOFF, controller.state());
+            delayed.get(delayed.size() - 1).run();
+            retry.run();
+            verify(feedback, times(2)).playArrival(any(), isNull());
+            assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+        }
+    }
+
     @Test public void replacementScopeCancelsAnAlreadyScheduledArrivalBeforePlayback() {
         try (var td = mockStatic(TdHandsFree.class)) {
             var scope = new Object();
