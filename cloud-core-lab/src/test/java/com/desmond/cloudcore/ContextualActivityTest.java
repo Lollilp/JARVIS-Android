@@ -41,6 +41,8 @@ public class ContextualActivityTest {
         volatile CountDownLatch resumeAsr;
         volatile byte[] localPcm;
         volatile int reviewCalls;
+        volatile boolean locked;
+        volatile TrialRunner.Error verificationFailure;
         volatile CountDownLatch reviewStarted;
         volatile CountDownLatch releaseReview;
         volatile CountDownLatch dualDecodeEntered;
@@ -55,10 +57,13 @@ public class ContextualActivityTest {
             return systemLowMemory;
         }
 
-        @Override TrialRunner.Cloud reviewTransport(CloudClient client) {
-            return (pcm, variant) -> {
+        @Override boolean screenAvailable() { return !locked; }
+
+        @Override CloudVerification.Transport reviewTransport(CloudClient client) {
+            return (pcm, request, timeoutMs, stopped) -> {
                 reviewCalls++;
-                assertEquals(TrialRunner.Variant.NONE, variant);
+                assertTrue(timeoutMs > 0 && timeoutMs <= ContextualDialogue.TTL_MS);
+                if (verificationFailure != null) throw new TrialRunner.CloudFailure(verificationFailure);
                 byte[] captured = new byte[pcm.length];
                 pcm.copyChunk(0, captured);
                 assertArrayEquals(localPcm, captured);
@@ -71,7 +76,8 @@ public class ContextualActivityTest {
                         throw new TrialRunner.CloudFailure(TrialRunner.Error.OFFLINE);
                     }
                 }
-                return new TrialRunner.CloudReply("джарвис сообщения", false, 50, 90, 0, false, 0);
+                return new CloudVerification.Reply(CloudVerification.VERSION, request.id(),
+                        new TrialRunner.CloudReply("джарвис сообщения", false, 50, 90, 0, false, 0));
             };
         }
 
@@ -243,9 +249,9 @@ public class ContextualActivityTest {
 
         speak(LabScore.Scenario.CONTEXT_TIME_DATE);
         Spinner mode = field("mode");
-        mode.setSelection(TrialRunner.Mode.CLOUD.ordinal());
+        mode.setSelection(CloudVerification.Mode.CLOUD_VERIFICATION.ordinal());
         idle();
-        mode.setSelection(TrialRunner.Mode.LOCAL.ordinal());
+        mode.setSelection(CloudVerification.Mode.LOCAL_ONLY.ordinal());
         idle();
         speak(LabScore.Scenario.CONTEXT_NO_PENDING);
         assertEquals(MODE_CHANGED, result().priorEnd());
@@ -271,8 +277,7 @@ public class ContextualActivityTest {
     }
 
     @Test public void optionalCloudRequiresASecondExplicitActionAndReusesTheExactPcm() throws Exception {
-        CheckBox review = field("useCloudReview");
-        assertFalse(review.isChecked());
+        assertEquals(CloudVerification.Mode.LOCAL_ONLY.ordinal(), ((Spinner) field("mode")).getSelectedItemPosition());
         configureReview();
         speak(LabScore.Scenario.SEMANTIC_INBOX);
         assertEquals(HybridIntelligenceRouter.Disposition.NEEDS_CLOUD, hybrid().disposition());
@@ -295,7 +300,7 @@ public class ContextualActivityTest {
         assertNotNull(field("reviewAudio"));
         click("reviewCloud");
         AlertDialog confirmation = ShadowAlertDialog.getLatestAlertDialog();
-        advance(30_000);
+        advance(ContextualDialogue.TTL_MS);
         assertFalse(confirmation.isShowing());
         assertNull(field("reviewAudio"));
         assertEquals(0, activity.reviewCalls);
@@ -332,6 +337,116 @@ public class ContextualActivityTest {
         assertNull(hybrid());
         assertNull(field("reviewAudio"));
         assertTrue(stats(LabScore.Scenario.SEMANTIC_INBOX).hybrid.cloud.isEmpty());
+        assertEquals(1, verificationEvents(CloudVerification.Event.CANCELLED));
+        assertEquals(1, verificationEvents(CloudVerification.Event.LATE_RESPONSE));
+    }
+
+    @Test public void mockRunsOfflineAndOrdinaryLocalCommandsNeverOfferVerification() throws Exception {
+        selectVerification(CloudVerification.Mode.CLOUD_MOCK);
+        speak(LabScore.Scenario.INBOX);
+        assertEquals(HybridIntelligenceRouter.Reason.LOCAL_MORPHOLOGY, hybrid().reason());
+        assertEquals(0, verificationEvents(CloudVerification.Event.PROPOSED));
+        speak(LabScore.Scenario.SEMANTIC_INBOX);
+        acceptVerification();
+        await(() -> field("active") == null);
+        assertEquals(HybridIntelligenceRouter.Disposition.NEEDS_CLOUD, hybrid().disposition());
+        assertEquals(HybridIntelligenceRouter.Reason.CLOUD_MOCK, hybrid().reason());
+        assertEquals(1, verificationEvents(CloudVerification.Event.MOCK_REQUEST));
+        assertEquals(0, verificationEvents(CloudVerification.Event.REAL_REQUEST));
+        assertEquals(0, activity.reviewCalls);
+        assertNull(field("reviewAudio"));
+    }
+
+    @Test public void declineAndLockBeforeConsentNeverStartTransport() throws Exception {
+        configureReview();
+        speak(LabScore.Scenario.SEMANTIC_INBOX);
+        click("reviewCloud");
+        assertTrue(ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_NEGATIVE).performClick());
+        idle();
+        assertEquals(1, verificationEvents(CloudVerification.Event.DECLINED));
+        assertNull(field("reviewAudio"));
+        speak(LabScore.Scenario.SEMANTIC_INBOX);
+        click("reviewCloud");
+        activity.locked = true;
+        assertTrue(ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick());
+        idle();
+        assertEquals(0, activity.reviewCalls);
+        assertEquals(1, verificationEvents(CloudVerification.Event.BLOCKED));
+    }
+
+    @Test public void lockDuringRequestDiscardsResponseAndRecordsLifecycle() throws Exception {
+        startBlockedVerification();
+        activity.locked = true;
+        android.content.BroadcastReceiver screen = field("screenOff");
+        screen.onReceive(activity, new android.content.Intent(android.content.Intent.ACTION_SCREEN_OFF));
+        finishBlockedVerification();
+        var v = (CloudVerification) field("verification");
+        assertTrue(v.trace().events().stream().anyMatch(e -> e.cause() == CloudVerification.Cause.LOCKED));
+        assertNull(hybrid());
+        assertEquals(1, verificationEvents(CloudVerification.Event.LATE_RESPONSE));
+    }
+
+    @Test public void userCancellationAndResetDuringRequestRetainOnlyTheLocalDecision() throws Exception {
+        startBlockedVerification();
+        click("cancelVerification");
+        finishBlockedVerification();
+        assertEquals(1, verificationEvents(CloudVerification.Event.CANCELLED));
+        assertEquals(1, verificationEvents(CloudVerification.Event.LATE_RESPONSE));
+        assertEquals(HybridIntelligenceRouter.Reason.SEMANTIC_REVIEW, hybrid().reason());
+
+        startBlockedVerification();
+        click("clear");
+        finishBlockedVerification();
+        assertNull(hybrid());
+        assertEquals(2, activity.reviewCalls);
+        assertEquals(0, verificationEvents(CloudVerification.Event.REAL_REQUEST));
+    }
+
+    @Test public void expiredInFlightResponseDoesNotExtendTheLocalWindow() throws Exception {
+        startBlockedVerification();
+        advance(ContextualDialogue.TTL_MS);
+        finishBlockedVerification();
+        assertEquals(HybridIntelligenceRouter.Reason.SEMANTIC_REVIEW, hybrid().reason());
+        assertEquals(1, verificationEvents(CloudVerification.Event.EXPIRED));
+        assertEquals(1, verificationEvents(CloudVerification.Event.LATE_RESPONSE));
+        assertEquals(0, verificationEvents(CloudVerification.Event.LOCAL_RECHECK_PASSED));
+    }
+
+    @Test public void networkAndBudgetErrorsDoNotRetryOrChangeLocalDecision() throws Exception {
+        configureReview();
+        for (var error : new TrialRunner.Error[]{TrialRunner.Error.TIMEOUT, TrialRunner.Error.OFFLINE, TrialRunner.Error.BUDGET}) {
+            activity.verificationFailure = error;
+            speak(LabScore.Scenario.SEMANTIC_INBOX);
+            acceptVerification();
+            await(() -> field("active") == null);
+            assertEquals(HybridIntelligenceRouter.Reason.SEMANTIC_REVIEW, hybrid().reason());
+        }
+        assertEquals(3, activity.reviewCalls);
+        assertEquals(3, verificationEvents(CloudVerification.Event.NETWORK_ERROR));
+    }
+
+    private void startBlockedVerification() throws Exception {
+        configureReview();
+        speak(LabScore.Scenario.SEMANTIC_INBOX);
+        activity.reviewStarted = new CountDownLatch(1);
+        activity.releaseReview = new CountDownLatch(1);
+        acceptVerification();
+        assertTrue(activity.reviewStarted.await(5, TimeUnit.SECONDS));
+    }
+
+    private void finishBlockedVerification() throws Exception {
+        activity.releaseReview.countDown();
+        await(() -> field("active") == null);
+    }
+
+    private void acceptVerification() {
+        click("reviewCloud");
+        assertTrue(ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick());
+        idle();
+    }
+
+    private long verificationEvents(CloudVerification.Event event) {
+        return ((CloudVerification) field("verification")).trace().counts().getOrDefault(event, 0L);
     }
 
     @Test public void pairedActivityRunExportsOneRecordingAndIndependentLaneDiagnostics() throws Exception {
@@ -570,8 +685,12 @@ public class ContextualActivityTest {
         android.widget.EditText origin = field("origin");
         origin.setText("https://mock.example");
         ReflectionHelpers.setField(activity, "gatewayToken", "ab".repeat(32));
-        CheckBox review = field("useCloudReview");
-        review.setChecked(true);
+        selectVerification(CloudVerification.Mode.CLOUD_VERIFICATION);
+    }
+
+    private void selectVerification(CloudVerification.Mode selection) {
+        ((Spinner) field("mode")).setSelection(selection.ordinal());
+        idle();
     }
 
     private HybridIntelligenceRouter.Decision hybrid() { return field("lastHybrid"); }

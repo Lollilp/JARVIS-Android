@@ -4,6 +4,8 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
+import android.app.KeyguardManager;
+import android.os.PowerManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentCallbacks2;
 import android.content.Context;
@@ -45,7 +47,6 @@ public class CloudLabActivity extends Activity {
     private static final int MIC_PERMISSION = 1;
     private static final int EXPORT_REPORT = 2;
     private static final int IMPORT_LIBRARY = 3;
-    private static final long REVIEW_TTL_MS = 30_000;
     private static final VoiceExperiment.Lane[] LANES = VoiceExperiment.Lane.values();
     private static final String[] INTENT_PROFILES = {
             "Строгий", "Морфологический · основной кандидат", "Нечёткий", "Семантический · диагностическая оценка"
@@ -59,7 +60,7 @@ public class CloudLabActivity extends Activity {
     private final AdaptiveAsrRuntime adaptive = new AdaptiveAsrRuntime(worker, SystemClock::elapsedRealtime,
             this::openAdaptiveZipformer, () -> ui.post(this::renderRuntime));
     private RuntimeTelemetry runtimeTelemetry = new RuntimeTelemetry(), preloadTelemetry = new RuntimeTelemetry();
-    private TrialRunner.Mode previousMode = TrialRunner.Mode.LOCAL;
+    private CloudVerification.Mode previousMode = CloudVerification.Mode.LOCAL_ONLY;
     private VoiceExperiment.Selection previousExperiment = VoiceExperiment.Selection.OFF;
     private Button retryZip, cancelZip;
     private TextView runtimeStatus;
@@ -73,7 +74,7 @@ public class CloudLabActivity extends Activity {
     private final EnumMap<LabScore.Scenario, TrialStats[]> stats = new EnumMap<>(LabScore.Scenario.class);
     private final TrialRunner.Result[] lastResults = new TrialRunner.Result[LANES.length];
     private final VoiceExperiment.Observation[] lastExperiments = new VoiceExperiment.Observation[LANES.length];
-    private Spinner mode, condition, variant, intentThreshold, voiceExperiment, seriesEnvironment, seriesSpeech;
+    private Spinner mode, condition, intentThreshold, voiceExperiment, seriesEnvironment, seriesSpeech;
     private final ContextualDialogue dialogue = new ContextualDialogue();
     private final Runnable dialogueTick = this::renderDialogue;
     private final EnumMap<DualAsr.End, Long> dualEndings = new EnumMap<>(DualAsr.End.class);
@@ -83,18 +84,15 @@ public class CloudLabActivity extends Activity {
     private android.widget.ProgressBar dualBar;
     private TextView dualStatus;
     private IntentEngine intentEngine;
-    private CheckBox useContext, useCloudReview;
-    private Button cancelDialogue, reviewCloud;
+    private CheckBox useContext;
+    private Button cancelDialogue, reviewCloud, cancelVerification;
     private TextView dialogueStatus, hybridStatus;
     private ContextualDialogue.Result lastContextual;
     private HybridIntelligenceRouter.Decision lastHybrid;
     private AlertDialog reviewDialog;
     private PcmClip reviewAudio;
-    private long reviewDeadline;
-    private final Runnable expireReview = () -> {
-        dropReviewAudio();
-        render();
-    };
+    private CloudVerification verification = new CloudVerification();
+    private final Runnable expireReview = this::expireVerification;
     private LanguageLibraryStore libraryStore;
     private LanguageLibraryStore.Selection librarySelection;
     private TestSeries testSeries;
@@ -141,7 +139,7 @@ public class CloudLabActivity extends Activity {
         synchronized void cancel(Handler handler) {
             cancelled.set(true);
             handler.removeCallbacksAndMessages(this);
-            cloud.cancel();
+            if (cloud != null) cloud.cancel();
         }
     }
 
@@ -155,7 +153,8 @@ public class CloudLabActivity extends Activity {
         scroll.addView(content);
         setContentView(scroll);
         label(content, "Запишите тестовую фразу до 10 секунд. Обработка начнётся после нажатия отдельной кнопки.");
-        mode = spinner(content, new String[]{"Local · офлайн (Vosk по умолчанию)", "Cloud · шлюз", "Compare · Vosk и шлюз"});
+        mode = spinner(content, new String[]{"LOCAL_ONLY · без облака", "CLOUD_MOCK · офлайн-имитация",
+                "CLOUD_VERIFICATION · через шлюз по подтверждению"});
         mode.setId(R.id.lab_mode);
         mode.setSaveEnabled(false);
         voiceExperiment = spinner(content, new String[]{"Штатный PCM · без экспериментов",
@@ -181,16 +180,13 @@ public class CloudLabActivity extends Activity {
             dropReviewAudio();
             render();
         });
-        useCloudReview = new CheckBox(this);
-        useCloudReview.setText(R.string.hybrid_cloud_opt_in);
-        useCloudReview.setSaveEnabled(false);
-        content.addView(useCloudReview);
-        useCloudReview.setOnCheckedChangeListener((button, enabled) -> {
-            if (!enabled) dropReviewAudio();
+        hybridStatus = label(content, "");
+        reviewCloud = button(content, "Сверить намерение", view -> askCloudReview());
+        cancelVerification = button(content, "Отменить сверку", view -> {
+            endVerification(CloudVerification.Cause.USER);
+            message = "Сверка отменена.";
             render();
         });
-        hybridStatus = label(content, "");
-        reviewCloud = button(content, "Сверить в облаке", view -> askCloudReview());
         String[] scenarios = Arrays.stream(LabScore.Scenario.values())
                 .map(item -> item.title).toArray(String[]::new);
         condition = spinner(content, scenarios);
@@ -216,7 +212,6 @@ public class CloudLabActivity extends Activity {
         intentThreshold = spinner(content, Arrays.stream(INTENT_THRESHOLDS)
                 .mapToObj(value -> "Порог нечёткой гипотезы · " + value + "%").toArray(String[]::new));
         intentThreshold.setSelection(1);
-        variant = spinner(content, new String[]{"Без подсказок", "Язык ru", "Язык ru и имя", "Все три · три запроса"});
         origin = field(content, "Адрес шлюза https://…", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         origin.setId(R.id.gateway_origin);
         tokenStatus = label(content, "");
@@ -235,7 +230,7 @@ public class CloudLabActivity extends Activity {
         saveGateway = button(content, "Сохранить шлюз в Keystore", view -> saveGateway());
         loadGateway = button(content, "Загрузить сохранённый шлюз", view -> loadGateway());
         forgetGateway = button(content, "Удалить сохранённый шлюз", view -> forgetGateway());
-        label(content, "Cloud и Compare отправляют только этот фрагмент. Используйте тестовые фразы без личных данных.");
+        label(content, "Любая проба сначала обрабатывается локально. Для реальной сверки используйте тестовые фразы без личных данных.");
         record = button(content, "Записать фрагмент", view -> recordClick());
         playback = new ClipPlayback(this, ui, played -> {
             message = played ? "Прослушивание завершено." : "Прослушивание прервано.";
@@ -262,6 +257,7 @@ public class CloudLabActivity extends Activity {
             zipEpoch.incrementAndGet();
             zipPreloading = zipCancelPending = false;
             worker.execute(adaptive::reset);
+            verification = new CloudVerification();
             runtimeTelemetry = new RuntimeTelemetry();
             preloadTelemetry = new RuntimeTelemetry();
             dialogue.clearHistory();
@@ -288,7 +284,6 @@ public class CloudLabActivity extends Activity {
         };
         mode.setOnItemSelectedListener(callback);
         condition.setOnItemSelectedListener(callback);
-        variant.setOnItemSelectedListener(callback);
         voiceExperiment.setOnItemSelectedListener(callback);
     }
 
@@ -352,6 +347,8 @@ public class CloudLabActivity extends Activity {
         visible = false;
         if (tokenDialog != null) tokenDialog.dismiss();
         if (zipSelected()) invalidateZip(reason, true);
+        endVerification(reason == AdaptiveAsrRuntime.Release.SCREEN_OFF
+                ? CloudVerification.Cause.LOCKED : CloudVerification.Cause.BACKGROUND);
         discard(ContextualDialogue.End.BACKGROUND);
         message = "";
     }
@@ -391,6 +388,7 @@ public class CloudLabActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        endVerification(CloudVerification.Cause.BACKGROUND);
         destroyed.set(true);
         zipEpoch.incrementAndGet();
         worker.execute(() -> {
@@ -617,6 +615,11 @@ public class CloudLabActivity extends Activity {
     }
 
     private void endDialogue(ContextualDialogue.End reason) {
+        endVerification(switch (reason) {
+            case BACKGROUND -> CloudVerification.Cause.BACKGROUND;
+            case MODE_CHANGED -> CloudVerification.Cause.MODE_CHANGED;
+            default -> CloudVerification.Cause.RESET;
+        });
         dialogue.end(reason, SystemClock.elapsedRealtime());
         ui.removeCallbacks(dialogueTick);
     }
@@ -639,7 +642,7 @@ public class CloudLabActivity extends Activity {
     }
 
     private void clearLastTrial() {
-        dropReviewAudio();
+        endVerification(CloudVerification.Cause.NEW_TRIAL);
         lastHybrid = null;
         lastHybridLane = null;
         if (transcriptDialog != null) transcriptDialog.dismiss();
@@ -755,14 +758,9 @@ public class CloudLabActivity extends Activity {
                 || playback.isPlaying()) return;
         IntentEngine engine = intentEngine;
         startTestSeriesIfNeeded();
-        TrialRunner.Mode selected = selectedMode();
         var scenario = scenario();
-        var profiles = TrialRunner.Variant.values();
-        int index = variant.getSelectedItemPosition();
-        var chosen = index == profiles.length ? profiles : new TrialRunner.Variant[]{profiles[index]};
         int threshold = INTENT_THRESHOLDS[intentThreshold.getSelectedItemPosition()];
         var experiment = selectedExperiment();
-        var client = new CloudClient(origin.getText().toString().strip(), gatewayToken, timer);
         boolean dual = experiment == VoiceExperiment.Selection.DUAL_ASR;
         boolean zip = experiment == VoiceExperiment.Selection.LOCAL_ZIPFORMER;
         if (zip) zipCancelPending = false;
@@ -773,15 +771,16 @@ public class CloudLabActivity extends Activity {
             zipformerFirst = !zipformerFirst;
             dualProgress = 0;
         }
-        Run job = new Run(client, dual, zip);
+        Run job = new Run(null, dual, zip);
         active = job;
         lastScenario = scenario;
         PcmClip sample = clip;
         clip = null;
         var dialogCapture = contextEnabled() ? capturedDialogue : null;
         capturedDialogue = null;
-        boolean cloudReview = dialogCapture != null && useCloudReview.isChecked();
-        if (cloudReview && reviewGatewayConfigured()) {
+        boolean cloudReview = dialogCapture != null && selectedMode() != CloudVerification.Mode.LOCAL_ONLY;
+        if (cloudReview && dialogCapture.ticket() == null && selectedMode() == CloudVerification.Mode.CLOUD_VERIFICATION
+                && reviewGatewayConfigured() && screenAvailable()) {
             byte[] copy = new byte[sample.length];
             sample.copyChunk(0, copy);
             reviewAudio = new PcmClip(copy, copy.length);
@@ -798,12 +797,12 @@ public class CloudLabActivity extends Activity {
                 } else if (zip) {
                     runAdaptive(job, sample, scope, requestedAt, scenario, engine, threshold, dialogCapture, cloudReview);
                 } else if (experiment == VoiceExperiment.Selection.OFF) {
-                    TrialRunner.run(selected, chosen, scenario, sample,
+                    TrialRunner.run(TrialRunner.Mode.LOCAL, new TrialRunner.Variant[0], scenario, sample,
                             pcm -> recognizeLocal(pcm, job.cancelled::get),
-                            client, engine, threshold, job.cancelled::get, result -> job.deliver(ui, () -> {
+                            null, engine, threshold, job.cancelled::get, result -> job.deliver(ui, () -> {
                                 if (visible && active == job && !job.cancelled.get()) {
                                     update(scenario, result, dialogCapture, cloudReview,
-                                            VoiceExperiment.Lane.forVariant(result.variant()));
+                                            VoiceExperiment.Lane.ORIGINAL, requestedAt);
                                 }
                             }));
                 } else {
@@ -990,7 +989,7 @@ public class CloudLabActivity extends Activity {
                 runtimeTelemetry.outcomes.merge(decoded.outcome(), 1L, Long::sum);
                 runtimeTelemetry.workerQueue.add(began - requestedAt);
                 runtimeTelemetry.addLoad(load, before, after);
-                update(scenario, result, capture, cloudReview, lane);
+                update(scenario, result, capture, cloudReview, lane, requestedAt);
                 runtimeTelemetry.endToEnd.add(SystemClock.elapsedRealtime() - requestedAt);
                 message = switch (decoded.outcome()) {
                     case ZIPFORMER -> "Проба завершена · Zipformer.";
@@ -1123,7 +1122,7 @@ public class CloudLabActivity extends Activity {
     }
 
     private void update(LabScore.Scenario scenario, TrialRunner.Result result, DialogueCapture captured,
-                        boolean cloudReview, VoiceExperiment.Lane lane) {
+                        boolean cloudReview, VoiceExperiment.Lane lane, long requestedAt) {
         int index = lane.ordinal();
         var statsRow = statsRow(scenario, index);
         statsRow.add(result);
@@ -1141,12 +1140,16 @@ public class CloudLabActivity extends Activity {
             }
             statsRow.hybrid.local(scenario, result, lastHybrid);
             lastHybridLane = lane;
-            if (lastHybrid.disposition() != HybridIntelligenceRouter.Disposition.NEEDS_CLOUD) {
-                dropReviewAudio();
-            } else if (reviewAudio != null) {
-                reviewDeadline = now + REVIEW_TTL_MS;
-                ui.postDelayed(expireReview, REVIEW_TTL_MS);
+            if (cloudReview && (lastHybrid.disposition() == HybridIntelligenceRouter.Disposition.NEEDS_CLOUD
+                    || lastHybrid.disposition() == HybridIntelligenceRouter.Disposition.REJECT)) {
+                var mode = selectedMode();
+                long deadline = requestedAt + ContextualDialogue.TTL_MS;
+                boolean blocked = captured.ticket() != null || !screenAvailable()
+                        || (mode == CloudVerification.Mode.CLOUD_VERIFICATION && reviewAudio == null);
+                verification.propose(mode, deadline, lastHybrid, blocked, now);
+                if (verification.offer() != null) ui.postDelayed(expireReview, deadline - now);
             }
+            if (verification.offer() == null) dropReviewAudio();
         }
         lastResults[index] = result;
         var cloud = result.cloud();
@@ -1163,40 +1166,58 @@ public class CloudLabActivity extends Activity {
         }
     }
 
-    private boolean needsCloudReview() {
-        return contextEnabled() && useCloudReview.isChecked() && lastHybrid != null
-                && lastHybrid.reason() == HybridIntelligenceRouter.Reason.SEMANTIC_REVIEW;
+    boolean screenAvailable() {
+        var keyguard = getSystemService(KeyguardManager.class);
+        var power = getSystemService(PowerManager.class);
+        return keyguard != null && !keyguard.isKeyguardLocked() && power != null && power.isInteractive();
     }
 
-    private boolean canReviewCloud() {
-        return visible && active == null && needsCloudReview() && reviewAudio != null
-                && SystemClock.elapsedRealtime() < reviewDeadline && reviewGatewayConfigured();
+    private boolean canReviewCloud(CloudVerification.Offer offer) {
+        return verification.available(offer, selectedMode(), offer != null && visible && active == null && contextEnabled()
+                        && offer.candidate() == lastHybrid && screenAvailable()
+                        && (selectedMode() == CloudVerification.Mode.CLOUD_MOCK
+                            || (reviewAudio != null && reviewGatewayConfigured())),
+                SystemClock.elapsedRealtime());
     }
 
     private void dropReviewAudio() {
-        ui.removeCallbacks(expireReview);
         if (reviewAudio != null) {
             reviewAudio.close();
             reviewAudio = null;
         }
         if (reviewDialog != null) reviewDialog.dismiss();
-        reviewDeadline = 0;
+    }
+
+    private void endVerification(CloudVerification.Cause cause) {
+        ui.removeCallbacks(expireReview);
+        var request = verification.active();
+        verification.end(cause, SystemClock.elapsedRealtime());
+        if (request != null && active != null && active.cloud != null) active.cancel(ui);
+        dropReviewAudio();
+    }
+
+    private void expireVerification() {
+        endVerification(CloudVerification.Cause.EXPIRED);
+        if (visible) message = "Время облачной сверки истекло.";
+        render();
     }
 
     private void askCloudReview() {
-        if (!canReviewCloud() || reviewDialog != null) return;
-        var dialog = new AlertDialog.Builder(this).setTitle("Отправить фрагмент в шлюз?")
-                .setMessage("Отправится одна запись этой пробы. Шлюз может списать средства.")
-                .setNegativeButton("Не отправлять", (ignored, which) -> {
-                    dropReviewAudio();
-                    render();
-                })
-                .setPositiveButton("Отправить один запрос", (ignored, which) -> startCloudReview())
+        var offer = verification.offer();
+        if (!canReviewCloud(offer) || reviewDialog != null) return;
+        boolean mock = offer.mode() == CloudVerification.Mode.CLOUD_MOCK;
+        String gateway = origin.getText().toString().strip();
+        var dialog = new AlertDialog.Builder(this).setTitle(mock ? "Запустить имитацию сверки?" : "Отправить тестовую запись?")
+                .setMessage(mock ? "Имитация выполняется на устройстве. Данные не передаются."
+                        : "В " + gateway + " уйдёт только эта запись (" + reviewAudio.length
+                        + " байт, PCM16, 16 кГц, моно). Для входа в шлюз используется сохранённый или введённый токен. "
+                        + "Шлюз передаст аудио OpenAI, без текста локального ASR, истории и подсказок. "
+                        + "Один запрос может расходовать бюджет шлюза.")
+                .setNegativeButton("Не отправлять", (ignored, which) -> declineReview(offer))
+                .setPositiveButton(mock ? "Запустить имитацию" : "Отправить один запрос",
+                        (ignored, which) -> startCloudReview(offer, gateway))
                 .create();
-        dialog.setOnCancelListener(ignored -> {
-            dropReviewAudio();
-            render();
-        });
+        dialog.setOnCancelListener(ignored -> declineReview(offer));
         dialog.setOnDismissListener(ignored -> {
             if (reviewDialog == dialog) reviewDialog = null;
         });
@@ -1204,11 +1225,19 @@ public class CloudLabActivity extends Activity {
         dialog.show();
     }
 
-    TrialRunner.Cloud reviewTransport(CloudClient client) { return client; }
+    private void declineReview(CloudVerification.Offer offer) {
+        if (verification.offer() != offer) return;
+        endVerification(CloudVerification.Cause.USER);
+        render();
+    }
 
-    private void startCloudReview() {
-        if (!canReviewCloud()) return;
-        var pending = lastHybrid;
+    CloudVerification.Transport reviewTransport(CloudClient client) { return client; }
+
+    private void startCloudReview(CloudVerification.Offer offer, String gateway) {
+        if (!gateway.equals(origin.getText().toString().strip())) return;
+        var session = verification;
+        var request = session.confirm(offer, selectedMode(), canReviewCloud(offer), SystemClock.elapsedRealtime());
+        if (request == null) return;
         var localLane = lastHybridLane;
         var scenario = lastScenario;
         var engine = intentEngine;
@@ -1216,30 +1245,80 @@ public class CloudLabActivity extends Activity {
         var audio = reviewAudio;
         reviewAudio = null;
         dropReviewAudio();
-        var job = new Run(new CloudClient(origin.getText().toString().strip(), gatewayToken, timer), false, false);
+        // The mock also owns a Run so that it has the same cancellation and single-flight rules.
+        var job = new Run(new CloudClient(gateway, gatewayToken, timer), false, false);
         active = job;
         message = "Облачная сверка…";
         worker.execute(() -> {
-            try {
-                TrialRunner.run(TrialRunner.Mode.CLOUD, new TrialRunner.Variant[]{TrialRunner.Variant.NONE},
-                        scenario, audio, null, reviewTransport(job.cloud), engine, threshold, job.cancelled::get,
-                        result -> job.deliver(ui, () -> {
-                            if (!visible || active != job || job.cancelled.get() || lastHybrid != pending) return;
-                            lastHybrid = HybridIntelligenceRouter.confirm(pending, result);
-                            statsRow(scenario, localLane.ordinal()).hybrid.cloud(result, lastHybrid);
-                            var cloud = result.cloud();
-                            if (cloud != null && !cloud.mock()) reservedMicros = Math.max(reservedMicros, cloud.reservedMicros());
-                        }));
-            } finally {
-                ui.post(() -> {
-                    if (active != job) return;
-                    active = null;
-                    if (visible) message = "Сверка завершена.";
-                    render();
-                });
-            }
+            var receipt = requestVerification(session, job, request, audio);
+            ui.post(() -> {
+                if (active != job) return;
+                active = null;
+                finishVerification(session, request, receipt, localLane, scenario, engine, threshold);
+                render();
+            });
         });
         render();
+    }
+
+    private CloudVerification.Receipt requestVerification(CloudVerification session, Run job,
+                                                         CloudVerification.Request request, PcmClip audio) {
+        long start = SystemClock.elapsedRealtime();
+        var offer = request.offer();
+        BooleanSupplier stopped = () -> job.cancelled.get() || destroyed.get() || !screenAvailable()
+                || SystemClock.elapsedRealtime() >= offer.deadline();
+        boolean sent = false;
+        try (audio) {
+            if (stopped.getAsBoolean()) return new CloudVerification.Receipt(null, TrialRunner.Error.OFFLINE, false, 0);
+            sent = true;
+            ui.post(() -> session.started(request, SystemClock.elapsedRealtime()));
+            var reply = offer.mode() == CloudVerification.Mode.CLOUD_MOCK ? CloudVerification.mock(request)
+                    : reviewTransport(job.cloud).verify(audio, request, offer.deadline() - start, stopped);
+            return new CloudVerification.Receipt(reply, null, true, SystemClock.elapsedRealtime() - start);
+        } catch (TrialRunner.CloudFailure failure) {
+            return new CloudVerification.Receipt(null, failure.error, sent, SystemClock.elapsedRealtime() - start);
+        } catch (RuntimeException failure) {
+            return new CloudVerification.Receipt(null, TrialRunner.Error.API, sent, SystemClock.elapsedRealtime() - start);
+        }
+    }
+
+    private void finishVerification(CloudVerification session, CloudVerification.Request request,
+                                    CloudVerification.Receipt receipt, VoiceExperiment.Lane lane, LabScore.Scenario scenario,
+                                    IntentEngine engine, int threshold) {
+        long now = SystemClock.elapsedRealtime();
+        boolean safe = visible && screenAvailable() && contextEnabled() && session == verification
+                && request.offer().mode() == selectedMode() && lastHybrid == request.offer().candidate()
+                && intentEngine == engine && dialogue.status(now).remainingMs() == 0;
+        HybridIntelligenceRouter.Decision recheck = null;
+        TrialRunner.Result evidence = null;
+        if (safe && session.active() == request && now < request.offer().deadline()
+                && receipt.error() == null && CloudVerification.validReply(request, receipt.reply())) {
+            var local = lastResults[lane.ordinal()];
+            if (local != null && local.error() == null) {
+                var outcomes = engine.evaluate(local.recognition().raw(), threshold);
+                var semantic = outcomes[IntentEngine.Profile.SEMANTIC.ordinal()].decision();
+                var single = new ContextualDialogue.Result(semantic, ContextualDialogue.Event.SINGLE_TURN, null);
+                recheck = HybridIntelligenceRouter.route(outcomes, single, true);
+                var evidenceReply = receipt.reply().evidence();
+                evidence = TrialRunner.Result.recognized(TrialRunner.Variant.NONE, evidenceReply.text(),
+                        receipt.elapsedMs(), new TrialRunner.CloudReplyTimes(evidenceReply), engine, threshold, scenario);
+            }
+        }
+        var decision = session.finish(request, receipt, recheck, evidence, safe, now);
+        if (decision == null) return;
+        ui.removeCallbacks(expireReview);
+        lastHybrid = decision;
+        var error = receipt.error();
+        if (error == null && !CloudVerification.validReply(request, receipt.reply())) error = TrialRunner.Error.RESPONSE;
+        if (evidence != null) {
+            statsRow(scenario, lane.ordinal()).hybrid.cloud(evidence, decision);
+            var cloud = evidence.cloud();
+            if (!cloud.mock()) reservedMicros = Math.max(reservedMicros, cloud.reservedMicros());
+        } else if (error != null) {
+            statsRow(scenario, lane.ordinal()).hybrid.cloud(
+                    TrialRunner.Result.failed(TrialRunner.Variant.NONE, error, receipt.elapsedMs()), decision);
+        }
+        message = error == null ? "Сверка завершена." : errorText(error);
     }
 
     private static String hybridText(HybridIntelligenceRouter.Decision decision) {
@@ -1329,7 +1408,7 @@ public class CloudLabActivity extends Activity {
             endDialogue(ContextualDialogue.End.BACKGROUND);
             pendingReport = DiagnosticReport.create(stats, testSeries,
                     INTENT_THRESHOLDS[intentThreshold.getSelectedItemPosition()], dialogue.trace(), micStats, dualEndings,
-                    new RuntimeTelemetry.Report(adaptive.snapshot(), runtimeTelemetry, preloadTelemetry));
+                    new RuntimeTelemetry.Report(adaptive.snapshot(), runtimeTelemetry, preloadTelemetry), verification.trace());
             var file = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
                     .putExtra(Intent.EXTRA_TITLE, "jarvis-voice-diagnostics.json");
@@ -1388,20 +1467,18 @@ public class CloudLabActivity extends Activity {
         return LabScore.Scenario.values()[condition.getSelectedItemPosition()];
     }
 
-    private TrialRunner.Mode selectedMode() {
-        return TrialRunner.Mode.values()[mode.getSelectedItemPosition()];
+    private CloudVerification.Mode selectedMode() {
+        return CloudVerification.Mode.values()[mode.getSelectedItemPosition()];
     }
 
     private VoiceExperiment.Selection selectedExperiment() {
-        return selectedMode() == TrialRunner.Mode.LOCAL
-                ? VoiceExperiment.Selection.values()[voiceExperiment.getSelectedItemPosition()]
-                : VoiceExperiment.Selection.OFF;
+        return VoiceExperiment.Selection.values()[voiceExperiment.getSelectedItemPosition()];
     }
 
     private boolean zipSelected() { return selectedExperiment() == VoiceExperiment.Selection.LOCAL_ZIPFORMER; }
 
     private boolean contextAvailable() {
-        return selectedMode() == TrialRunner.Mode.LOCAL && intentEngine.libraryVersion >= 6
+        return intentEngine.libraryVersion >= 6
                 && (selectedExperiment() == VoiceExperiment.Selection.OFF || zipSelected());
     }
 
@@ -1436,23 +1513,22 @@ public class CloudLabActivity extends Activity {
     private void render() {
         if (run == null || !visible) return;
         var scenario = scenario();
-        boolean cloud = selectedMode() != TrialRunner.Mode.LOCAL;
+        boolean cloud = selectedMode() == CloudVerification.Mode.CLOUD_VERIFICATION;
         boolean playing = playback.isPlaying();
         boolean updating = libraryBusy || choosingLibrary;
         boolean busy = capture != null || active != null || playing || updating;
         prompt.setText(scenario.reference.isEmpty() ? "Сохраняйте тишину." : "Фраза: «" + scenario.reference + "»");
         mode.setEnabled(!busy);
-        voiceExperiment.setVisibility(cloud ? View.GONE : View.VISIBLE);
         voiceExperiment.setEnabled(!busy && clip == null);
         useContext.setVisibility(contextAvailable() ? View.VISIBLE : View.GONE);
         useContext.setEnabled(!busy && clip == null && stats.isEmpty());
         boolean hybrid = contextEnabled();
-        useCloudReview.setVisibility(hybrid ? View.VISIBLE : View.GONE);
-        useCloudReview.setEnabled(!busy && clip == null && (stats.isEmpty() || useCloudReview.isChecked()));
         hybridStatus.setVisibility(hybrid && lastHybrid != null ? View.VISIBLE : View.GONE);
         hybridStatus.setText(lastHybrid == null ? "" : hybridText(lastHybrid));
-        reviewCloud.setVisibility(needsCloudReview() ? View.VISIBLE : View.GONE);
-        reviewCloud.setEnabled(canReviewCloud());
+        var offer = verification.offer();
+        reviewCloud.setVisibility(offer != null ? View.VISIBLE : View.GONE);
+        reviewCloud.setEnabled(canReviewCloud(offer));
+        cancelVerification.setVisibility(verification.active() != null ? View.VISIBLE : View.GONE);
         renderDialogue();
         renderDual();
         renderRuntime();
@@ -1469,7 +1545,7 @@ public class CloudLabActivity extends Activity {
         downloadLibrary.setEnabled(canChangeLibrary());
         importLibrary.setEnabled(canChangeLibrary());
         rollbackLibrary.setEnabled(canChangeLibrary() && librarySelection.canRollback());
-        variant.setVisibility(cloud ? View.VISIBLE : View.GONE);
+
         origin.setVisibility(cloud ? View.VISIBLE : View.GONE);
         tokenStatus.setVisibility(cloud ? View.VISIBLE : View.GONE);
         tokenStatus.setText(gatewayToken.isEmpty() ? "Токен шлюза не задан" : "Токен шлюза: ••••••••");
@@ -1481,14 +1557,13 @@ public class CloudLabActivity extends Activity {
         saveGateway.setEnabled(!busy);
         loadGateway.setEnabled(!busy);
         forgetGateway.setEnabled(!busy);
-        variant.setEnabled(!busy);
         origin.setEnabled(!busy);
         record.setEnabled(!updating && active == null && !playing && (capture == null || captureReady && !stopping));
         record.setText(capture == null ? "Записать фрагмент" : "Закончить запись");
         play.setEnabled(clip != null && capture == null && active == null);
         play.setText(playing ? "Остановить прослушивание" : "Прослушать фрагмент");
         run.setEnabled(clip != null && !busy);
-        run.setText(cloud ? "Обработать и отправить в шлюз" : "Обработать локально");
+        run.setText("Обработать локально");
         viewTranscript.setEnabled(!busy && Arrays.stream(lastResults).anyMatch(java.util.Objects::nonNull));
         clear.setEnabled(capture != null || active != null || micStats.recordings > 0 || !stats.isEmpty());
         export.setEnabled(!busy && clip == null && (micStats.recordings > 0 || !stats.isEmpty()) && pendingReport == null);
@@ -1626,6 +1701,8 @@ public class CloudLabActivity extends Activity {
             case RATE -> "Слишком много запросов в минуту.";
             case API -> "Ошибка шлюза или провайдера.";
             case RESPONSE -> "Некорректный ответ шлюза.";
+            case PROTOCOL_UNAVAILABLE -> "Шлюз не поддерживает текущий протокол сверки.";
+            case DUPLICATE -> "Повторный запрос отклонён шлюзом.";
             case LOCAL -> "Ошибка локального распознавания.";
             case ASR_RESOURCE -> "Ограничение памяти, нагрева или времени локального ASR.";
         };

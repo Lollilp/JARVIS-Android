@@ -10,6 +10,12 @@ final class DiagnosticReport {
     static String create(Map<LabScore.Scenario, TrialStats[]> stats, TestSeries series, int fuzzyThreshold,
                          ContextualDialogue.Trace trace, VoiceMetrics.Mic mic, Map<DualAsr.End, Long> dualEndings,
                          RuntimeTelemetry.Report runtime) throws JSONException {
+        return create(stats, series, fuzzyThreshold, trace, mic, dualEndings, runtime, null);
+    }
+
+    static String create(Map<LabScore.Scenario, TrialStats[]> stats, TestSeries series, int fuzzyThreshold,
+                         ContextualDialogue.Trace trace, VoiceMetrics.Mic mic, Map<DualAsr.End, Long> dualEndings,
+                         RuntimeTelemetry.Report runtime, CloudVerification.Trace verification) throws JSONException {
         var rows = new JSONArray();
         long revision = 0;
         for (var scenario : LabScore.Scenario.values()) {
@@ -25,11 +31,12 @@ final class DiagnosticReport {
         }
         long dualRevisions = dualEndings.values().stream().mapToLong(Long::longValue).sum();
         long runtimeRevision = runtimeRevision(runtime);
+        long verificationRevision = verification == null ? 0 : verification.revision();
         var report = new JSONObject()
-                .put("schemaVersion", 10)
-                .put("appVersion", "0.2.3")
+                .put("schemaVersion", 11)
+                .put("appVersion", "0.2.4")
                 .put("seriesId", series.id().toString())
-                .put("snapshotRevision", revision + trace.revision() + mic.recordings + dualRevisions + runtimeRevision)
+                .put("snapshotRevision", revision + trace.revision() + mic.recordings + dualRevisions + runtimeRevision + verificationRevision)
                 .put("conditions", new JSONObject().put("environment", series.environment().name())
                         .put("speech", series.speech().name()))
                 .put("libraryVersion", series.libraryVersion())
@@ -39,6 +46,7 @@ final class DiagnosticReport {
         if (mic.recordings > 0) report.put("micCapture", mic(mic));
         if (!dualEndings.isEmpty()) report.put("dualAsrEndings", counts(dualEndings));
         if (runtimeRevision > 0) report.put("adaptiveAsr", adaptive(runtime));
+        if (verificationRevision > 0) report.put("cloudVerification", verification(verification));
         return report.toString(2) + "\n";
     }
 
@@ -102,6 +110,23 @@ final class DiagnosticReport {
                     .put("trialsWithLowerCommand", data.lowerCommands);
         }
         return row;
+    }
+
+    private static JSONObject verification(CloudVerification.Trace trace) throws JSONException {
+        var events = new JSONArray();
+        for (var event : trace.events()) {
+            var entry = new JSONObject().put("attempt", event.attempt()).put("offsetMs", event.offsetMs())
+                    .put("event", event.event().name()).put("mode", event.mode().name());
+            if (event.cause() != null) entry.put("cause", event.cause().name());
+            if (event.error() != null) entry.put("error", event.error().name());
+            events.put(entry);
+        }
+        return new JSONObject().put("protocolVersion", CloudVerification.VERSION)
+                .put("counts", counts(trace.counts())).put("errors", counts(trace.errors()))
+                .put("realRequestLatency", duration(trace.latency()))
+                .put("costSamples", trace.costSamples()).put("estimatedMicros", trace.estimatedMicros())
+                .put("lastReservedTotalMicros", trace.reservedMicros())
+                .put("events", events).put("droppedEvents", trace.dropped());
     }
 
     private static long runtimeRevision(RuntimeTelemetry.Report report) {

@@ -3,6 +3,9 @@ package com.desmond.cloudcore;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.ByteArrayInputStream;
+import android.util.JsonReader;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URL;
@@ -14,10 +17,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLException;
-import org.json.JSONException;
-import org.json.JSONObject;
+import java.util.function.BooleanSupplier;
 
-final class CloudClient implements TrialRunner.Cloud {
+final class CloudClient implements CloudVerification.Transport {
     private static final int MAX_RESPONSE = 64 * 1024;
     private final String origin, token;
     private final ScheduledExecutorService timer;
@@ -44,12 +46,15 @@ final class CloudClient implements TrialRunner.Cloud {
                 || uri.getPort() == 0 || uri.getPort() > 65535) {
             throw new IllegalArgumentException("Expected HTTPS origin");
         }
-        return uri.resolve("/v1/recognize");
+        return uri.resolve("/v1/verify");
     }
 
-    @Override public TrialRunner.CloudReply recognize(PcmClip clip, TrialRunner.Variant variant)
-            throws TrialRunner.CloudFailure {
-        if (!token.matches("[0-9a-f]{64}") || cancelled.get()) throw failure(TrialRunner.Error.CONFIG);
+    @Override public CloudVerification.Reply verify(PcmClip clip, CloudVerification.Request requestId,
+                                                    long timeoutMs, BooleanSupplier stopped) throws TrialRunner.CloudFailure {
+        if (!token.matches("[0-9a-f]{64}")) throw failure(TrialRunner.Error.CONFIG);
+        if (timeoutMs <= 0) throw failure(TrialRunner.Error.TIMEOUT);
+        if (cancelled.get() || stopped.getAsBoolean()) throw failure(TrialRunner.Error.OFFLINE);
+        int limit = (int) Math.min(timeoutMs, CloudVerification.NETWORK_LIMIT_MS);
         URL url;
         try {
             url = endpoint(origin).toURL();
@@ -67,9 +72,9 @@ final class CloudClient implements TrialRunner.Cloud {
             deadline = timer.schedule(() -> {
                 timedOut.set(true);
                 request.disconnect();
-            }, 20, TimeUnit.SECONDS);
-            request.setConnectTimeout(5_000);
-            request.setReadTimeout(15_000);
+            }, limit, TimeUnit.MILLISECONDS);
+            request.setConnectTimeout(Math.min(5_000, limit));
+            request.setReadTimeout(limit);
             request.setInstanceFollowRedirects(false);
             request.setUseCaches(false);
             request.setRequestMethod("POST");
@@ -77,19 +82,22 @@ final class CloudClient implements TrialRunner.Cloud {
             request.setRequestProperty("Content-Type", "application/octet-stream");
             request.setRequestProperty("Accept-Encoding", "identity");
             request.setRequestProperty("Connection", "close");
-            request.setRequestProperty("X-Lab-Variant", variant.wire);
+            request.setRequestProperty("X-Lab-Variant", TrialRunner.Variant.NONE.wire);
+            request.setRequestProperty("X-Lab-Protocol", Integer.toString(CloudVerification.VERSION));
+            request.setRequestProperty("X-Lab-Request-ID", requestId.id().toString());
             request.setFixedLengthStreamingMode(clip.length);
             request.setDoOutput(true);
-            if (cancelled.get()) throw failure(TrialRunner.Error.OFFLINE);
+            if (cancelled.get() || stopped.getAsBoolean()) throw failure(TrialRunner.Error.OFFLINE);
             try (var stream = request.getOutputStream()) {
                 for (int start = 0; start < clip.length; start += 8192) {
                     if (timedOut.get()) throw failure(TrialRunner.Error.TIMEOUT);
-                    if (cancelled.get()) throw failure(TrialRunner.Error.OFFLINE);
+                    if (cancelled.get() || stopped.getAsBoolean()) throw failure(TrialRunner.Error.OFFLINE);
                     clip.writeChunk(stream, start, 8192);
                 }
             }
             int status = request.getResponseCode();
             if (status != 200) throw failure(statusError(status));
+            if (!"application/json".equalsIgnoreCase(request.getContentType())) throw failure(TrialRunner.Error.RESPONSE);
             int length = request.getContentLength();
             if (length == 0 || length > MAX_RESPONSE) throw failure(TrialRunner.Error.RESPONSE);
             response = new byte[length < 0 ? MAX_RESPONSE + 1 : length];
@@ -98,10 +106,16 @@ final class CloudClient implements TrialRunner.Cloud {
                 read = readResponse(stream, response, length);
             }
             if (timedOut.get()) throw failure(TrialRunner.Error.TIMEOUT);
-            return reply(new JSONObject(new String(response, 0, read, StandardCharsets.UTF_8)), variant);
+            if (cancelled.get() || stopped.getAsBoolean()) throw failure(TrialRunner.Error.OFFLINE);
+            try (var reader = new JsonReader(new InputStreamReader(
+                    new ByteArrayInputStream(response, 0, read), StandardCharsets.UTF_8.newDecoder()))) {
+                return CloudVerification.readReply(reader);
+            } catch (IOException | IllegalStateException invalid) {
+                throw failure(TrialRunner.Error.RESPONSE);
+            }
         } catch (SocketTimeoutException e) {
             throw failure(TrialRunner.Error.TIMEOUT);
-        } catch (JSONException | EOFException e) {
+        } catch (EOFException e) {
             throw failure(TrialRunner.Error.RESPONSE);
         } catch (SSLException e) {
             throw failure(TrialRunner.Error.CONFIG);
@@ -130,24 +144,12 @@ final class CloudClient implements TrialRunner.Cloud {
         return read;
     }
 
-    private static TrialRunner.CloudReply reply(JSONObject json, TrialRunner.Variant variant)
-            throws JSONException, TrialRunner.CloudFailure {
-        Object textValue = json.get("text");
-        Object mock = json.get("mock");
-        if (!(textValue instanceof String text) || text.length() > 4096 || !(mock instanceof Boolean)
-                || !variant.wire.equals(json.getString("variant"))) throw failure(TrialRunner.Error.RESPONSE);
-        long provider = json.getLong("provider_ms"), gateway = json.getLong("gateway_ms");
-        long estimate = json.getLong("estimated_micros"), reserved = json.getLong("reserved_total_micros");
-        if (provider < 0 || gateway < provider || gateway > 60_000 || estimate < 0 || reserved < 0
-                || reserved > 5_000_000) throw failure(TrialRunner.Error.RESPONSE);
-        return new TrialRunner.CloudReply(text, (Boolean) mock, provider, gateway, estimate,
-                "provider_duration".equals(json.getString("estimate_basis")), reserved);
-    }
-
     static TrialRunner.Error statusError(int status) {
         return switch (status) {
             case 401, 403 -> TrialRunner.Error.AUTH;
             case 402 -> TrialRunner.Error.BUDGET;
+            case 404 -> TrialRunner.Error.PROTOCOL_UNAVAILABLE;
+            case 409 -> TrialRunner.Error.DUPLICATE;
             case 408, 504 -> TrialRunner.Error.TIMEOUT;
             case 429 -> TrialRunner.Error.RATE;
             default -> TrialRunner.Error.API;

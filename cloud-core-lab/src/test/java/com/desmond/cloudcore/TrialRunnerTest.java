@@ -120,7 +120,7 @@ public class TrialRunnerTest {
         assertThrows(IllegalArgumentException.class, () -> new PcmClip(new byte[4], 4));
         assertThrows(IllegalArgumentException.class,
                 () -> new PcmClip(new byte[PcmClip.MAX_BYTES + 2], PcmClip.MAX_BYTES + 2));
-        assertEquals("https://lab.example/v1/recognize", CloudClient.endpoint("https://lab.example/").toString());
+        assertEquals("https://lab.example/v1/verify", CloudClient.endpoint("https://lab.example/").toString());
         for (String bad : new String[]{"http://lab.example", "https://user@lab.example", "https://lab.example/x",
                 "https://lab.example?token=x", "https://lab.example#fragment", "//lab.example"}) {
             assertThrows(IllegalArgumentException.class, () -> CloudClient.endpoint(bad));

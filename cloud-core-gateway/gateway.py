@@ -26,6 +26,8 @@ PRICE_MICROS_PER_MINUTE = 4_500
 # Each PCM fragment is <=10 s. Reserve more than twice the published price for a full minute.
 RESERVE_MICROS = 10_000
 MAX_BUDGET_MICROS = 5_000_000
+VERIFICATION_VERSION = 1
+VERIFICATION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 VARIANTS = {
     "none": {},
     "ru": {"languages[]": "ru"},
@@ -33,7 +35,7 @@ VARIANTS = {
 }
 REPLIES = {
     400: "invalid_request", 401: "unauthorized", 402: "budget_exhausted",
-    404: "not_found", 413: "invalid_audio_length", 415: "invalid_audio_format",
+    404: "not_found", 409: "duplicate_request", 413: "invalid_audio_length", 415: "invalid_audio_format",
     429: "rate_limited", 502: "provider_error", 503: "unavailable",
     504: "timeout",
 }
@@ -75,11 +77,17 @@ class Ledger:
             raise Failure(503)
         return row[0]
 
-    def reserve(self, paid, now=None):
+    def reserve(self, paid, now=None, verification_id=None):
         tick = int(time.time()) if now is None else now
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             reserved = self.reserved(db)
+            if paid and verification_id is not None:
+                # Additive migration of the existing persistent ledger. The UUID and
+                # reservation commit together before the upstream can be called.
+                db.execute("CREATE TABLE IF NOT EXISTS verification_requests (id TEXT PRIMARY KEY) WITHOUT ROWID")
+                if db.execute("SELECT 1 FROM verification_requests WHERE id=?", (verification_id,)).fetchone():
+                    raise Failure(409)
             latest, = db.execute("SELECT max(second) FROM recent").fetchone()
             if latest is not None and latest > tick:
                 raise Failure(429)
@@ -92,6 +100,8 @@ class Ledger:
                 raise Failure(402)
             db.execute("UPDATE budget SET micros=micros+? WHERE id=1", (extra,))
             db.execute("INSERT INTO recent VALUES (?)", (tick,))
+            if paid and verification_id is not None:
+                db.execute("INSERT INTO verification_requests VALUES (?)", (verification_id,))
         return reserved + extra
 
 
@@ -231,7 +241,8 @@ class Handler(BaseHTTPRequestHandler):
         started = time.monotonic()
         pcm = None
         try:
-            if self.path != "/v1/recognize":
+            verification = self.path == "/v1/verify"
+            if not verification and self.path != "/v1/recognize":
                 raise Failure(404)
             auth = self.field("Authorization") or ""
             if not re.fullmatch(r"Bearer [0-9a-f]{64}", auth):
@@ -242,6 +253,12 @@ class Handler(BaseHTTPRequestHandler):
             variant = self.field("X-Lab-Variant")
             if variant not in VARIANTS or self.headers.get_all("Transfer-Encoding"):
                 raise Failure(400)
+            verification_id = None
+            if verification:
+                verification_id = self.field("X-Lab-Request-ID") or ""
+                if (self.field("X-Lab-Protocol") != str(VERIFICATION_VERSION)
+                        or not VERIFICATION_ID.fullmatch(verification_id) or variant != "none"):
+                    raise Failure(400)
             if self.field("Content-Type") != "application/octet-stream":
                 raise Failure(415)
             length = self.field("Content-Length") or ""
@@ -262,13 +279,16 @@ class Handler(BaseHTTPRequestHandler):
                     raise Failure(400)
                 received += n
             self.connection.settimeout(15)
-            reserved = self.server.ledger.reserve(self.server.upstream.paid)
+            reserved = self.server.ledger.reserve(self.server.upstream.paid, verification_id=verification_id)
             upstream_start = time.monotonic_ns()
             text, cost, basis = self.server.upstream.transcribe(pcm, variant)
             provider_ms = (time.monotonic_ns() - upstream_start) // 1_000_000
-            self.reply(200, {"text": text, "mock": not self.server.upstream.paid, "variant": variant,
-                             "provider_ms": provider_ms, "gateway_ms": int((time.monotonic() - started) * 1000),
-                             "estimated_micros": cost, "estimate_basis": basis, "reserved_total_micros": reserved})
+            payload = {"text": text, "mock": not self.server.upstream.paid, "variant": variant,
+                       "provider_ms": provider_ms, "gateway_ms": int((time.monotonic() - started) * 1000),
+                       "estimated_micros": cost, "estimate_basis": basis, "reserved_total_micros": reserved}
+            if verification:
+                payload.update(version=VERIFICATION_VERSION, request_id=verification_id)
+            self.reply(200, payload)
         except Failure as exc:
             self.reply(exc.status, {"error": REPLIES[exc.status]})
         except TimeoutError:

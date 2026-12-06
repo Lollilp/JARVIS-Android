@@ -51,12 +51,12 @@ class GatewayTest(unittest.TestCase):
         self.thread.join()
         self.tmp.cleanup()
 
-    def request(self, payload=PCM, token=TOKEN, variant="ru", **extra):
+    def request(self, payload=PCM, token=TOKEN, variant="ru", *, path="/v1/recognize", **extra):
         headers = {"Content-Type": "application/octet-stream", "Authorization": "Bearer " + token,
                    "X-Lab-Variant": variant, **extra}
         with_http = http.client.HTTPConnection("127.0.0.1", self.http.server_port, timeout=4)
         try:
-            with_http.request("POST", "/v1/recognize", payload, headers)
+            with_http.request("POST", path, payload, headers)
             with with_http.getresponse() as response:
                 self.assertIn("no-store", response.getheader("Cache-Control"))
                 return response.status, json.loads(response.read())
@@ -71,6 +71,44 @@ class GatewayTest(unittest.TestCase):
             self.assertFalse(data["mock"])
         digest = hashlib.sha256(PCM).hexdigest()
         self.assertEqual(self.fake.calls, [(digest, "none"), (digest, "ru-vocabulary")])
+
+    def verify(self, request_id="00000000-0000-4000-8000-000000000001", version="1", variant="none"):
+        return self.request(variant=variant, path="/v1/verify",
+                            **{"X-Lab-Protocol": version, "X-Lab-Request-ID": request_id})
+
+    def test_verify_protocol_binds_request_without_sending_instructions_upstream(self):
+        request_id = "00000000-0000-4000-8000-000000000011"
+        for version, candidate, variant in (("2", request_id, "none"), ("1", "bad", "none"),
+                                             ("1", request_id, "ru-vocabulary")):
+            self.assertEqual(self.verify(candidate, version, variant)[0], 400)
+        self.assertEqual(self.request(path="/v1/verify/")[0], 404)
+        self.assertFalse(self.fake.calls)
+        status, reply = self.verify(request_id)
+        self.assertEqual(status, 200)
+        self.assertEqual(reply["version"], 1)
+        self.assertEqual(reply["request_id"], request_id)
+        self.assertEqual(reply["variant"], "none")
+        self.assertEqual(self.fake.calls, [(hashlib.sha256(PCM).hexdigest(), "none")])
+
+    def test_parallel_retry_and_new_ledger_instance_cannot_charge_same_verification_twice(self):
+        self.assertEqual(self.request()[0], 200)  # An existing ledger has already reserved funds.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            statuses = list(pool.map(lambda _: self.verify()[0], range(2)))
+        self.assertEqual(sorted(statuses), [200, 409])
+        self.http.ledger = gateway.Ledger(self.path, cap=gateway.RESERVE_MICROS * 2)
+        self.assertEqual(self.verify()[0], 409)
+        self.assertEqual(self.verify("00000000-0000-4000-8000-000000000002")[0], 402)
+        self.assertEqual(len(self.fake.calls), 2)
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("SELECT micros FROM budget").fetchone()[0], gateway.RESERVE_MICROS * 2)
+            self.assertEqual(db.execute("SELECT count(*) FROM verification_requests").fetchone()[0], 1)
+
+    def test_timed_out_verification_is_never_retried_upstream(self):
+        self.fake.fail = 504
+        self.assertEqual(self.verify()[0], 504)
+        self.fake.fail = None
+        self.assertEqual(self.verify()[0], 409)
+        self.assertEqual(len(self.fake.calls), 1)
 
     def test_rejects_unauthorized_invalid_variant_non_pcm_and_oversize(self):
         self.assertEqual(self.request(token="cd" * 32)[0], 401)
