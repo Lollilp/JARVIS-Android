@@ -188,6 +188,34 @@ public final class AudioStateMonitor {
         return confirmedActionMonitoring ? CONFIRMED_ACTION_COMMUNICATION.get() : -1;
     }
 
+    enum ConfirmedActionAudio { CLEAR, COMMUNICATING, UNAVAILABLE }
+
+    /** This route needs live evidence. The legacy accessors can fall back to cached state. */
+    static ConfirmedActionAudio confirmedActionAudio(Context context) {
+        try {
+            AudioManager audio = context.getSystemService(AudioManager.class);
+            if (audio == null) return ConfirmedActionAudio.UNAVAILABLE;
+            ConfirmedActionAudio before = confirmedActionMode(audio.getMode());
+            if (before != ConfirmedActionAudio.CLEAR) return before;
+            var recordings = audio.getActiveRecordingConfigurations();
+            if (recordings == null) return ConfirmedActionAudio.UNAVAILABLE;
+            if (hasRealCommunicationCapture(recordings)) return ConfirmedActionAudio.COMMUNICATING;
+            return confirmedActionMode(audio.getMode());
+        } catch (RuntimeException unavailable) {
+            return ConfirmedActionAudio.UNAVAILABLE;
+        }
+    }
+
+    private static ConfirmedActionAudio confirmedActionMode(int mode) {
+        return switch (mode) {
+            case AudioManager.MODE_NORMAL -> ConfirmedActionAudio.CLEAR;
+            case AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL,
+                    AudioManager.MODE_IN_COMMUNICATION, AudioManager.MODE_CALL_SCREENING ->
+                    ConfirmedActionAudio.COMMUNICATING;
+            default -> ConfirmedActionAudio.UNAVAILABLE;
+        };
+    }
+
     public static boolean isVoiceConfirmed() {
         return isCommunicationMode() && hasRealCommunicationCapture();
     }

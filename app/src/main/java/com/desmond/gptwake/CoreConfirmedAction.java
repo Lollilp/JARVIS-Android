@@ -169,9 +169,13 @@ public final class CoreConfirmedAction {
         Object listeningSession = controller.confirmedActionListeningSession();
         long epoch = AudioStateMonitor.confirmedActionCommunicationEpoch();
         if (epoch < 0) return Readiness.blocked(Outcome.COMMUNICATION_UNAVAILABLE);
-        if (AudioStateMonitor.isCommunicationMode() || AudioStateMonitor.hasRealCommunicationCapture()
+        var audio = AudioStateMonitor.confirmedActionAudio(activity);
+        if (audio == AudioStateMonitor.ConfirmedActionAudio.COMMUNICATING
                 || epoch != AudioStateMonitor.confirmedActionCommunicationEpoch()) {
             return Readiness.blocked(Outcome.COMMUNICATION);
+        }
+        if (audio != AudioStateMonitor.ConfirmedActionAudio.CLEAR) {
+            return Readiness.blocked(Outcome.COMMUNICATION_UNAVAILABLE);
         }
         if (!MediaTimeControl.timerEnabled(activity)) return Readiness.blocked(Outcome.TIMER_DISABLED);
         if (!DirectAppLaunch.hasPermission(activity)) return Readiness.blocked(Outcome.PERMISSION);
