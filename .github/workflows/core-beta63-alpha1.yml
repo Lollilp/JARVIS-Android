@@ -1,0 +1,133 @@
+name: Core Beta 6.3 Alpha1 ARM64
+run-name: Core Beta 6.3 Alpha1 — side-by-side baseline
+
+on:
+  push:
+    branches: [jarvis-2.4-beta6.3-core-optimization]
+    paths: ['.github/workflows/core-beta63-alpha1.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-beta63-alpha1
+  cancel-in-progress: true
+
+jobs:
+  alpha:
+    if: github.ref == 'refs/heads/jarvis-2.4-beta6.3-core-optimization'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check control base, protected code and V7
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=bf735c6486a1157b979e5115833d7b22c8025d3c
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --exit-code "$base" HEAD -- app/src/main/AndroidManifest.xml app/src/main/assets \
+            app/src/main/java/com/desmond/gptwake/{CommandStore,TdVault,TdSendReviewActivity,TelegramOffer,TdMessages,RussianWakeGate}.java \
+            cloud-core-lab cloud-core-gateway render.yaml tools/build-tdlib-android.sh hybrid-core tools/communications-beta6/signing-certificate.sha256
+          printf '%s\n' '82ee5cd099126d3b4b77c00f9cfa15cacc652cf300f89ad3c6bc783a84384ee5  hybrid-core/src/main/assets/hybrid-core/library-v7.jarlib' | sha256sum -c -
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0" || sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0"
+      - name: Validate Gradle configuration before native compilation
+        run: ./gradlew --no-daemon :app:tasks --all
+      - name: Build pinned TDLib and OpenSSL for ARM64
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y gperf php-cli ninja-build perl make
+          sdkmanager "ndk;28.2.13676358" "cmake;3.22.1" "platforms;android-34"
+          bash tools/build-tdlib-android.sh
+          test -s app/build/generated/tdlib/java/org/drinkless/tdlib/JsonClient.java
+          test -s app/build/generated/tdlib/jniLibs/arm64-v8a/libtdjsonjava.so
+      - name: Fetch pinned offline Vosk Russian model
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ru-model" app/src/main/assets/ru-vosk
+          curl --fail --location --retry 3 --max-time 180 https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip -o "$RUNNER_TEMP/ru-model/model.zip"
+          (cd "$RUNNER_TEMP/ru-model" && echo '961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4  model.zip' | sha256sum -c)
+          sha256sum "$RUNNER_TEMP/ru-model/model.zip" | tee model-archive-sha256.txt
+          unzip -q "$RUNNER_TEMP/ru-model/model.zip" -d "$RUNNER_TEMP/ru-model"
+          cp -a "$RUNNER_TEMP/ru-model/vosk-model-small-ru-0.22/." app/src/main/assets/ru-vosk/
+          test -f app/src/main/assets/ru-vosk/am/final.mdl
+          test -f app/src/main/assets/ru-vosk/graph/HCLr.fst
+      - name: Generate local Russian greeting
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng ffmpeg
+          python3 tools/generate-jarvis-greeting.py
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Prepare the pinned offline Russian voice assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install -r tools/requirements-voice-stability.txt
+          PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tools/voice-stability
+          export CLOCK_VOICE_DIR="$RUNNER_TEMP/clock-voice"
+          mkdir -p "$CLOCK_VOICE_DIR"
+          revision="$(python -c 'import json; print(json.load(open("tools/fixtures/russian/manifest.json"))["piper_voice_revision"])')"
+          for ext in onnx onnx.json; do
+            file="ru_RU-dmitri-medium.$ext"
+            curl --fail --location --retry 3 --max-time 180 \
+              "https://huggingface.co/rhasspy/piper-voices/resolve/$revision/ru/ru_RU/dmitri/medium/$file" \
+              -o "$CLOCK_VOICE_DIR/$file"
+          done
+          python tools/generate-clock-voice.py | tee clock-voice-report.txt
+          python tools/generate-inbox-voice.py | tee inbox-voice-report.txt
+          test -s app/build/generated/tdlib/assets/inbox-voice/arrival.pcm
+          test "$(find app/src/main/res/raw -name 'clock_*.wav' | wc -l)" -eq 84
+      - name: Check Core Alpha and compile non-debuggable APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon -PjarvisCoreAlpha=true :app:testDebugUnitTest --tests com.desmond.gptwake.CoreTelegramPauseTest --tests com.desmond.gptwake.PreparedVoiceTest --tests com.desmond.gptwake.PreparedVoiceProfileTest
+          ./gradlew --no-daemon -PjarvisCoreAlpha=true :app:lintRelease :app:assembleRelease
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: jarvis-core-beta63-alpha1-checks
+          path: |
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/lint-results-release.*
+            tdlib-build-info.txt
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Sign and verify the isolated baseline APK
+        env:
+          COMMS_BETA6_SIGNING_P12_BASE64: ${{ secrets.COMMS_BETA6_SIGNING_P12_BASE64 }}
+          COMMS_BETA6_SIGNING_PASSWORD: ${{ secrets.COMMS_BETA6_SIGNING_PASSWORD }}
+        run: |
+          bash tools/core-beta63/package-alpha.sh \
+            app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/core-alpha-apk"
+      - name: Upload verified Core Alpha1
+        uses: actions/upload-artifact@v7
+        with:
+          name: JARVIS-Core-Beta-6.3-Alpha1-ARM64
+          path: ${{ runner.temp }}/core-alpha-apk/
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
