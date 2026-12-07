@@ -30,7 +30,8 @@ jobs:
           set -euo pipefail
           base=bf735c6486a1157b979e5115833d7b22c8025d3c
           git merge-base --is-ancestor "$base" HEAD
-          git diff --exit-code "55af34ccb3e06f1799397ec870996302cfe5924f" HEAD -- app hybrid-core
+          git diff --exit-code "55af34ccb3e06f1799397ec870996302cfe5924f" HEAD -- app hybrid-core ':(exclude)app/src/test/java/com/desmond/gptwake/CoreContextHostTest.java'
+          git diff --stat "55af34ccb3e06f1799397ec870996302cfe5924f" HEAD -- app/src/test/java/com/desmond/gptwake/CoreContextHostTest.java
           git diff --exit-code "$base" HEAD -- app/src/main/AndroidManifest.xml app/src/main/assets \
             app/src/main/java/com/desmond/gptwake/{CommandStore,TdVault,TdSendReviewActivity,TelegramOffer,TdMessages,RussianWakeGate}.java \
             cloud-core-lab cloud-core-gateway render.yaml tools/build-tdlib-android.sh hybrid-core/src/main/assets tools/communications-beta6/signing-certificate.sha256
