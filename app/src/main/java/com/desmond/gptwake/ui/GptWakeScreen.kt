@@ -689,6 +689,17 @@ private fun WakeFeedbackCard(voicePackRevision: Int) {
         })
     }) {
         Hint(stringResource(R.string.wake_feedback_help))
+        if (WakeFeedback.preparedVoiceAvailable(context)) {
+            var denis by remember { mutableStateOf(WakeFeedback.preparedVoiceSelected(context)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Switch(checked = denis, onCheckedChange = {
+                    denis = it
+                    WakeFeedback.setPreparedVoiceSelected(context, it)
+                })
+                Text(stringResource(R.string.denis_prepared_title))
+            }
+            Hint(stringResource(R.string.denis_prepared_help))
+        }
         Text(stringResource(if (imported || GreetingStore.installed(context)) R.string.greeting_imported else R.string.greeting_missing))
         OutlinedButton(onClick = { picker.launch(arrayOf("audio/*", "application/octet-stream", "application/wav")) }, enabled = !busy) {
             Text(stringResource(R.string.greeting_import))
