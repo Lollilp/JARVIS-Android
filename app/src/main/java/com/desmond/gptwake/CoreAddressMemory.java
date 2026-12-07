@@ -106,10 +106,14 @@ public final class CoreAddressMemory {
 
     static Snapshot readAt(Path target) {
         try (var input = Files.newInputStream(target)) {
-            byte[] data = input.readNBytes(3);
-            if (data.length == 2 && data[0] == VERSION) {
+            // The schema is exactly two bytes. A third byte must be EOF.
+            // InputStream.readNBytes(int) is not available on our minSdk 32.
+            int version = input.read();
+            int code = input.read();
+            int trailing = input.read();
+            if (version == VERSION && trailing == -1) {
                 for (var form : Form.values()) {
-                    if (data[1] == form.code) return new Snapshot(State.SAVED, form);
+                    if (code == form.code) return new Snapshot(State.SAVED, form);
                 }
             }
             return new Snapshot(State.INVALID, null);
