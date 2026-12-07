@@ -647,7 +647,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                     case BATTERY_STATUS -> {
                         var percent = CoreBatteryReader.read(ctx);
                         if (!abort.getAsBoolean() && standaloneUnreserved(request)) {
-                            feedback.speakNeural(CoreBatteryStatus.speech(percent.orElse(-1)), abort, session);
+                            feedback.speakNeural(CoreAddressMemory.batterySpeech(ctx, percent.orElse(-1)), abort, session);
                         }
                     }
                 }

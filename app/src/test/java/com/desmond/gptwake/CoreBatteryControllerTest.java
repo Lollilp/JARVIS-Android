@@ -10,7 +10,9 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.content.Context;
 import android.os.PowerManager;
+import android.os.UserManager;
 import com.desmond.hybridcore.ReadOnlyDialogue;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -178,6 +180,32 @@ public class CoreBatteryControllerTest {
         verify(feedback, times(1)).speakNeural(eq("Заряд батареи — двадцать один процент, сэр."), any(), isNull());
         verify(feedback, never()).reportLocal(anyString());
         assertEquals(WakeController.State.KWS_LISTENING, controller.state());
+    }
+
+    @Test public void memoryChangesBatterySpeechAndLegacyDateKeepsItsAddress() throws Exception {
+        assumeTrue(BuildConfig.CORE_MEMORY);
+        shadowOf(app.getSystemService(UserManager.class)).setUserUnlocked(true);
+        var path = app.getNoBackupFilesDir().toPath().resolve(CoreAddressMemory.FILE_NAME);
+        try {
+            assertEquals(CoreAddressMemory.Change.DONE, CoreAddressMemory.saveAt(
+                    path, CoreAddressMemory.Form.NEUTRAL, () -> true));
+            initiate();
+            drain();
+            verify(feedback).speakNeural(eq("Заряд батареи — двадцать один процент."), any(), isNull());
+
+            controller.onKeyword(microphone, RussianWakeGate.DATE, null, null);
+            drain();
+            verify(feedback).speakNeural(argThat(line -> line.startsWith("Сегодня") && line.endsWith(", сэр.")),
+                    any(), isNull());
+
+            Files.delete(path);
+            initiate();
+            drain();
+            verify(feedback).speakNeural(eq("Заряд батареи — двадцать один процент, сэр."), any(), isNull());
+            reader.verify(() -> CoreBatteryReader.read(app), times(2));
+        } finally {
+            Files.deleteIfExists(path);
+        }
     }
 
     @Test public void unavailableValueGetsOnlyTheOrdinaryUnknownResponse() {

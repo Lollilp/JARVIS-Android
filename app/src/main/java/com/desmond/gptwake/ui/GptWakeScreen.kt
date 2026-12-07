@@ -1,5 +1,6 @@
 package com.desmond.gptwake.ui
 
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,6 +69,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.desmond.gptwake.Cfg
+import com.desmond.gptwake.CoreAddressMemory
 import com.desmond.gptwake.KwsEngine
 import com.desmond.gptwake.JapaneseText
 import com.desmond.gptwake.R
@@ -197,6 +199,9 @@ private fun ScreenBody(
     WakeFeedbackCard(voicePackRevision)
     LocalCommandsCard(ui) { voicePackRevision++ }
     NeuralVoiceCard(ui)
+    if (CoreAddressMemory.enabled()) {
+        LocalActivity.current?.let { AddressMemoryCard(it) }
+    }
     CommandEditor(ui)
     EventsCard(ui.events)
 

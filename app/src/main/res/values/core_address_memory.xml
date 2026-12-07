@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="address_memory_title">Personalization</string>
+    <string name="address_memory_scope">Form of address in spoken battery status replies.</string>
+    <string name="address_memory_default">Default: “sir”.</string>
+    <string name="address_memory_saved">Saved: %1$s.</string>
+    <string name="address_memory_invalid">The saved preference is invalid. Replies use “sir”.</string>
+    <string name="address_memory_unavailable">The preference is unavailable.</string>
+    <string name="address_memory_sir">“Sir”</string>
+    <string name="address_memory_neutral">No salutation</string>
+    <string name="address_memory_save">Save</string>
+    <string name="address_memory_clear">Reset to default</string>
+    <string name="address_memory_denied">Unlock the device and return to this screen.</string>
+    <string name="address_memory_failure">Could not save the change.</string>
+</resources>

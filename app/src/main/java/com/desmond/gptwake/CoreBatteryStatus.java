@@ -19,10 +19,15 @@ final class CoreBatteryStatus {
     }
 
     static String speech(int raw) {
-        if (capacity(raw).isEmpty()) return "Не удалось определить заряд батареи, сэр.";
+        return speech(raw, true);
+    }
+
+    static String speech(int raw, boolean salute) {
+        String ending = salute ? ", сэр." : ".";
+        if (capacity(raw).isEmpty()) return "Не удалось определить заряд батареи" + ending;
         int tail = raw % 100;
         String unit = tail >= 11 && tail <= 14 ? "процентов"
                 : raw % 10 == 1 ? "процент" : raw % 10 >= 2 && raw % 10 <= 4 ? "процента" : "процентов";
-        return "Заряд батареи — " + number(raw) + " " + unit + ", сэр.";
+        return "Заряд батареи — " + number(raw) + " " + unit + ending;
     }
 }

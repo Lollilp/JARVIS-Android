@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="address_memory_title">Персонализация</string>
+    <string name="address_memory_scope">Форма обращения в голосовых ответах о заряде батареи.</string>
+    <string name="address_memory_default">По умолчанию «сэр».</string>
+    <string name="address_memory_saved">Сохранено: %1$s.</string>
+    <string name="address_memory_invalid">Сохранённое значение повреждено. В ответах используется «сэр».</string>
+    <string name="address_memory_unavailable">Настройка недоступна.</string>
+    <string name="address_memory_sir">«Сэр»</string>
+    <string name="address_memory_neutral">Без обращения</string>
+    <string name="address_memory_save">Сохранить</string>
+    <string name="address_memory_clear">Вернуть значение по умолчанию</string>
+    <string name="address_memory_denied">Разблокируйте устройство и вернитесь на этот экран.</string>
+    <string name="address_memory_failure">Не удалось сохранить изменение.</string>
+</resources>

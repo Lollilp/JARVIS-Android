@@ -42,6 +42,7 @@ val coreAlpha2 = providers.gradleProperty("jarvisCoreAlpha2").orNull == "true"
 val coreContextDialogue = providers.gradleProperty("jarvisCoreContextDialogue").orNull == "true"
 val coreBatteryVoice = providers.gradleProperty("jarvisCoreBatteryVoice").orNull == "true"
 val coreNaturalReadOnly = providers.gradleProperty("jarvisCoreNaturalReadOnly").orNull == "true"
+val coreMemory = providers.gradleProperty("jarvisCoreMemory").orNull == "true"
 // Diagnostic control reproduces the former strip pipeline only in the isolated Alpha2 build.
 val coreAlpha2StripControl = providers.gradleProperty("jarvisCoreAlpha2StripControl").orNull == "true"
 require(!coreAlpha2StripControl || coreAlpha2) { "Strip control requires Alpha2" }
@@ -52,6 +53,7 @@ require(!coreReadOnlyAliases || coreAlpha) { "Read-only aliases require the isol
 require(!coreContextDialogue || coreAlpha) { "Context dialogue requires the isolated Core profile" }
 require(!coreBatteryVoice || coreAlpha) { "Battery voice requires the isolated Core profile" }
 require(!coreNaturalReadOnly || coreAlpha) { "Natural read-only commands require the isolated Core profile" }
+require(!coreMemory || coreAlpha) { "Personalization memory requires the isolated Core profile" }
 require(!coreAlpha || providers.gradleProperty("jarvisTelegramEnabled").orNull != "true") {
     "Core Alpha must have Telegram paused"
 }
@@ -75,6 +77,7 @@ android {
         buildConfigField("boolean", "CORE_CONTEXT_DIALOGUE", coreContextDialogue.toString())
         buildConfigField("boolean", "CORE_BATTERY_VOICE", coreBatteryVoice.toString())
         buildConfigField("boolean", "CORE_NATURAL_READ_ONLY", coreNaturalReadOnly.toString())
+        buildConfigField("boolean", "CORE_MEMORY", coreMemory.toString())
         applicationId = when {
             coreAlpha2 -> "com.desmond.gptwake.jarvis24corebeta63alpha2"
             coreAlpha -> "com.desmond.gptwake.jarvis24corebeta63"
