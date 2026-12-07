@@ -327,4 +327,6 @@
     <string name="voice_diag_sound_arrival">预录的新消息提示</string>
     <string name="voice_diag_tts_render">语音合成</string>
     <string name="voice_diag_sound_playback">音频播放</string>
+    <string name="denis_prepared_title">Denis Neutral（实验）</string>
+    <string name="denis_prepared_help">仅使用预生成的问候语和时间语音。关闭后恢复原有语音。动态语音合成不变。</string>
 </resources>
