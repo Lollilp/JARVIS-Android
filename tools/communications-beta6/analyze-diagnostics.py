@@ -111,7 +111,7 @@ def summarize(reports):
             warnings["inconsistent_asr_counts"] += 1
         elif submitted > terminal:
             warnings["unfinished_asr"] += 1
-        # Keep the producer's fixed MIC, VAD, ASR and REACQUIRE event vocabulary.
+        # Keep the producer's fixed event vocabulary across all diagnostic stages.
         # RETURN_WAIT_CALL is also emitted without RETURN_START, so do not infer
         # a recovery success rate or a pending count from these event totals.
         for key in ("TRIAL_NO_SEGMENT", "TRIAL_ONE_SEGMENT", "TRIAL_MULTIPLE_SEGMENTS",
@@ -124,7 +124,19 @@ def summarize(reports):
                     "GRAMMAR_START", "GRAMMAR_EMPTY", "GRAMMAR_TEXT", "GRAMMAR_ERROR",
                     "MIC_RELEASED", "MIC_RELEASE_PENDING", "RETURN_START", "RETURN_WAIT_CALL",
                     "RETURN_OK", "RETURN_CAPTURE_ERROR", "RETURN_TIMEOUT", "RETURN_CANCELLED",
-                    "GATE_NO_RULE", "GATE_MISMATCH", "INBOX_DISPATCH"):
+                    "GATE_CANDIDATE", "GATE_MATCH", "GATE_MISMATCH", "GATE_NO_RULE",
+                    "HIT_IGNORED", "HIT_REPEAT", "HIT_STANDBY", "HIT_EVAL", "HIT_CALL",
+                    "HIT_ACCEPTED", "INBOX_EXACT", "INBOX_FALLBACK", "INBOX_REJECTED",
+                    "INBOX_CONFLICT", "INBOX_PHRASE_UNAVAILABLE", "INBOX_DISPATCH",
+                    "INBOX_ALLOWED", "INBOX_DISABLED", "INBOX_LOCKED", "INBOX_SERVICE",
+                    "INBOX_CONTROLLER", "INBOX_TDLIB", "INBOX_SYNC", "INBOX_PARTIAL",
+                    "INBOX_READY", "SOUND_INBOX", "SOUND_NEURAL", "SOUND_CLIP",
+                    "SOUND_ARRIVAL_CLIP", "SOUND_DISABLED", "SOUND_SILENT",
+                    "SOUND_UNAVAILABLE", "SOUND_RENDER_ERROR", "SOUND_RENDER_TIMEOUT",
+                    "SOUND_RENDERED", "SOUND_ASSET_ERROR", "SOUND_FOCUS_DENIED",
+                    "SOUND_FOCUS_LOST", "SOUND_TRACK_INIT", "SOUND_TRACK_WRITE",
+                    "SOUND_STARTED", "SOUND_DONE", "SOUND_INTERRUPTED", "SOUND_REPORT_CHANGED",
+                    "SOUND_TIMEOUT", "SOUND_ERROR", "SOUND_UNKNOWN"):
             totals[key] += count(events.get(key, 0), key)
         for key in ("segments/MARKED", "segments/UNMARKED"):
             totals[key] += count(outcomes.get(key, 0), key)
@@ -246,6 +258,34 @@ def self_test():
         assert result["totals"]["asr_unfinished"] == 1
         assert result["warnings"] == {"unfinished_asr": 1, "inconsistent_asr_counts": 1}
     assert summarize([dict(base, events={"RETURN_WAIT_CALL": 1})])["warnings"] == {}
+    # Gate, Inbox and playback events have their own counters; a route or
+    # alert outcome with a similar name is not interchangeable with an event.
+    gate_sound_events = (
+        "GATE_CANDIDATE GATE_MATCH GATE_MISMATCH GATE_NO_RULE HIT_IGNORED HIT_REPEAT "
+        "HIT_STANDBY HIT_EVAL HIT_CALL HIT_ACCEPTED INBOX_EXACT INBOX_FALLBACK "
+        "INBOX_REJECTED INBOX_CONFLICT INBOX_PHRASE_UNAVAILABLE INBOX_DISPATCH "
+        "INBOX_ALLOWED INBOX_DISABLED INBOX_LOCKED INBOX_SERVICE INBOX_CONTROLLER "
+        "INBOX_TDLIB INBOX_SYNC INBOX_PARTIAL INBOX_READY SOUND_INBOX SOUND_NEURAL "
+        "SOUND_CLIP SOUND_ARRIVAL_CLIP SOUND_DISABLED SOUND_SILENT SOUND_UNAVAILABLE "
+        "SOUND_RENDER_ERROR SOUND_RENDER_TIMEOUT SOUND_RENDERED SOUND_ASSET_ERROR "
+        "SOUND_FOCUS_DENIED SOUND_FOCUS_LOST SOUND_TRACK_INIT SOUND_TRACK_WRITE "
+        "SOUND_STARTED SOUND_DONE SOUND_INTERRUPTED SOUND_REPORT_CHANGED SOUND_TIMEOUT "
+        "SOUND_ERROR SOUND_UNKNOWN").split()
+    event_counts = {key: i + 1 for i, key in enumerate(gate_sound_events)}
+    route_key = "INBOX_COMMAND/FIRST/INBOX_CONFLICT"
+    populated = dict(base, events=dict(event_counts, UNKNOWN_SYNTHETIC_EVENT=9),
+                     outcomes={"speech/" + route_key: 3, "alert/PLAYED": 4})
+    later = dict(populated, revision=2, events={key: value + 1 for key, value in populated["events"].items()})
+    separate = dict(populated, seriesId="sound-control", events={"SOUND_DONE": 2}, outcomes={})
+    for order in permutations([populated, later, later, separate]):
+        result = summarize(order)
+        for key, value in event_counts.items():
+            assert result["totals"][key] == value + 1 + (2 if key == "SOUND_DONE" else 0)
+        assert result["speech"][route_key] == 3
+        assert result["alerts"]["PLAYED"] == 4
+        assert "UNKNOWN_SYNTHETIC_EVENT" not in result["totals"]
+        assert result["warnings"] == {}
+    assert all(summarize([base])["totals"][key] == 0 for key in gate_sound_events)
     # JSON's default last-key-wins behavior can conceal earlier evidence.
     raw = json.dumps(base)
     assert parse_report(raw) == base
