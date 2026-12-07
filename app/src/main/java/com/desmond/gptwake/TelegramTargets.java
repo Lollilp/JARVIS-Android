@@ -22,9 +22,9 @@ public final class TelegramTargets {
         return s.matches("[A-Za-z][A-Za-z0-9_]{4,31}")?"@"+s.toLowerCase(Locale.ROOT):"";
     }
     public static boolean valid(String s){return s!=null&&!s.isEmpty()&&s.equals(normalize(s));}
-    public static boolean enabled(Context c){return c.getSharedPreferences("telegram_v1",Context.MODE_PRIVATE).getBoolean("enabled",false);}
+    public static boolean enabled(Context c){return BuildConfig.TELEGRAM_ENABLED&&c.getSharedPreferences("telegram_v1",Context.MODE_PRIVATE).getBoolean("enabled",false);}
     public static boolean setEnabled(Context c,boolean on){
-        if(Looper.myLooper()!=Looper.getMainLooper()||!CommandStore.editable())return false;
+        if(!BuildConfig.TELEGRAM_ENABLED||Looper.myLooper()!=Looper.getMainLooper()||!CommandStore.editable())return false;
         return c.getSharedPreferences("telegram_v1",Context.MODE_PRIVATE).edit().putBoolean("enabled",on).commit();
     }
     static Intent chatIntent(String target,String draft,String pkg){
