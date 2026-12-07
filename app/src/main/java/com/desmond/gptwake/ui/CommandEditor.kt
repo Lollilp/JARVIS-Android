@@ -197,6 +197,7 @@ internal fun CommandEditor(ui: WakeUiState) {
                 Text(stringResource(R.string.call_toggle))
             }
             Text(stringResource(R.string.call_help),style=MaterialTheme.typography.bodySmall)
+            if (com.desmond.gptwake.BuildConfig.TELEGRAM_ENABLED) {
             HorizontalDivider()
             Text(stringResource(R.string.telegram_title),style=MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -220,11 +221,12 @@ internal fun CommandEditor(ui: WakeUiState) {
             OutlinedButton(enabled=editable,onClick={
                 context.startActivity(android.content.Intent(context,com.desmond.gptwake.TdAccountActivity::class.java))
             }){Text(stringResource(R.string.td_account_title))}
+            }
             if(!editable&&fatal==null&&!busy)Text(stringResource(R.string.editor_err_active))
             fatal?.let { Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error) }
             error?.let { Text(stringResource(errorLabel(it)),color=MaterialTheme.colorScheme.error) }
             if(rules.isEmpty())Text(stringResource(R.string.editor_empty))
-            for(rule in rules) key(rule.id) {
+            for(rule in rules.filter { com.desmond.gptwake.BuildConfig.TELEGRAM_ENABLED || it.action != Action.TELEGRAM_CHAT }) key(rule.id) {
                 HorizontalDivider()
                 Text(rule.phrase,style=MaterialTheme.typography.titleSmall)
                 Text(stringResource(actionLabel(rule.action)))
@@ -331,7 +333,7 @@ private fun EditCommandDialog(rule: Rule,editable: Boolean,error: Error?,onDismi
                 Box {
                     OutlinedButton(enabled=editable,onClick={menu=true}){Text(stringResource(actionLabel(action)))}
                     DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
-                        for(a in Action.values())DropdownMenuItem(text={Text(stringResource(actionLabel(a)))},onClick={
+                        for(a in Action.values().filter { com.desmond.gptwake.BuildConfig.TELEGRAM_ENABLED || it != Action.TELEGRAM_CHAT })DropdownMenuItem(text={Text(stringResource(actionLabel(a)))},onClick={
                             if(action!=a)target=""
                             action=a
                             if(!a.customReply)reply=""
