@@ -39,6 +39,9 @@ val researchVoiceRes = providers.gradleProperty("jarvisResearchVoiceRes").orNull
 val coreAlpha = providers.gradleProperty("jarvisCoreAlpha").orNull == "true"
 val coreReadOnlyAliases = providers.gradleProperty("jarvisCoreReadOnlyAliases").orNull == "true"
 val coreAlpha2 = providers.gradleProperty("jarvisCoreAlpha2").orNull == "true"
+// Diagnostic control reproduces the former strip pipeline only in the isolated Alpha2 build.
+val coreAlpha2StripControl = providers.gradleProperty("jarvisCoreAlpha2StripControl").orNull == "true"
+require(!coreAlpha2StripControl || coreAlpha2) { "Strip control requires Alpha2" }
 require(!coreAlpha2 || (coreAlpha && coreReadOnlyAliases)) {
     "Core Alpha2 requires the isolated Core profile and read-only aliases"
 }
@@ -160,6 +163,10 @@ android {
         resources.merges += listOf("META-INF/LICENSE.md", "META-INF/CONTRIBUTORS.md")
         jniLibs {
             useLegacyPackaging = false
+            // Preserve the exact pinned source ELF, not a newly accepted stripped hash.
+            if (coreAlpha2 && !coreAlpha2StripControl) {
+                keepDebugSymbols += "**/arm64-v8a/libonnxruntime.so"
+            }
         }
     }
 }
