@@ -37,6 +37,8 @@ val researchVoiceRes = providers.gradleProperty("jarvisResearchVoiceRes").orNull
 }
 
 val coreAlpha = providers.gradleProperty("jarvisCoreAlpha").orNull == "true"
+val coreReadOnlyAliases = providers.gradleProperty("jarvisCoreReadOnlyAliases").orNull == "true"
+require(!coreReadOnlyAliases || coreAlpha) { "Read-only aliases require the isolated Core profile" }
 require(!coreAlpha || providers.gradleProperty("jarvisTelegramEnabled").orNull != "true") {
     "Core Alpha must have Telegram paused"
 }
@@ -56,6 +58,7 @@ android {
         buildConfigField("boolean", "TELEGRAM_ENABLED",
             (providers.gradleProperty("jarvisTelegramEnabled").orNull == "true").toString())
         buildConfigField("boolean", "DENIS_RESEARCH_ENABLED", "false")
+        buildConfigField("boolean", "CORE_READONLY_ALIASES", coreReadOnlyAliases.toString())
         applicationId = if (coreAlpha) "com.desmond.gptwake.jarvis24corebeta63" else "com.desmond.gptwake.jarvis24communicationsbeta6"
         minSdk = 32
         targetSdk = 36
