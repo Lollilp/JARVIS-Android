@@ -27,6 +27,47 @@ def count(value, field):
     return value
 
 
+TIMING_NAMES = (
+    "VAD_END_ESTIMATE", "VAD_SEGMENT_LENGTH", "ASR_QUEUE", "ASR_RESULT",
+    "CONTROLLER_QUEUE", "TTS_RENDER", "SOUND_START", "SOUND_PLAYBACK", "MIC_RETURN",
+)
+TIMING_BOUNDS_MS = (10, 25, 50, 100, 200, 350, 500, 650, 800, 1000,
+                    1500, 2000, 3000, 5000, 8000, 12000, 20000)
+
+
+def timing_entries(report):
+    """Validate fixed schema-3 timing summaries, never export arbitrary keys."""
+    timing = report.get("timing", {})
+    if not isinstance(timing, dict):
+        raise ValueError("Invalid timing map")
+    for name in TIMING_NAMES:
+        if name not in timing:
+            continue
+        entry = timing[name]
+        if not isinstance(entry, dict):
+            raise ValueError("Invalid timing entry")
+        samples = count(entry.get("samples"), "timing samples")
+        p50, p95 = entry.get("p50UpperMs"), entry.get("p95UpperMs")
+        bounds = TIMING_BOUNDS_MS + (-2,)
+        if (not samples or type(p50) is not int or type(p95) is not int
+                or p50 not in bounds or p95 not in bounds
+                or bounds.index(p50) > bounds.index(p95)):
+            raise ValueError("Invalid timing percentile summary")
+        yield name, samples, p50, p95
+
+
+def add_timing_summary(totals, report):
+    # Counts of series by reported percentile bucket, NOT pooled percentiles.
+    for name, samples, p50, p95 in timing_entries(report):
+        entry = totals.setdefault(name, {"samples": 0, "series": 0,
+                                         "p50SeriesByUpperMs": {}, "p95SeriesByUpperMs": {}})
+        entry["samples"] += samples
+        entry["series"] += 1
+        for field, value in (("p50SeriesByUpperMs", p50), ("p95SeriesByUpperMs", p95)):
+            bucket = "overflow" if value == -2 else str(value)
+            entry[field][bucket] = entry[field].get(bucket, 0) + 1
+
+
 def cumulative_counts(report):
     """All counters in these schema-3 fields belong to one cumulative session."""
     counters = {}
@@ -38,6 +79,8 @@ def cumulative_counts(report):
             raise ValueError("Missing event or outcome map")
         for key, value in values.items():
             counters[(field, key)] = count(value, field + " counter")
+    for name, samples, _, _ in timing_entries(report):
+        counters[("timing", name)] = samples
     return counters
 
 
@@ -79,7 +122,9 @@ def latest_reports(reports):
 def summarize(reports):
     totals, alerts, routes = Counter(), Counter(), Counter()
     warnings = Counter()
+    timing = {}
     for report in latest_reports(reports):
+        add_timing_summary(timing, report)
         totals["series"] += 1
         for field in ("shadowActions", "shadowNetworkRequests"):
             totals[field] += count(report.get(field), field)
@@ -159,7 +204,7 @@ def summarize(reports):
     if totals["shadowActions"] or totals["shadowNetworkRequests"]:
         warnings["shadow_side_effects"] += 1
     return {"totals": dict(totals), "alerts": dict(alerts), "speech": dict(routes),
-            "warnings": dict(warnings),
+            "warnings": dict(warnings), "timing": timing,
             "limitations": "Counters are not command success rates. Truncated trace is not complete; no physical acceptance inferred."}
 
 
@@ -307,6 +352,53 @@ def self_test():
             assert str(error) == "Duplicate JSON object key"
         else:
             raise AssertionError("Duplicate JSON key accepted")
+    # Timing is exported as per-series percentile bounds, not full histograms.
+    # Never pool or average those bounds across independent series.
+    def measurement(samples, p50, p95):
+        return dict(samples=samples, p50UpperMs=p50, p95UpperMs=p95)
+    timed = dict(base, timing={name: measurement(3, 800, -2) for name in TIMING_NAMES})
+    newer_timed = dict(timed, revision=2,
+                       timing={name: measurement(4, 500, 800) for name in TIMING_NAMES})
+    independent = dict(base, seriesId="timing-control",
+                       timing={"ASR_RESULT": measurement(1, -2, -2),
+                               "UNKNOWN_SYNTHETIC_TIMING": measurement(1, 10, 10)})
+    for order in permutations([timed, newer_timed, newer_timed, independent]):
+        result = summarize(order)["timing"]
+        assert set(result) == set(TIMING_NAMES)
+        for name in TIMING_NAMES:
+            expected = dict(samples=4, series=1, p50SeriesByUpperMs={"500": 1},
+                            p95SeriesByUpperMs={"800": 1})
+            if name == "ASR_RESULT":
+                expected = dict(samples=5, series=2, p50SeriesByUpperMs={"500": 1, "overflow": 1},
+                                p95SeriesByUpperMs={"800": 1, "overflow": 1})
+            assert result[name] == expected
+    assert summarize([base])["timing"] == {}
+    assert summarize([timed])["timing"]["MIC_RETURN"]["p95SeriesByUpperMs"] == {"overflow": 1}
+    for invalid in (None, [], {"ASR_RESULT": []},
+                    {"ASR_RESULT": measurement(0, 10, 10)},
+                    {"ASR_RESULT": measurement(True, 10, 10)},
+                    {"ASR_RESULT": measurement(3, 10.0, 10)},
+                    {"ASR_RESULT": measurement(3, 11, 50)},
+                    {"ASR_RESULT": measurement(3, -1, 50)},
+                    {"ASR_RESULT": measurement(3, -2, 50)},
+                    {"ASR_RESULT": measurement(3, 100, 50)},
+                    {"ASR_RESULT": measurement(3, 10, None)}):
+        for order in permutations([dict(base, timing=invalid), newer_timed]):
+            try:
+                summarize(order)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Invalid timing summary accepted")
+    for regressed in (dict(newer_timed, timing={}),
+                      dict(newer_timed, timing={name: measurement(2, 10, 50) for name in TIMING_NAMES})):
+        for order in permutations([timed, regressed]):
+            try:
+                summarize(order)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Timing sample count decreased")
     print("Self-test passed (synthetic data only)")
 
 
