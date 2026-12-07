@@ -38,6 +38,10 @@ val researchVoiceRes = providers.gradleProperty("jarvisResearchVoiceRes").orNull
 
 val coreAlpha = providers.gradleProperty("jarvisCoreAlpha").orNull == "true"
 val coreReadOnlyAliases = providers.gradleProperty("jarvisCoreReadOnlyAliases").orNull == "true"
+val coreAlpha2 = providers.gradleProperty("jarvisCoreAlpha2").orNull == "true"
+require(!coreAlpha2 || (coreAlpha && coreReadOnlyAliases)) {
+    "Core Alpha2 requires the isolated Core profile and read-only aliases"
+}
 require(!coreReadOnlyAliases || coreAlpha) { "Read-only aliases require the isolated Core profile" }
 require(!coreAlpha || providers.gradleProperty("jarvisTelegramEnabled").orNull != "true") {
     "Core Alpha must have Telegram paused"
@@ -59,11 +63,19 @@ android {
             (providers.gradleProperty("jarvisTelegramEnabled").orNull == "true").toString())
         buildConfigField("boolean", "DENIS_RESEARCH_ENABLED", "false")
         buildConfigField("boolean", "CORE_READONLY_ALIASES", coreReadOnlyAliases.toString())
-        applicationId = if (coreAlpha) "com.desmond.gptwake.jarvis24corebeta63" else "com.desmond.gptwake.jarvis24communicationsbeta6"
+        applicationId = when {
+            coreAlpha2 -> "com.desmond.gptwake.jarvis24corebeta63alpha2"
+            coreAlpha -> "com.desmond.gptwake.jarvis24corebeta63"
+            else -> "com.desmond.gptwake.jarvis24communicationsbeta6"
+        }
         minSdk = 32
         targetSdk = 36
-        versionCode = 48
-        versionName = if (coreAlpha) "2.4-core-beta6.3-alpha1" else "2.4-core-beta6.3-dev"
+        versionCode = if (coreAlpha2) 49 else 48
+        versionName = when {
+            coreAlpha2 -> "2.4-core-beta6.3-alpha2"
+            coreAlpha -> "2.4-core-beta6.3-alpha1"
+            else -> "2.4-core-beta6.3-dev"
+        }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += "arm64-v8a"
@@ -80,6 +92,10 @@ android {
     sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/tdlib/jniLibs").get().asFile)
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/tdlib/assets").get().asFile)
     researchVoiceRes?.let { sourceSets.getByName("debug").res.srcDir(it) }
+    if (coreAlpha2) {
+        sourceSets.getByName("release").res.srcDir("src/alpha2/res")
+        sourceSets.getByName("debug").res.srcDir("src/alpha2/res")
+    }
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("tools/fixtures/japanese"))
     sourceSets.getByName("androidTest").java.srcDir(rootProject.file("tools/voice-stability"))
     providers.gradleProperty("voiceStabilityFixtures").orNull?.let { fixtureDirectory ->
