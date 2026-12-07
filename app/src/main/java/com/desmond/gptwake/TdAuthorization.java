@@ -40,7 +40,7 @@ final class TdAuthorization {
         if (controller != null) controller.tdArrival(scope, foreground, relevant);
     }
 
-    private boolean messageAllowed(){return !privacyStop&&state==State.READY&&screenInteractive()&&unlocked(ctx)&&((foreground&&CommandStore.editable())||TdHandsFree.keep(ctx));}
+    private boolean messageAllowed(){return BuildConfig.TELEGRAM_ENABLED&&!privacyStop&&state==State.READY&&screenInteractive()&&unlocked(ctx)&&((foreground&&CommandStore.editable())||TdHandsFree.keep(ctx));}
     private void messageTask(Throwing task){if(!messageAllowed())return;queue.add(()->{if(!messageAllowed())return;try{task.run();}catch(Exception|LinkageError ex){messages.reset(client);errorCode=-3;}});}
     private interface Throwing {void run()throws Exception;}
     void selectChat(String name){messageTask(()->{if(foreground&&CommandStore.editable())messages.select(client,name);});}
@@ -65,7 +65,7 @@ final class TdAuthorization {
     }
     void visible(boolean on){foreground=on;if(!on){backgroundAt=SystemClock.elapsedRealtime();if(state==State.READY&&!TdHandsFree.keep(ctx)){queue.clear();queue.add(()->{messages.reset(client);closeNative(false);});}}}
     synchronized boolean start(Context c,int id,String hash,boolean resume){
-        if(running||!foreground||!unlocked(c)||!CommandStore.editable()||(!resume&&!TdVault.valid(id,hash)))return false;
+        if(!BuildConfig.TELEGRAM_ENABLED||running||!foreground||!unlocked(c)||!CommandStore.editable()||(!resume&&!TdVault.valid(id,hash)))return false;
         ctx=c.getApplicationContext();running=true;busy=true;state=State.STARTING;errorCode=0;logout=false;logoutAccepted=false;closed=false;client=0;pending="";connectionReady=false;privacyStop=false;queue.clear();
         worker.execute(()->loop(id,hash,resume));return true;
     }
