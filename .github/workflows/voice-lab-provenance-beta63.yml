@@ -1,0 +1,82 @@
+name: Voice Lab provenance Beta 6.3
+on:
+  push:
+    branches: [jarvis-2.4-beta6.3-core-optimization]
+    paths: ['.github/workflows/voice-lab-provenance-beta63.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  provenance:
+    if: github.ref == 'refs/heads/jarvis-2.4-beta6.3-core-optimization'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify exact audition and retrained model provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/denis-provenance"
+          mkdir -p "$root/audition" "$root/retrained" "$root/report"
+          for spec in audition:0e65c26a78e9a841beb05f417d0240aca74d38cb retrained:cf910fb59f1d79ab3b625a63993a108751c6c25d; do
+            label="${spec%%:*}"
+            revision="${spec#*:}"
+            url="https://huggingface.co/rhasspy/piper-voices/resolve/$revision/ru/ru_RU/denis/medium"
+            for file in MODEL_CARD ru_RU-denis-medium.onnx ru_RU-denis-medium.onnx.json; do
+              curl --fail --location --retry 2 --connect-timeout 15 --max-time 100 "$url/$file" -o "$root/$label/$file"
+            done
+            cp "$root/$label/MODEL_CARD" "$root/report/$label-MODEL_CARD.txt"
+            cp "$root/$label/ru_RU-denis-medium.onnx.json" "$root/report/$label-config.json"
+            printf '%s\n' "$revision" > "$root/report/$label-revision.txt"
+            (cd "$root/$label" && sha256sum MODEL_CARD ru_RU-denis-medium.onnx ru_RU-denis-medium.onnx.json) | tee "$root/report/$label-sha256.txt"
+            cat "$root/$label/MODEL_CARD"
+          done
+          export PROVENANCE_ROOT="$root"
+          python - <<'PY'
+          import hashlib, json, os, pathlib, re
+          root = pathlib.Path(os.environ["PROVENANCE_ROOT"])
+          model = "ru_RU-denis-medium.onnx"
+          expected = "879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841"
+          expected_config = "5891b94580ae739a8cdc5d17591db6800333f85164d13599aca893883d99b9eb"
+          def digest(p):
+              with p.open("rb") as f:
+                  return hashlib.file_digest(f, "sha256").hexdigest()
+          def lineage(label):
+              card = (root / label / "MODEL_CARD").read_text(encoding="utf-8")
+              training = re.split(r"(?im)^##\s+Training\s*$", card, maxsplit=1)
+              return len(training) == 2 and bool(re.search(r"\brdh\b", training[1], re.I)) and "lessac" not in training[1].lower()
+          a, b = root / "audition", root / "retrained"
+          result = {
+              "audition_model_matches": digest(a / model) == expected,
+              "audition_config_matches": digest(a / (model + ".json")) == expected_config,
+              "retrained_model_matches": digest(b / model) == expected,
+              "retrained_config_matches": digest(b / (model + ".json")) == expected_config,
+              "audition_card_rdh": lineage("audition"),
+              "retrained_card_rdh": lineage("retrained"),
+          }
+          print(json.dumps(result, indent=2))
+          (root / "report" / "verification.json").write_text(json.dumps(result, indent=2) + "\n")
+          if not all(result.values()):
+              raise SystemExit("Provenance gate not satisfied; no synthesis or release")
+          PY
+      - name: Generate local research resource prototype after provenance gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install piper-tts==1.8.0 onnxruntime==1.32.0
+          python tools/voice-lab/core_voice_pack.py --local-research --model-dir "$RUNNER_TEMP/denis-provenance/retrained" --out "$RUNNER_TEMP/denis-provenance/pack"
+          cp "$RUNNER_TEMP/denis-provenance/pack/manifest.json" "$RUNNER_TEMP/denis-provenance/report/resource-manifest.json"
+      - name: Upload verification evidence only
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: JARVIS-Denis-Provenance
+          path: ${{ runner.temp }}/denis-provenance/report/
+          retention-days: 7
+          if-no-files-found: error
