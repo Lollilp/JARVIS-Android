@@ -106,6 +106,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/alias-test"
           javac --release 17 -d "$RUNNER_TEMP/alias-test" app/src/main/java/com/desmond/gptwake/CoreReadOnlyAliases.java tools/core-v7-audit/CoreReadOnlyAliasesSelfTest.java
           java -cp "$RUNNER_TEMP/alias-test" com.desmond.gptwake.CoreReadOnlyAliasesSelfTest
+      - name: Standalone battery value and speech policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/battery-test"
+          javac --release 17 -d "$RUNNER_TEMP/battery-test" app/src/main/java/com/desmond/gptwake/CoreBatteryStatus.java tools/core-v7-audit/CoreBatteryStatusSelfTest.java
+          java -cp "$RUNNER_TEMP/battery-test" com.desmond.gptwake.CoreBatteryStatusSelfTest
       - name: Legacy regression with feature off
         shell: bash
         run: |
