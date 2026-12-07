@@ -48,6 +48,7 @@ public final class TdAccountActivity extends Activity {
     }};
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if(!BuildConfig.TELEGRAM_ENABLED){finish();return;}
         if(!TdAuthorization.unlocked(this)){Toast.makeText(this,R.string.td_lock,Toast.LENGTH_LONG).show();finish();return;}
         ScrollView scroll=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         int p=(int)(20*getResources().getDisplayMetrics().density);root.setPadding(p,p,p,p);
