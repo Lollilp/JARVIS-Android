@@ -45,8 +45,8 @@ android {
         applicationId = "com.desmond.gptwake.jarvis24communicationsbeta6"
         minSdk = 32
         targetSdk = 36
-        versionCode = 47
-        versionName = "2.4-communications-beta6.2"
+        versionCode = 48
+        versionName = "2.4-core-beta6.3-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += "arm64-v8a"
