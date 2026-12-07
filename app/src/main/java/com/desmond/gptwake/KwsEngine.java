@@ -50,6 +50,11 @@ public final class KwsEngine {
         return engine == null ? null : engine.hitAttempt();
     }
 
+    CoreContextGate.Observation contextHit() {
+        var active = russian;
+        return active == null ? null : active.contextHit();
+    }
+
     boolean recognitionBusy() {
         var active = russian;
         return active != null && active.recognitionBusy();

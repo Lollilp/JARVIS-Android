@@ -98,6 +98,11 @@ public final class WakeFeedback {
         return playNeural(text, abort, session).handled();
     }
 
+    boolean speakContextQuestion(BooleanSupplier abort, Session session) {
+        return playNeural("Время или дату, сэр?", abort, session, true).outcome() == SOUND_DONE
+                && !abort.getAsBoolean();
+    }
+
     Event playArrival(BooleanSupplier abort, Session session) {
         if (WakeWordStore.read(ctx).language == WakeLanguage.RUSSIAN) return TdInboxSpeech.arrival(ctx, abort, session);
         return playNeural(ctx.getString(R.string.hf_arrival), abort, session).outcome();
@@ -111,6 +116,10 @@ public final class WakeFeedback {
     }
 
     private Playback playNeural(String text, BooleanSupplier abort, Session session) {
+        return playNeural(text, abort, session, false);
+    }
+
+    private Playback playNeural(String text, BooleanSupplier abort, Session session, boolean requireCompletion) {
         Operation metrics = begin(session, SOUND_NEURAL);
         if(!neuralEnabled(ctx)){return playback(metrics, SOUND_DISABLED, false);}
         if(!enabled(ctx)){return playback(metrics, SOUND_DISABLED, true);}
@@ -155,6 +164,12 @@ public final class WakeFeedback {
             long deadline=SystemClock.elapsedRealtime()+20000;
             boolean aborted, focusLost = false;
             while(!(aborted=abort.getAsBoolean())&&!(focusLost=lost.get())&&player.isPlaying()&&SystemClock.elapsedRealtime()<deadline)Thread.sleep(40);
+            if (requireCompletion && !aborted && !focusLost) {
+                long completionDeadline = Math.min(deadline, SystemClock.elapsedRealtime() + 200);
+                while (playback.get() == null && !(aborted = abort.getAsBoolean())
+                        && !(focusLost = lost.get()) && SystemClock.elapsedRealtime() < completionDeadline)
+                    Thread.sleep(20);
+            }
             Event outcome = recordPlaybackEnd(metrics, playback, aborted, focusLost, SystemClock.elapsedRealtime()>=deadline);
             L.i("NEURAL_PLAY_END");
             return new Playback(outcome, true);

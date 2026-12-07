@@ -114,6 +114,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        WakeService.setContextUiForeground(true)
         KwsEngine.customKeywordLine = WakeWordStore.keywordLine(this)
         permissionRevision++
         // On a fresh device, ask for the things the system will actually show a dialog for.
@@ -124,6 +125,11 @@ class MainActivity : ComponentActivity() {
                 step == SetupStep.NOTIFICATIONS && !hasBeenAsked(Manifest.permission.POST_NOTIFICATIONS)
             ) runStep(step)
         }
+    }
+
+    override fun onPause() {
+        WakeService.setContextUiForeground(false)
+        super.onPause()
     }
 
     // ---------------- setup / permissions ----------------

@@ -26,6 +26,7 @@ public final class AudioProbe {
         default void onCaptureError(long capture, String reason, boolean retryable) { onCaptureError(reason); }
         default void onKeyword(long capture, String keyword, VoiceDiagnostics.Session session,
                                VoiceDiagnostics.Attempt attempt) { onKeyword(keyword, session); }
+        default void onContext(long capture, CoreContextGate.Observation observation) {}
     }
 
     private static final AtomicBoolean RUNNING = new AtomicBoolean(false);
@@ -293,10 +294,12 @@ public final class AudioProbe {
                     String hit;
                     VoiceDiagnostics.Session hitSession;
                     VoiceDiagnostics.Attempt hitAttempt;
+                    CoreContextGate.Observation contextHit;
                     synchronized (e) {
                         hit = e.accept(frame, SAMPLE_RATE);
                         hitSession = hit == null ? null : e.hitDiagnostics();
                         hitAttempt = hit == null ? null : e.hitAttempt();
+                        contextHit = BuildConfig.CORE_CONTEXT_DIALOGUE && hit == null ? e.contextHit() : null;
                     }
                     double ms = (System.nanoTime() - d0) / 1e6;
                     decodes++;
@@ -311,6 +314,9 @@ public final class AudioProbe {
                         FEEDING.set(false);         // stop feeding immediately
                         WakeListener l = captureListener;
                         if (l != null) l.onKeyword(captureId, hit, hitSession, hitAttempt);
+                    } else if (contextHit != null && captureListener != null) {
+                        if (contextHit.matched() != null) FEEDING.set(false);
+                        captureListener.onContext(captureId, contextHit);
                     }
                 }
 

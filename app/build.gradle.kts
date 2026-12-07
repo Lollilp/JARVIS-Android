@@ -39,6 +39,7 @@ val researchVoiceRes = providers.gradleProperty("jarvisResearchVoiceRes").orNull
 val coreAlpha = providers.gradleProperty("jarvisCoreAlpha").orNull == "true"
 val coreReadOnlyAliases = providers.gradleProperty("jarvisCoreReadOnlyAliases").orNull == "true"
 val coreAlpha2 = providers.gradleProperty("jarvisCoreAlpha2").orNull == "true"
+val coreContextDialogue = providers.gradleProperty("jarvisCoreContextDialogue").orNull == "true"
 // Diagnostic control reproduces the former strip pipeline only in the isolated Alpha2 build.
 val coreAlpha2StripControl = providers.gradleProperty("jarvisCoreAlpha2StripControl").orNull == "true"
 require(!coreAlpha2StripControl || coreAlpha2) { "Strip control requires Alpha2" }
@@ -46,6 +47,7 @@ require(!coreAlpha2 || (coreAlpha && coreReadOnlyAliases)) {
     "Core Alpha2 requires the isolated Core profile and read-only aliases"
 }
 require(!coreReadOnlyAliases || coreAlpha) { "Read-only aliases require the isolated Core profile" }
+require(!coreContextDialogue || coreAlpha) { "Context dialogue requires the isolated Core profile" }
 require(!coreAlpha || providers.gradleProperty("jarvisTelegramEnabled").orNull != "true") {
     "Core Alpha must have Telegram paused"
 }
@@ -66,6 +68,7 @@ android {
             (providers.gradleProperty("jarvisTelegramEnabled").orNull == "true").toString())
         buildConfigField("boolean", "DENIS_RESEARCH_ENABLED", "false")
         buildConfigField("boolean", "CORE_READONLY_ALIASES", coreReadOnlyAliases.toString())
+        buildConfigField("boolean", "CORE_CONTEXT_DIALOGUE", coreContextDialogue.toString())
         applicationId = when {
             coreAlpha2 -> "com.desmond.gptwake.jarvis24corebeta63alpha2"
             coreAlpha -> "com.desmond.gptwake.jarvis24corebeta63"

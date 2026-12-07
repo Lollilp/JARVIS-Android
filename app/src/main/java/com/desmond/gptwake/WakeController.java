@@ -3,6 +3,8 @@ package com.desmond.gptwake;
 import android.content.Context;
 import android.content.res.AssetManager;
 import android.os.SystemClock;
+import com.desmond.hybridcore.HybridCore;
+import com.desmond.hybridcore.ReadOnlyDialogue;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -39,6 +41,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     private final ScheduledExecutorService exec;
     private final AtomicBoolean started = new AtomicBoolean();
     private final AtomicBoolean stopped = new AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicLong contextLifecycle = new java.util.concurrent.atomic.AtomicLong();
+    private volatile ReadOnlyDialogue contextDialogue;
 
     private volatile State state = State.STOPPED;
     private long launchStartedAt;
@@ -221,6 +225,14 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             kws.configure(WakeWordStore.read(ctx));
             kws.load(am);
             if (stopped.get()) return;
+            if (BuildConfig.CORE_CONTEXT_DIALOGUE && !BuildConfig.TELEGRAM_ENABLED) {
+                try (var contract = am.open(HybridCore.CONTRACT_ASSET);
+                     var v7 = am.open(HybridCore.LIBRARY_ASSET)) {
+                    contextDialogue = HybridCore.open(contract, v7).newReadOnlyDialogue();
+                } catch (Exception | LinkageError unavailable) {
+                    L.i("CORE_CONTEXT_LIBRARY_UNAVAILABLE");
+                }
+            }
             if (hasCommunication()) {
                 pauseForCommunication();
                 return;
@@ -275,6 +287,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         var session = diagnosticSession();
         post(() -> {
             if (!currentCapture(capture, session)) return;
+            invalidateContextDialogue();
             if (state != State.KWS_LISTENING && state != State.KWS_MODEL_LOADING && state != State.KWS_REACQUIRING) return;
             if (!retryable) {
                 fail("MIC_CAPTURE_FAILED", null);
@@ -306,6 +319,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 L.i("KWS_HIT_IGNORED state=" + state);
                 return;
             }
+            invalidateContextDialogue(); // An independently accepted legacy result retains precedence.
             final CommandRegistry.Rule rule=CommandSnapshot.isCustom(hit)?kws.customRule(hit):null;
             if(CommandSnapshot.isCustom(hit)&&rule==null){
                 L.i("CUSTOM_RULE_REJECTED");
@@ -445,6 +459,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     /** Rebuilds the decoding stream so a new keyword or threshold takes effect immediately. */
     public void restartStream() {
+        invalidateContextDialogue();
         post(() -> {
             // New settings are read at the next stream creation after a call/handoff finishes.
             if (state != State.KWS_LISTENING || !kws.isLoaded()) {
@@ -480,6 +495,124 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         } catch (Exception error) {
             throw new IllegalStateException("Cannot prepare wake word recognition", error);
         }
+    }
+
+    private boolean contextEligible() {
+        if (!BuildConfig.CORE_CONTEXT_DIALOGUE || BuildConfig.TELEGRAM_ENABLED || stopped.get()
+                || standby || Cfg.evalMode || Cfg.micOnly || feedback == null
+                || !WakeService.isForegroundNow() || !WakeService.isContextUiForeground()
+                || WakeWordStore.read(ctx).language != WakeLanguage.RUSSIAN || hasCommunication()
+                || DeviceActions.locked(ctx)) return false;
+        var power = ctx.getSystemService(android.os.PowerManager.class);
+        return power != null && power.isInteractive();
+    }
+
+    private boolean contextVoiceAvailable() {
+        return WakeFeedback.enabled(ctx) && WakeFeedback.neuralEnabled(ctx) && WakeFeedback.neuralAvailable(ctx);
+    }
+
+    ReadOnlyDialogue.Capture contextCapture(long microphone) {
+        var dialogue = contextDialogue;
+        return dialogue != null && state == State.KWS_LISTENING && contextEligible()
+                ? dialogue.capture(microphone, SystemClock.elapsedRealtime()) : null;
+    }
+
+    void contextAsrFailed(ReadOnlyDialogue.Capture capture) {
+        var dialogue = contextDialogue;
+        if (dialogue != null) dialogue.reply(capture, null, SystemClock.elapsedRealtime());
+    }
+
+    void invalidateContextDialogue() {
+        var dialogue = contextDialogue;
+        if (dialogue == null) return;
+        synchronized (dialogue) {
+            contextLifecycle.incrementAndGet();
+            dialogue.reset(SystemClock.elapsedRealtime());
+        }
+    }
+
+    @Override
+    public void onContext(long microphone, CoreContextGate.Observation observation) {
+        post(() -> {
+            var dialogue = contextDialogue;
+            if (dialogue == null || state != State.KWS_LISTENING
+                    || microphone != AudioProbe.generation() || microphone != observation.capture().microphone()) return;
+            if (!contextEligible() || !contextVoiceAvailable() || !AudioProbe.isRunning()
+                    || !AudioStateMonitor.hasOwnLiveCapture()) {
+                invalidateContextDialogue();
+            } else if (handleContext(dialogue, observation)) {
+                return;
+            }
+            if (observation.matched() != null) resumeListening(false);
+        });
+    }
+
+    private boolean handleContext(ReadOnlyDialogue dialogue, CoreContextGate.Observation observation) {
+        ReadOnlyDialogue.Prompt prompt = null;
+        ReadOnlyDialogue.Reply reply = null;
+        long lifecycle;
+        synchronized (dialogue) {
+            lifecycle = contextLifecycle.get();
+            long now = SystemClock.elapsedRealtime();
+            if (observation.capture().reply()) reply = dialogue.reply(observation.capture(), observation.matched(), now);
+            else prompt = dialogue.open(observation.capture(), observation.matched(), now);
+        }
+        if (!contextPlaybackAllowed(lifecycle)) return false;
+        if (prompt != null) {
+            askContextQuestion(dialogue, prompt, lifecycle);
+            return true;
+        }
+        if (reply == null) return false;
+        L.i("CORE_CONTEXT_REPLY_" + reply.end());
+        if (reply.end() != ReadOnlyDialogue.End.RESOLVED || reply.choice() == null) return false;
+        speakContextResult(reply.choice(), lifecycle);
+        return true;
+    }
+
+    private boolean contextPlaybackAllowed(long lifecycle) {
+        return lifecycle == contextLifecycle.get() && contextEligible() && contextVoiceAvailable();
+    }
+
+    private void askContextQuestion(ReadOnlyDialogue dialogue, ReadOnlyDialogue.Prompt prompt, long lifecycle) {
+        var session = diagnosticSession();
+        scheduleContextExpiry(dialogue, prompt, prompt.replyDeadline());
+        scheduleContextExpiry(dialogue, prompt, prompt.hardDeadline());
+        set(State.MIC_HANDOFF);
+        handoff(() -> {
+            java.util.function.BooleanSupplier abort = () -> !contextPlaybackAllowed(lifecycle)
+                    || !dialogue.needsPlayback(prompt, SystemClock.elapsedRealtime());
+            boolean played = !abort.getAsBoolean() && feedback.speakContextQuestion(abort, session);
+            if (!played || !contextPlaybackAllowed(lifecycle)
+                    || !dialogue.requestCapture(prompt, SystemClock.elapsedRealtime())) {
+                invalidateContextDialogue();
+            } else {
+                L.i("CORE_CONTEXT_QUESTION_COMPLETED");
+            }
+            reacquire(session);
+        }, session);
+    }
+
+    private void scheduleContextExpiry(ReadOnlyDialogue dialogue, ReadOnlyDialogue.Prompt prompt, long deadline) {
+        later(() -> {
+            long now = SystemClock.elapsedRealtime();
+            if (now < deadline) scheduleContextExpiry(dialogue, prompt, deadline);
+            else dialogue.expire(prompt, now);
+        }, Math.max(0, deadline - SystemClock.elapsedRealtime()));
+    }
+
+    private void speakContextResult(ReadOnlyDialogue.Choice choice, long lifecycle) {
+        var session = diagnosticSession();
+        set(State.MIC_HANDOFF);
+        handoff(() -> {
+            java.util.function.BooleanSupplier abort = () -> !contextPlaybackAllowed(lifecycle);
+            if (!abort.getAsBoolean()) {
+                switch (choice) {
+                    case SHOW_TIME -> reportDeviceTime(abort, session, false);
+                    case SHOW_DATE -> reportDeviceDate(abort, session, false);
+                }
+            }
+            reacquire(session);
+        }, session);
     }
 
     public long sessionElapsedMs() {
@@ -948,22 +1081,10 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             java.util.function.BooleanSupplier abortSpeech = () -> stopped.get() || hasCommunication()
                     || (alias != null && DeviceActions.locked(ctx));
             if(RussianWakeGate.time(keyword) || alias == CoreReadOnlyAliases.Intent.SHOW_TIME) {
-                java.time.LocalTime now=java.time.LocalTime.now();
-                lastLocalReport=ctx.getString(R.string.device_time,now.getHour(),now.getMinute());
-                if(feedback!=null) {
-                    feedback.reportLocal(lastLocalReport);
-                    feedback.playTime(now.getHour(),now.getMinute(),abortSpeech,session);
-                }
+                reportDeviceTime(abortSpeech, session, true);
                 ok=true;
             } else if (RussianWakeGate.DATE.equals(keyword) || alias == CoreReadOnlyAliases.Intent.SHOW_DATE) {
-                java.time.LocalDate today = java.time.LocalDate.now();
-                var format = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG)
-                        .withLocale(ctx.getResources().getConfiguration().getLocales().get(0));
-                lastLocalReport = ctx.getString(R.string.device_date, today.format(format));
-                if (feedback != null) {
-                    feedback.reportLocal(lastLocalReport);
-                    feedback.speakNeural(RussianSpeechText.date(today), abortSpeech, session);
-                }
+                reportDeviceDate(abortSpeech, session, true);
                 ok = true;
             } else {
                 int report=R.string.device_failed;
@@ -1004,6 +1125,30 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             L.i("LOCAL_DEVICE_RESULT ok="+ok+" command="+keyword);
             if(!stopped.get())reacquire(session);
         }, session);
+    }
+
+    private void reportDeviceTime(java.util.function.BooleanSupplier abort, VoiceDiagnostics.Session session,
+                                  boolean notify) {
+        var now = java.time.LocalTime.now();
+        if (!notify && abort.getAsBoolean()) return;
+        lastLocalReport = ctx.getString(R.string.device_time, now.getHour(), now.getMinute());
+        if (feedback != null) {
+            if (notify) feedback.reportLocal(lastLocalReport);
+            feedback.playTime(now.getHour(), now.getMinute(), abort, session);
+        }
+    }
+
+    private void reportDeviceDate(java.util.function.BooleanSupplier abort, VoiceDiagnostics.Session session,
+                                  boolean notify) {
+        var today = java.time.LocalDate.now();
+        var format = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG)
+                .withLocale(ctx.getResources().getConfiguration().getLocales().get(0));
+        if (!notify && abort.getAsBoolean()) return;
+        lastLocalReport = ctx.getString(R.string.device_date, today.format(format));
+        if (feedback != null) {
+            if (notify) feedback.reportLocal(lastLocalReport);
+            feedback.speakNeural(RussianSpeechText.date(today), abort, session);
+        }
     }
     private void runLocal(String keyword,CommandRegistry.Rule rule,VoiceDiagnostics.Session session) {
         // Check the real listening state before releasing capture for audio playback.
@@ -1164,6 +1309,10 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     @Override
     public void onAudioStateChanged(String why) {
+        if (contextDialogue != null && (hasCommunication() || (state == State.KWS_LISTENING
+                && "recordingConfig".equals(why) && !AudioStateMonitor.hasOwnLiveCapture()))) {
+            invalidateContextDialogue();
+        }
         post(() -> {
             switch (state) {
                 case KWS_LISTENING:
@@ -1255,6 +1404,10 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         boolean live = AudioStateMonitor.hasOwnLiveCapture();
         if (running && live) {
             if (!prepareStream()) return;
+            var dialogue = contextDialogue;
+            if (dialogue != null && contextEligible()) {
+                dialogue.captureReady(AudioProbe.generation(), SystemClock.elapsedRealtime());
+            }
             AudioProbe.setFeeding(true);
             microphoneFault = "";
             set(State.KWS_LISTENING);
@@ -1300,6 +1453,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     public void stop() {
         if (!stopped.compareAndSet(false, true)) return;
+        invalidateContextDialogue();
         diagnostics.close();
         if(TdHandsFree.armed()){TdHandsFree.end(ctx);TdAuthorization.INSTANCE.disconnect(false);}
         CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);
@@ -1325,6 +1479,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     }
 
     private void pauseForCommunication() {
+        invalidateContextDialogue();
         finishReturn(VoiceDiagnostics.Event.RETURN_WAIT_CALL);
         cancelTdAlerts();
         if(TdHandsFree.armed())TdHandsFree.cancel(ctx);
@@ -1336,6 +1491,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     }
 
     private void fail(String reason, Throwable error) {
+        invalidateContextDialogue();
         finishReturn(VoiceDiagnostics.Event.RETURN_CAPTURE_ERROR);
         microphoneFault = reason;
         cancelTdAlerts();

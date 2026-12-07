@@ -47,6 +47,8 @@ public final class HybridCore {
 
     public Session newSession() { return new Session(); }
 
+    public ReadOnlyDialogue newReadOnlyDialogue() { return new ReadOnlyDialogue(engine); }
+
     public final class Session {
         private final ContextualDialogue dialogue = new ContextualDialogue();
         private long generation;

@@ -30,12 +30,14 @@ public class WakeService extends Service {
     public static final String EXTRA_RESUME_AFTER = "resume_after";
 
     private static final AtomicBoolean FOREGROUND = new AtomicBoolean(false);
+    private static volatile boolean contextUiForeground;
     private HandlerThread ht;
     private final android.content.BroadcastReceiver tdScreenOff=new android.content.BroadcastReceiver(){
         @Override public void onReceive(android.content.Context c, Intent i) {
             if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
                 WakeController running = controller;
                 if (running != null) {
+                    running.invalidateContextDialogue();
                     running.setVoiceDiagnostics(false);
                     running.revokeTdAlerts();
                 }
@@ -53,6 +55,15 @@ public class WakeService extends Service {
 
     public static boolean isForegroundNow() {
         return FOREGROUND.get();
+    }
+
+    static boolean isContextUiForeground() { return contextUiForeground; }
+
+    static void setContextUiForeground(boolean foreground) {
+        if (!BuildConfig.CORE_CONTEXT_DIALOGUE) return;
+        contextUiForeground = foreground;
+        WakeController running = controller;
+        if (!foreground && running != null) running.invalidateContextDialogue();
     }
 
     @Override

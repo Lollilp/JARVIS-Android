@@ -1,5 +1,6 @@
 package com.desmond.gptwake;
 
+import com.desmond.hybridcore.ReadOnlyDialogue.Capture;
 import android.content.Context;
 import android.content.res.AssetManager;
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig;
@@ -57,7 +58,8 @@ final class RussianWakeEngine {
     private int length;
     private long vadSamples;
     private long generation, pendingGeneration;
-    private volatile Future<String> pending;
+    private record Recognition(String legacy, CoreContextGate.Observation context) {}
+    private volatile Future<Recognition> pending;
     private volatile boolean segmentOpen;
     private int consecutiveAsrFailures;
     private final VoiceDiagnostics diagnostics;
@@ -65,6 +67,9 @@ final class RussianWakeEngine {
     private Operation pendingMetrics;
     private Session pendingSession, hitSession;
     private Attempt hitAttempt;
+    private CoreContextGate.Observation contextHit;
+    private record ContextAttempt(WakeController owner, Capture capture) {}
+    private ContextAttempt contextAttempt;
     private HybridShadow.Attempt shadowAttempt;
 
     private void resetShadowContext() {
@@ -82,6 +87,7 @@ final class RussianWakeEngine {
 
     Session hitDiagnostics() { return hitSession; }
     Attempt hitAttempt() { return hitAttempt; }
+    CoreContextGate.Observation contextHit() { return contextHit; }
     boolean recognitionBusy() { return segmentOpen || pending != null; }
     private boolean active, closed;
     private String lastDictation;
@@ -214,6 +220,7 @@ final class RussianWakeEngine {
 
     void releaseStream() {
         resetShadowContext();
+        contextAttempt = null;
         finish(pendingMetrics, ASR_STALE);
         active = false; generation++; consecutiveAsrFailures = 0; length = 0; vadSamples = 0; lastDictation=null;
         segmentOpen = false;
@@ -224,6 +231,7 @@ final class RussianWakeEngine {
     String accept(float[] samples, int rate) {
         hitSession = null;
         hitAttempt = null;
+        contextHit = null;
         if (!active || closed) return null;
         if (rate != RATE) throw new IllegalArgumentException("Expected 16 kHz audio");
         final String tdCapture=TdHandsFree.captureId(context);
@@ -231,13 +239,14 @@ final class RussianWakeEngine {
         // Start with a fresh VAD window; never reinterpret an older command or buffered segment.
         if(!java.util.Objects.equals(lastDictation,dictation)){
             resetShadowContext();
+            contextAttempt = null;
             finish(pendingMetrics, ASR_STALE);
             lastDictation=dictation;generation++;length=0;vadSamples=0;Arrays.fill(window,0f);vad.reset();
         }
         if (pending != null && pending.isDone()) {
-            String hit;
+            Recognition result;
             try {
-                hit = pending.get();
+                result = pending.get();
                 consecutiveAsrFailures = 0;
             } catch (InterruptedException e) {
                 finish(pendingMetrics, ASR_ERROR);
@@ -255,23 +264,25 @@ final class RussianWakeEngine {
                     // A single failure leaves AudioRecord alive. A repeated failure uses the
                     // normal error path. No partial decode is carried into the next segment.
                     resetShadowContext();
+                    contextAttempt = null;
                     length = 0;
                     vadSamples = 0;
                     Arrays.fill(window, 0f);
                     vad.reset();
                     return null;
                 }
-                hit = null;
+                result = null;
             }
             pending = null;
             Attempt decodedAttempt = pendingMetrics == null ? null : pendingMetrics.attempt();
             finish(pendingMetrics, pendingGeneration == generation ? ASR_DONE : ASR_STALE);
             pendingMetrics = null;
-            if (hit != null && pendingGeneration == generation) {
+            if (result != null && pendingGeneration == generation) {
                 hitSession = pendingSession;
                 hitAttempt = decodedAttempt;
+                contextHit = result.context();
                 pendingSession = null;
-                return hit;
+                return result.legacy();
             }
             pendingSession = null;
         }
@@ -282,6 +293,7 @@ final class RussianWakeEngine {
             if (length < WINDOW) continue;
             length = 0;
             Session session = diagnostics == null ? null : diagnostics.session();
+            boolean watchContextOnset = BuildConfig.CORE_CONTEXT_DIALOGUE && dictation == null && !segmentOpen;
             try {
                 vad.acceptWaveform(window);
                 segmentOpen = vad.isSpeechDetected();
@@ -289,6 +301,11 @@ final class RussianWakeEngine {
             } catch (RuntimeException | LinkageError error) {
                 record(session, VAD_ERROR);
                 throw error;
+            }
+            if (watchContextOnset && segmentOpen) {
+                var owner = WakeService.controller();
+                var capture = owner == null ? null : owner.contextCapture(AudioProbe.generation());
+                contextAttempt = capture == null ? null : new ContextAttempt(owner, capture);
             }
             var shadow = session == null || dictation != null ? null : session.shadow();
             if (shadow != null && shadowAttempt == null && pending == null && segmentOpen) {
@@ -305,6 +322,8 @@ final class RussianWakeEngine {
                 vad.pop();
                 var attempt = shadowAttempt;
                 shadowAttempt = null;
+                var contextual = contextAttempt;
+                contextAttempt = null;
                 // Drop overloaded or long segments rather than queue ambient audio.
                 Event disposition = segmentDisposition(pending != null, speech.length);
                 long segmentMs = speech.length * 1000L / RATE;
@@ -317,6 +336,8 @@ final class RussianWakeEngine {
                 }
                 if (disposition != VAD_ACCEPTED) {
                     if (attempt != null) attempt.owner().abandon(attempt, android.os.SystemClock.elapsedRealtime());
+                    if (contextual != null && contextual.capture().reply())
+                        contextual.owner().contextAsrFailed(contextual.capture());
                     Arrays.fill(speech,0f);
                     continue;
                 }
@@ -330,6 +351,7 @@ final class RussianWakeEngine {
                 pendingMetrics = metrics;
                 long captureGeneration = AudioProbe.generation();
                 WakeController draftOwner = tdCapture == null ? null : WakeService.controller();
+                Capture contextCapture = contextual == null ? null : contextual.capture();
                 var observed = attempt != null ? attempt
                         : shadow == null ? null : shadow.begin(android.os.SystemClock.elapsedRealtime());
                 pending = worker.submit(() -> {
@@ -359,8 +381,10 @@ final class RussianWakeEngine {
                             }
                             return null;
                         }
-                        return decodeRoutedCommand(pcm, metrics, observed);
+                        return decodeRoutedCommand(pcm, metrics, observed, contextCapture);
                     } catch (Exception | LinkageError failure) {
+                        if (contextual != null && contextCapture.reply())
+                            contextual.owner().contextAsrFailed(contextCapture);
                         if (metrics != null) metrics.speech(Speech.UNCLASSIFIED, Name.NO_TEXT, Route.ASR_ERROR);
                         if (observed != null) observed.owner().abandon(observed, android.os.SystemClock.elapsedRealtime());
                         throw failure;
@@ -371,7 +395,8 @@ final class RussianWakeEngine {
         return null;
     }
 
-    private String decodeRoutedCommand(short[] pcm, Operation metrics, HybridShadow.Attempt observed) throws Exception {
+    private Recognition decodeRoutedCommand(short[] pcm, Operation metrics, HybridShadow.Attempt observed,
+                                            Capture contextCapture) throws Exception {
         long start = System.nanoTime();
         String free = decodeCommand(pcm, null, metrics);
         String hit=null;
@@ -477,7 +502,24 @@ final class RussianWakeEngine {
             if (metrics != null) metrics.hybrid(evidence);
         }
         L.i("RU_ASR_STATS decodeMs="+(System.nanoTime()-start)/1000000+" matched="+(hit!=null));
-        return hit;
+        var context = contextCapture == null ? null
+                : CoreContextGate.verify(contextCapture, hit, free, pcm, this::reservedForContext,
+                    this::contextWordKnown, (segment, grammar) -> decodeCommand(segment, grammar, metrics));
+        return hit == null && context == null ? null : new Recognition(hit, context);
+    }
+
+    private boolean contextWordKnown(String word) {
+        var find = com.sun.jna.NativeLibrary.getInstance("vosk").getFunction("vosk_model_find_word");
+        return find.invokeInt(new Object[]{model.getPointer(), terminatedUtf8(word)}) > 0;
+    }
+
+    private boolean reservedForContext(String phrase) {
+        if (RussianWakeGate.allowed(phrase) || CoreReadOnlyAliases.candidate(phrase) != null
+                || tdPhrases.contains(phrase) || TdHandsFree.command(phrase)
+                || commands.candidate(phrase) || timers.candidate(phrase) || alarms.candidate(phrase)) return true;
+        // Includes disabled, vocabulary-filtered and otherwise inactive rules. An unreadable
+        // catalog propagates to the context gate, which declines only the context route.
+        return CommandStore.load(context).stream().anyMatch(rule -> phrase.equals(rule.phrase));
     }
 
     static Name nameEvidence(String free) {
