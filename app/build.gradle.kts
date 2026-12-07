@@ -39,6 +39,9 @@ android {
     compileSdk = 37
 
     defaultConfig {
+        // Core development profile: Telegram is paused unless explicitly enabled for legacy regression tests.
+        buildConfigField("boolean", "TELEGRAM_ENABLED",
+            (providers.gradleProperty("jarvisTelegramEnabled").orNull == "true").toString())
         applicationId = "com.desmond.gptwake.jarvis24communicationsbeta6"
         minSdk = 32
         targetSdk = 36
@@ -72,6 +75,7 @@ android {
     sourceSets.getByName("test").java.srcDir(rootProject.file("tools/voice-stability"))
 
     buildFeatures {
+        buildConfig = true
         viewBinding = false
         compose = true
     }
