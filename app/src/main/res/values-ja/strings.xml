@@ -312,4 +312,6 @@
     <string name="voice_diag_sound_arrival">録音済みの着信通知</string>
     <string name="voice_diag_tts_render">音声合成</string>
     <string name="voice_diag_sound_playback">音声再生</string>
+    <string name="denis_prepared_title">Denis Neutral（実験）</string>
+    <string name="denis_prepared_help">挨拶と時刻の録音音声のみ。オフにすると以前の音声に戻ります。動的音声合成は変更されません。</string>
 </resources>
