@@ -327,4 +327,6 @@
     <string name="voice_diag_sound_arrival">Recorded arrival alert</string>
     <string name="voice_diag_tts_render">Speech synthesis</string>
     <string name="voice_diag_sound_playback">Audio playback</string>
+    <string name="denis_prepared_title">Denis Neutral (research)</string>
+    <string name="denis_prepared_help">Prepared greeting and time only. Turn off to restore the previous voice. Dynamic speech is unchanged.</string>
 </resources>
