@@ -10,8 +10,13 @@ import java.nio.file.Path;
 import java.util.List;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
 
 /** Exact Android gate and signed core, with injected final decoder texts and timestamps. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 32)
 public class CoreContextHostTest {
     private static HybridCore core;
     private final short[] pcm = {123, -123};
