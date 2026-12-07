@@ -36,6 +36,14 @@ val researchVoiceRes = providers.gradleProperty("jarvisResearchVoiceRes").orNull
     rootProject.file(it).also { dir -> require(dir.isDirectory) { "Research voice directory missing" } }
 }
 
+val coreAlpha = providers.gradleProperty("jarvisCoreAlpha").orNull == "true"
+require(!coreAlpha || providers.gradleProperty("jarvisTelegramEnabled").orNull != "true") {
+    "Core Alpha must have Telegram paused"
+}
+require(!coreAlpha || researchVoiceRes == null) {
+    "Distributed Core Alpha must not include Denis research resources"
+}
+
 android {
     namespace = "com.desmond.gptwake"
     // 37 is required by compose.ui 1.12.0-beta02, which material3 1.5.0-alpha24 depends on.
@@ -48,11 +56,11 @@ android {
         buildConfigField("boolean", "TELEGRAM_ENABLED",
             (providers.gradleProperty("jarvisTelegramEnabled").orNull == "true").toString())
         buildConfigField("boolean", "DENIS_RESEARCH_ENABLED", "false")
-        applicationId = "com.desmond.gptwake.jarvis24communicationsbeta6"
+        applicationId = if (coreAlpha) "com.desmond.gptwake.jarvis24corebeta63" else "com.desmond.gptwake.jarvis24communicationsbeta6"
         minSdk = 32
         targetSdk = 36
         versionCode = 48
-        versionName = "2.4-core-beta6.3-dev"
+        versionName = if (coreAlpha) "2.4-core-beta6.3-alpha1" else "2.4-core-beta6.3-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += "arm64-v8a"
