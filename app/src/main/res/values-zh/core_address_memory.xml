@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="address_memory_title">个性化</string>
+    <string name="address_memory_scope">电池电量语音回复中的称呼方式。</string>
+    <string name="address_memory_default">默认：“сэр”。</string>
+    <string name="address_memory_saved">已保存：%1$s。</string>
+    <string name="address_memory_invalid">已保存的设置无效。回复将使用“сэр”。</string>
+    <string name="address_memory_unavailable">设置不可用。</string>
+    <string name="address_memory_sir">“сэр”</string>
+    <string name="address_memory_neutral">不使用称呼</string>
+    <string name="address_memory_save">保存</string>
+    <string name="address_memory_clear">恢复默认值</string>
+    <string name="address_memory_denied">请解锁设备并返回此页面。</string>
+    <string name="address_memory_failure">无法保存更改。</string>
+</resources>
