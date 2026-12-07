@@ -68,7 +68,8 @@ final class RussianWakeEngine {
     private Session pendingSession, hitSession;
     private Attempt hitAttempt;
     private CoreContextGate.Observation contextHit;
-    private record ContextAttempt(WakeController owner, Capture capture, CoreContextGate.BatteryCapture battery) {}
+    private record ContextAttempt(WakeController owner, Capture capture,
+                                  CoreContextGate.StandaloneCapture standalone) {}
     private ContextAttempt contextAttempt;
     private HybridShadow.Attempt shadowAttempt;
 
@@ -293,7 +294,8 @@ final class RussianWakeEngine {
             if (length < WINDOW) continue;
             length = 0;
             Session session = diagnostics == null ? null : diagnostics.session();
-            boolean watchContextOnset = (BuildConfig.CORE_CONTEXT_DIALOGUE || BuildConfig.CORE_BATTERY_VOICE)
+            boolean watchContextOnset = (BuildConfig.CORE_CONTEXT_DIALOGUE || BuildConfig.CORE_BATTERY_VOICE
+                    || BuildConfig.CORE_NATURAL_READ_ONLY)
                     && dictation == null && !segmentOpen;
             try {
                 vad.acceptWaveform(window);
@@ -308,8 +310,9 @@ final class RussianWakeEngine {
                 if (owner != null) {
                     long microphone = AudioProbe.generation();
                     var capture = owner.contextCapture(microphone);
-                    var battery = owner.batteryCapture(microphone);
-                    contextAttempt = capture == null && battery == null ? null : new ContextAttempt(owner, capture, battery);
+                    var standalone = owner.standaloneCapture(microphone);
+                    contextAttempt = capture == null && standalone == null
+                            ? null : new ContextAttempt(owner, capture, standalone);
                 }
             }
             var shadow = session == null || dictation != null ? null : session.shadow();
@@ -507,8 +510,9 @@ final class RussianWakeEngine {
         }
         L.i("RU_ASR_STATS decodeMs="+(System.nanoTime()-start)/1000000+" matched="+(hit!=null));
         var context = contextual == null ? null
-                : CoreContextGate.verify(contextual.capture(), contextual.battery(), hit, free, pcm, this::reservedForContext,
-                    this::contextWordKnown, (segment, grammar) -> decodeCommand(segment, grammar, metrics));
+                : CoreContextGate.verify(contextual.capture(), contextual.standalone(), hit, free, pcm,
+                    this::reservedForContext, this::contextWordKnown,
+                    (segment, grammar) -> decodeCommand(segment, grammar, metrics));
         return hit == null && context == null ? null : new Recognition(hit, context);
     }
 

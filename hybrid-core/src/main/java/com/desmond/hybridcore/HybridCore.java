@@ -14,6 +14,7 @@ public final class HybridCore {
     public static final String BATTERY_REQUEST = "джарвис заряд батареи";
 
     public enum End { STREAM_RESET, CANCELLED, ASR_FAILED }
+    public enum ReadOnlyIntent { SHOW_TIME, SHOW_DATE, BATTERY_STATUS }
     public record Assessment(String decision, String intent, String reason, String guard, String dialogueEvent) {}
 
     public static final class Turn {
@@ -49,6 +50,20 @@ public final class HybridCore {
     public Session newSession() { return new Session(); }
 
     public ReadOnlyDialogue newReadOnlyDialogue() { return new ReadOnlyDialogue(engine); }
+
+    /** Classifies an exact library phrase. The caller still owns the phrase allowlist and speech gates. */
+    public ReadOnlyIntent strictOrMorphologicalReadOnly(String phrase) {
+        if (phrase == null) return null;
+        var exact = engine.evaluate(phrase, IntentEngine.DEFAULT_THRESHOLD)
+                [IntentEngine.Profile.MORPHOLOGICAL.ordinal()].decision();
+        if (exact.disposition() != IntentEngine.Disposition.ACCEPT) return null;
+        return switch (exact.intent().id()) {
+            case "SHOW_TIME" -> ReadOnlyIntent.SHOW_TIME;
+            case "SHOW_DATE" -> ReadOnlyIntent.SHOW_DATE;
+            case "BATTERY_STATUS" -> ReadOnlyIntent.BATTERY_STATUS;
+            default -> null;
+        };
+    }
 
     public boolean supportsBatteryRequest() {
         var strict = engine.evaluate(BATTERY_REQUEST, IntentEngine.DEFAULT_THRESHOLD)

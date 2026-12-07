@@ -18,7 +18,8 @@ import org.robolectric.annotation.Config;
 public class CoreBatteryVoiceTest {
     static HybridCore core;
     private final short[] pcm = {65, -65};
-    private final CoreContextGate.BatteryCapture capture = new CoreContextGate.BatteryCapture(this, 30, 12);
+    private final CoreContextGate.StandaloneCapture capture = new CoreContextGate.StandaloneCapture(this, 30, 12,
+            java.util.Set.of(CoreReadOnlyRequest.BATTERY_ORIGINAL));
 
     @BeforeClass public static void loadCore() throws Exception {
         var assets = Path.of(System.getProperty("ctx.assets", "../hybrid-core/src/main/assets"));
@@ -49,7 +50,8 @@ public class CoreBatteryVoiceTest {
                     assertEquals("[\"" + BATTERY_REQUEST + "\",\"[unk]\"]", grammar);
                     return BATTERY_REQUEST;
                 });
-        assertSame(capture, matched.battery());
+        assertSame(capture, matched.standalone().capture());
+        assertEquals(CoreReadOnlyRequest.BATTERY_ORIGINAL, matched.standalone().request());
         assertTrue(matched.pausesFeeding());
         for (var other : List.of("джарвис заряд", BATTERY_REQUEST + " [unk]", "", "заряд батареи")) {
             assertNull(CoreContextGate.verify(null, capture, null, BATTERY_REQUEST, pcm,

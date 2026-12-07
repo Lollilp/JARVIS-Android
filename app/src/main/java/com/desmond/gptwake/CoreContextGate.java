@@ -2,15 +2,16 @@ package com.desmond.gptwake;
 
 import com.desmond.hybridcore.ReadOnlyDialogue.Capture;
 import com.desmond.hybridcore.ReadOnlyDialogue.Utterance;
-import static com.desmond.hybridcore.HybridCore.BATTERY_REQUEST;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /** Isolated Core restricted pass. A non-null legacy hit always keeps its original path. */
 final class CoreContextGate {
-    record BatteryCapture(Object owner, long microphone, long lifecycle) {}
-    record Observation(Capture capture, Utterance matched, BatteryCapture battery) {
+    record StandaloneCapture(Object owner, long microphone, long lifecycle, Set<CoreReadOnlyRequest> approved) {}
+    record Standalone(StandaloneCapture capture, CoreReadOnlyRequest request) {}
+    record Observation(Capture capture, Utterance matched, Standalone standalone) {
         Observation(Capture capture, Utterance matched) { this(capture, matched, null); }
-        boolean pausesFeeding() { return matched != null || battery != null; }
+        boolean pausesFeeding() { return matched != null || standalone != null; }
     }
     interface Decoder { String decode(short[] pcm, String grammar) throws Exception; }
 
@@ -20,14 +21,15 @@ final class CoreContextGate {
         return verify(capture, null, legacy, free, pcm, reserved, vocabulary, decoder);
     }
 
-    static Observation verify(Capture capture, BatteryCapture battery, String legacy, String free, short[] pcm,
+    static Observation verify(Capture capture, StandaloneCapture standalone, String legacy, String free, short[] pcm,
                               Predicate<String> reserved, Predicate<String> vocabulary, Decoder decoder) {
-        if (legacy != null || (capture == null && battery == null)) return null;
+        if (legacy != null || (capture == null && standalone == null)) return null;
         var refused = capture != null && capture.reply() ? new Observation(capture, null) : null;
         try {
-            if (battery != null && BATTERY_REQUEST.equals(free)) {
-                return eligible(BATTERY_REQUEST, reserved, vocabulary) && agrees(BATTERY_REQUEST, pcm, decoder)
-                        ? new Observation(capture, null, battery) : refused;
+            var request = standalone == null ? null : CoreReadOnlyRequest.exact(standalone.approved(), free);
+            if (request != null) {
+                return eligible(request.phrase, reserved, vocabulary) && agrees(request.phrase, pcm, decoder)
+                        ? new Observation(capture, null, new Standalone(standalone, request)) : refused;
             }
             if (capture == null) return null;
             var candidate = Utterance.exact(free, capture.reply());

@@ -1,6 +1,7 @@
 package com.desmond.gptwake;
 
 import static com.desmond.hybridcore.HybridCore.BATTERY_REQUEST;
+import static com.desmond.gptwake.CoreReadOnlyRequest.*;
 import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 import static org.mockito.ArgumentMatchers.*;
@@ -12,6 +13,7 @@ import android.os.PowerManager;
 import com.desmond.hybridcore.ReadOnlyDialogue;
 import java.util.ArrayList;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -55,8 +57,13 @@ public class CoreBatteryControllerTest {
 
     @Before public void setup() throws Exception {
         var name = testName.getMethodName();
-        boolean off = "offRejectsEvenAnInjectedTicket".equals(name);
-        assumeTrue(off != BuildConfig.CORE_BATTERY_VOICE);
+        if (name.startsWith("natural")) {
+            boolean off = "naturalOffStillAllowsLegacyDate".equals(name);
+            assumeTrue(off != BuildConfig.CORE_NATURAL_READ_ONLY);
+        } else {
+            boolean off = "offRejectsEvenAnInjectedTicket".equals(name);
+            assumeTrue(off != BuildConfig.CORE_BATTERY_VOICE);
+        }
         if ("standaloneBatteryClosesContextButTimeDateStillWork".equals(name)) {
             assumeTrue(BuildConfig.CORE_CONTEXT_DIALOGUE);
         }
@@ -109,7 +116,8 @@ public class CoreBatteryControllerTest {
         controller.start();
         CoreBatteryVoiceTest.loadCore();
         // The straight JVM classpath has the signed files but no merged Android asset directory.
-        ReflectionHelpers.setField(controller, "batteryRouteVerified", CoreBatteryVoiceTest.core.supportsBatteryRequest());
+        ReflectionHelpers.setField(controller, "standaloneRequests", CoreReadOnlyRequest.verified(
+                CoreBatteryVoiceTest.core, BuildConfig.CORE_BATTERY_VOICE, BuildConfig.CORE_NATURAL_READ_ONLY));
         if (BuildConfig.CORE_CONTEXT_DIALOGUE) {
             ReflectionHelpers.setField(controller, "contextDialogue", CoreBatteryVoiceTest.core.newReadOnlyDialogue());
         }
@@ -121,15 +129,24 @@ public class CoreBatteryControllerTest {
         for (int i = mocks.size() - 1; i >= 0; i--) mocks.get(i).close();
     }
 
-    private CoreContextGate.BatteryCapture initiate() {
-        var capture = controller.batteryCapture(microphone);
+    private CoreContextGate.StandaloneCapture initiate() {
+        return initiate(BATTERY_ORIGINAL);
+    }
+
+    private CoreContextGate.StandaloneCapture initiate(CoreReadOnlyRequest request) {
+        var capture = controller.standaloneCapture(microphone);
         assertNotNull(capture);
-        deliver(capture);
+        deliver(capture, request);
         return capture;
     }
 
-    private void deliver(CoreContextGate.BatteryCapture capture) {
-        controller.onContext(capture.microphone(), new CoreContextGate.Observation(null, null, capture));
+    private void deliver(CoreContextGate.StandaloneCapture capture) {
+        deliver(capture, BATTERY_ORIGINAL);
+    }
+
+    private void deliver(CoreContextGate.StandaloneCapture capture, CoreReadOnlyRequest request) {
+        var standalone = new CoreContextGate.Standalone(capture, request);
+        controller.onContext(capture.microphone(), new CoreContextGate.Observation(null, null, standalone));
     }
 
     private void drain() {
@@ -143,9 +160,10 @@ public class CoreBatteryControllerTest {
     }
 
     @Test public void offRejectsEvenAnInjectedTicket() {
-        assertNull(controller.batteryCapture(microphone));
+        var available = controller.standaloneCapture(microphone);
+        assertTrue(available == null || !available.approved().contains(BATTERY_ORIGINAL));
         var owner = ReflectionHelpers.getField(controller, "readOnlyLock");
-        deliver(new CoreContextGate.BatteryCapture(owner, microphone, 0));
+        deliver(new CoreContextGate.StandaloneCapture(owner, microphone, 0, Set.of(BATTERY_ORIGINAL)));
         assertTrue(handoffs.isEmpty());
         reader.verifyNoInteractions();
         noSpeech();
@@ -172,7 +190,7 @@ public class CoreBatteryControllerTest {
     }
 
     @Test public void staleCaptureAndChangedConditionsSuppressReads() {
-        var stale = controller.batteryCapture(microphone);
+        var stale = controller.standaloneCapture(microphone);
         controller.invalidateContextDialogue();
         deliver(stale);
         assertTrue(handoffs.isEmpty());
@@ -269,5 +287,83 @@ public class CoreBatteryControllerTest {
         drain();
         verify(feedback, times(1)).playTime(anyInt(), anyInt(), any(), any());
         reader.verify(() -> CoreBatteryReader.read(app), times(1));
+    }
+
+    @Test public void naturalTimeAndDateUseExistingHandlersOnce() {
+        var time = initiate(CURRENT_TIME);
+        drain();
+        deliver(time, CURRENT_TIME);
+        verify(feedback, times(1)).playTime(anyInt(), anyInt(), any(), any());
+        var date = initiate(CURRENT_DATE);
+        drain();
+        deliver(date, CURRENT_DATE);
+        verify(feedback, times(1)).speakNeural(startsWith("Сегодня"), any(), any());
+        verify(feedback, never()).reportLocal(anyString());
+        reader.verifyNoInteractions();
+    }
+
+    @Test public void naturalBatteryStillRequiresTheBatteryCapability() {
+        var capture = initiate(BATTERY_REMAINING);
+        if (BuildConfig.CORE_BATTERY_VOICE) {
+            drain();
+            deliver(capture, BATTERY_REMAINING);
+            reader.verify(() -> CoreBatteryReader.read(app), times(1));
+            verify(feedback).speakNeural(startsWith("Заряд батареи"), any(), any());
+        } else {
+            assertTrue(handoffs.isEmpty());
+            reader.verifyNoInteractions();
+            noSpeech();
+        }
+    }
+
+    @Test public void naturalLockAndStopCancelDeferredOutput() {
+        initiate(CURRENT_DATE);
+        locked = true;
+        drain();
+        locked = false;
+        initiate(CURRENT_HOUR);
+        controller.stop();
+        drain();
+        noSpeech();
+        verify(feedback, never()).playTime(anyInt(), anyInt(), any(), any());
+        reader.verifyNoInteractions();
+    }
+
+    @Test public void naturalKnownTicketIsRevokedAcrossPauseAndResume() {
+        var stale = controller.standaloneCapture(microphone);
+        foreground = false;
+        controller.invalidateContextDialogue();
+        foreground = true;
+        deliver(stale, CURRENT_DATE);
+        assertTrue(handoffs.isEmpty());
+        noSpeech();
+        reader.verifyNoInteractions();
+    }
+
+    @Test public void naturalDateIsIndependentOfThePendingChoice() {
+        assumeTrue(BuildConfig.CORE_CONTEXT_DIALOGUE);
+        var ask = controller.contextCapture(microphone);
+        controller.onContext(microphone, new CoreContextGate.Observation(ask, ReadOnlyDialogue.Utterance.ASK));
+        drain();
+        var pending = controller.contextCapture(microphone);
+        assertTrue(pending.reply());
+
+        initiate(TODAY_NUMBER);
+        drain();
+        assertFalse(controller.contextCapture(microphone).reply());
+        controller.onContext(pending.microphone(), new CoreContextGate.Observation(pending, ReadOnlyDialogue.Utterance.DATE));
+        verify(feedback, times(1)).speakNeural(startsWith("Сегодня"), any(), any());
+        assertTrue(handoffs.isEmpty());
+    }
+
+    @Test public void naturalOffStillAllowsLegacyDate() {
+        var owner = ReflectionHelpers.getField(controller, "readOnlyLock");
+        deliver(new CoreContextGate.StandaloneCapture(owner, microphone, 0, Set.of(CURRENT_DATE)), CURRENT_DATE);
+        assertTrue(handoffs.isEmpty());
+        noSpeech();
+        controller.onKeyword(microphone, RussianWakeGate.DATE, null, null);
+        drain();
+        verify(feedback).speakNeural(startsWith("Сегодня"), any(), any());
+        reader.verifyNoInteractions();
     }
 }

@@ -299,7 +299,8 @@ public final class AudioProbe {
                         hit = e.accept(frame, SAMPLE_RATE);
                         hitSession = hit == null ? null : e.hitDiagnostics();
                         hitAttempt = hit == null ? null : e.hitAttempt();
-                        contextHit = (BuildConfig.CORE_CONTEXT_DIALOGUE || BuildConfig.CORE_BATTERY_VOICE)
+                        contextHit = (BuildConfig.CORE_CONTEXT_DIALOGUE || BuildConfig.CORE_BATTERY_VOICE
+                                || BuildConfig.CORE_NATURAL_READ_ONLY)
                                 && hit == null ? e.contextHit() : null;
                     }
                     double ms = (System.nanoTime() - d0) / 1e6;

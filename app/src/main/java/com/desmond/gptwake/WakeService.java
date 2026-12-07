@@ -60,7 +60,8 @@ public class WakeService extends Service {
     static boolean isContextUiForeground() { return contextUiForeground; }
 
     static void setContextUiForeground(boolean foreground) {
-        if (!BuildConfig.CORE_CONTEXT_DIALOGUE && !BuildConfig.CORE_BATTERY_VOICE) return;
+        if (!BuildConfig.CORE_CONTEXT_DIALOGUE && !BuildConfig.CORE_BATTERY_VOICE
+                && !BuildConfig.CORE_NATURAL_READ_ONLY) return;
         contextUiForeground = foreground;
         WakeController running = controller;
         if (!foreground && running != null) running.invalidateContextDialogue();
