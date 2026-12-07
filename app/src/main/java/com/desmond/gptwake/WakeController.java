@@ -123,6 +123,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         try {
             var json = session.report();
             if (json == null) return null;
+            json.put("appVersionName", BuildConfig.VERSION_NAME).put("appVersionCode", BuildConfig.VERSION_CODE);
+            json.put("telegramEnabled", BuildConfig.TELEGRAM_ENABLED);
             json.put("microphone", AudioStateMonitor.diagnosticCapture().name()).put("controller", state.name());
             json.put("microphoneOwner", AudioProbe.diagnosticOwner());
             if (!microphoneFault.isEmpty()) json.put("microphoneFault", microphoneFault);
