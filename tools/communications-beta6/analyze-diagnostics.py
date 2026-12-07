@@ -88,11 +88,29 @@ def summarize(reports):
             warnings["inconsistent_trial_counts"] += 1
         elif finished < marked:
             warnings["unfinished_trials"] += 1
+        # ASR terminal events close one submitted operation. A positive balance
+        # can be normal when a report is exported before decoding has finished.
+        submitted = events.get("ASR_SUBMITTED", 0)
+        terminal = sum(events.get(k, 0) for k in ("ASR_DONE", "ASR_ERROR", "ASR_STALE"))
+        totals["asr_unfinished"] += max(0, submitted - terminal)
+        if terminal > submitted:
+            warnings["inconsistent_asr_counts"] += 1
+        elif submitted > terminal:
+            warnings["unfinished_asr"] += 1
+        # Keep the producer's fixed MIC, VAD, ASR and REACQUIRE event vocabulary.
+        # RETURN_WAIT_CALL is also emitted without RETURN_START, so do not infer
+        # a recovery success rate or a pending count from these event totals.
         for key in ("TRIAL_NO_SEGMENT", "TRIAL_ONE_SEGMENT", "TRIAL_MULTIPLE_SEGMENTS",
-                    "MIC_RECOVERY_ATTEMPT", "MIC_STALE_CALLBACK", "MIC_READ_ERROR",
-                    "RETURN_OK", "RETURN_CAPTURE_ERROR", "RETURN_TIMEOUT",
-                    "RETURN_CANCELLED", "FREE_EMPTY", "GATE_NO_RULE",
-                    "GATE_MISMATCH", "INBOX_DISPATCH"):
+                    "MIC_START", "MIC_FIRST_FRAME", "MIC_MIN_BUFFER", "MIC_INIT_ERROR",
+                    "MIC_START_ERROR", "MIC_READ_ERROR", "MIC_PERMISSION", "MIC_ERROR",
+                    "MIC_STOP", "MIC_STALE_CALLBACK", "MIC_RECOVERY_ATTEMPT",
+                    "VAD_ACCEPTED", "VAD_SHORT", "VAD_LONG", "VAD_BUSY", "VAD_ERROR",
+                    "ASR_SUBMITTED", "ASR_RUNNING", "ASR_DONE", "ASR_ERROR", "ASR_STALE",
+                    "FREE_START", "FREE_EMPTY", "FREE_TEXT", "FREE_ERROR",
+                    "GRAMMAR_START", "GRAMMAR_EMPTY", "GRAMMAR_TEXT", "GRAMMAR_ERROR",
+                    "MIC_RELEASED", "MIC_RELEASE_PENDING", "RETURN_START", "RETURN_WAIT_CALL",
+                    "RETURN_OK", "RETURN_CAPTURE_ERROR", "RETURN_TIMEOUT", "RETURN_CANCELLED",
+                    "GATE_NO_RULE", "GATE_MISMATCH", "INBOX_DISPATCH"):
             totals[key] += count(events.get(key, 0), key)
         for key in ("segments/MARKED", "segments/UNMARKED"):
             totals[key] += count(outcomes.get(key, 0), key)
@@ -189,6 +207,31 @@ def self_test():
     reset = dict(base, seriesId="reset", events={}, outcomes={})
     for order in permutations([earlier, later, reset]):
         assert summarize(order)["totals"]["trials_marked"] == 1
+    # Preserve stage counters even when no speech route was produced.
+    lifecycle = dict(base, events={"ASR_SUBMITTED": 3, "ASR_RUNNING": 2,
+                                   "ASR_DONE": 1, "ASR_STALE": 1, "RETURN_START": 1,
+                                   "RETURN_WAIT_CALL": 2, "MIC_RELEASE_PENDING": 1,
+                                   "MIC_START_ERROR": 1, "VAD_BUSY": 1})
+    lifecycle_result = summarize([lifecycle])
+    for key, value in lifecycle["events"].items():
+        assert lifecycle_result["totals"][key] == value
+    assert lifecycle_result["totals"]["asr_unfinished"] == 1
+    assert lifecycle_result["warnings"] == {"unfinished_asr": 1}
+    # A newer revision completes the operation; older exports must not add counts.
+    completed = dict(lifecycle, revision=2, events=dict(lifecycle["events"], ASR_ERROR=1))
+    for order in permutations([lifecycle, completed, completed]):
+        result = summarize(order)
+        assert result["totals"]["ASR_SUBMITTED"] == 3
+        assert result["totals"]["ASR_ERROR"] == 1
+        assert result["totals"]["asr_unfinished"] == 0
+        assert result["warnings"] == {}
+    # Separate series must not cancel out each other's missing terminal events.
+    inconsistent = dict(base, seriesId="inconsistent", events={"ASR_DONE": 1})
+    for order in permutations([lifecycle, inconsistent]):
+        result = summarize(order)
+        assert result["totals"]["asr_unfinished"] == 1
+        assert result["warnings"] == {"unfinished_asr": 1, "inconsistent_asr_counts": 1}
+    assert summarize([dict(base, events={"RETURN_WAIT_CALL": 1})])["warnings"] == {}
     print("Self-test passed (synthetic data only)")
 
 
