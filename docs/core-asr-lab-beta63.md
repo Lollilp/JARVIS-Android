@@ -30,3 +30,8 @@ Per marked trial: expected action ID, condition, variant, terminal result, segme
 
 ## Current result
 Protocol only. No new corpus, ASR benchmark, Android build or performance improvement claimed. No Codex launch or contribution claimed for this task.
+
+## Implemented comparison harness
+- `tools/core-asr-lab/compare_trials.py` defines an inventory of 480 trials per split (200 positives and 280 negatives), and compares baseline/candidate route lists by trial ID. Requires matching split and declared corpus SHA-256, complete unique inventory, known route IDs and exact schema fields. Duplicate or wrong dispatches fail positive trials; any negative route fails the screening gate. A matching declared digest is not independent verification of audio provenance; corpus producer and real decoder adapter remain to be implemented.
+- Local Python 3.13.5 compilation and four unittest methods passed, covering full inventory, duplicate dispatch, false accepts, and six malformed/inconsistent report cases. The exact tested Git blobs `c92b04236d49772e48c3ec5e745be829dd6268b5` and `5bbad3acb82d85403b56f097b35d58f9a16ec056` were published and refetched. Reproduction: `cd tools/core-asr-lab && python -m unittest -v`.
+- No audio was synthesized or decoded. This is a simulated trial-result comparator, not a Vosk benchmark, runtime change, or proof of 95% recognition. Local Piper/Vosk/ONNX Runtime unavailable. Next: build the actual paired corpus and adapter using a separate controlled runner once the Android baseline is verified. No new CI started by this checkpoint. Codex TTS work remains separate.
