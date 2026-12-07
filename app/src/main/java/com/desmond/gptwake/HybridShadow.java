@@ -120,8 +120,8 @@ final class HybridShadow {
     private static Legacy legacy(String hit) {
         if (hit == null) return Legacy.NO_MATCH;
         if (TdHandsFree.CHECK.equals(hit)) return Legacy.SMART_INBOX;
-        if (RussianWakeGate.time(hit)) return Legacy.SHOW_TIME;
-        if (RussianWakeGate.DATE.equals(hit)) return Legacy.SHOW_DATE;
+        if (RussianWakeGate.time(hit) || CoreReadOnlyAliases.candidate(hit) == CoreReadOnlyAliases.Intent.SHOW_TIME) return Legacy.SHOW_TIME;
+        if (RussianWakeGate.DATE.equals(hit) || CoreReadOnlyAliases.candidate(hit) == CoreReadOnlyAliases.Intent.SHOW_DATE) return Legacy.SHOW_DATE;
         return Legacy.OTHER;
     }
 
