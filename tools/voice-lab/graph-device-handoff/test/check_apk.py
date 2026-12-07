@@ -5,7 +5,16 @@ import sys
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from upstream_inputs import NOTICES, ORT_SHA
+
 root = Path(sys.argv[1])
+profile = sys.argv[2] if len(sys.argv) > 2 else "jarvis-sherpa-1.13.4"
+assert profile in {"jarvis-sherpa-1.13.4", "microsoft-maven-1.27.0"}
+upstream = profile == "microsoft-maven-1.27.0"
+package = "io.jarvis.c63graphlab" + (".upstream" if upstream else "")
+name = "denis-graph-upstream-unsigned.apk" if upstream else "denis-graph-unsigned.apk"
+sha = ORT_SHA if upstream else "994848008526a934dfb579ac773b00e5867929234852b061005d45aacaee9533"
 ort = "lib/arm64-v8a/libonnxruntime.so"
 native = {ort, "lib/arm64-v8a/libc63graph.so"}
 notices = {
@@ -13,10 +22,12 @@ notices = {
     "ONNXRuntime-ThirdPartyNotices.txt": "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2",
     "AndroidNDK-NOTICE.toolchain.txt": "789714a9076571c580cf531bdcebec776a4d889c12c3c1108adafc6e4338710a",
 }
+if upstream:
+    notices.update(dict(NOTICES.values()))
 expected = native | {"AndroidManifest.xml", "resources.arsc", "classes.dex"} | {
     "assets/notices/" + name for name in notices
 }
-with zipfile.ZipFile(root / "denis-graph-unsigned.apk") as apk:
+with zipfile.ZipFile(root / name) as apk:
     assert set(apk.namelist()) == expected and len(apk.namelist()) == len(expected)
     for name in native:
         assert apk.getinfo(name).compress_type == zipfile.ZIP_STORED
@@ -33,12 +44,14 @@ with zipfile.ZipFile(root / "denis-graph-unsigned.apk") as apk:
                 loads += 1
                 assert align >= 16384 and file_off % 16384 == virt % 16384
         assert loads > 0
-    assert hashlib.sha256(apk.read(ort)).hexdigest() == "994848008526a934dfb579ac773b00e5867929234852b061005d45aacaee9533"
-    for name, sha in notices.items():
-        assert hashlib.sha256(apk.read("assets/notices/" + name)).hexdigest() == sha
-assert (root / "permissions.txt").read_text().splitlines() == ["package: io.jarvis.c63graphlab"]
+    assert hashlib.sha256(apk.read(ort)).hexdigest() == sha
+    dex = apk.read("classes.dex")
+    assert all(field in dex for field in (sha.encode(), profile.encode(), b"ort_profile", b"ort_sha256"))
+    for notice, digest in notices.items():
+        assert hashlib.sha256(apk.read("assets/notices/" + notice)).hexdigest() == digest
+assert (root / "permissions.txt").read_text().splitlines() == [f"package: {package}"]
 badging = (root / "badging.txt").read_text()
-for required in ("name='io.jarvis.c63graphlab'", "minSdkVersion:'32'", "targetSdkVersion:'36'",
+for required in (f"name='{package}'", "minSdkVersion:'32'", "targetSdkVersion:'36'",
                  "native-code: 'arm64-v8a'"):
     assert required in badging, required
 manifest = (root / "manifest.txt").read_text()
@@ -49,4 +62,7 @@ for false_attribute in ("allowBackup", "debuggable", "usesCleartextTraffic"):
     assert line.endswith("=false"), line
 service = manifest.split("E: service", 1)[1]
 assert any(":exported(" in line and line.endswith("=false") for line in service.splitlines())
-print("APK payload, permissions, ABI, 16 KiB ELF and notice hashes passed")
+if upstream:
+    assert 'name="io.jarvis.c63graphlab.ProbeWorker"' in service or '="io.jarvis.c63graphlab.ProbeWorker"' in service
+    assert "launchable-activity: name='io.jarvis.c63graphlab.LabActivity'" in badging
+print(f"{profile}: APK payload, report identity, permissions, ABI, 16 KiB ELF and notice hashes passed")

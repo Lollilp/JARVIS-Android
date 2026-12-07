@@ -128,13 +128,14 @@ public final class ProbeWorker extends Service {
             try { Inputs.DENIS.check(model); Inputs.JSON.check(config); }
             catch (IOException invalid) { return "INPUTS_CHANGED"; }
             Path runtime = Paths.get(getApplicationInfo().nativeLibraryDir, "libonnxruntime.so");
-            try { Inputs.ORT.check(runtime); }
+            try { RuntimeProfile.ORT.check(runtime); }
             catch (IOException invalid) { return "RUNTIME_CHANGED"; }
             int[][][] fixtures = GraphInput.fromVerifiedJson(Files.readAllBytes(config));
             boolean release = action == RELEASE;
             JSONObject result = new JSONObject(NativeProbe.run(runtime.toString(), model.toString(), fixtures, release));
             return result.put("schema", 1).put("suite", GraphInput.REVISION)
-                    .put("mode", release ? "release" : "benchmark").put("arena", true).toString(2);
+                    .put("mode", release ? "release" : "benchmark").put("arena", true)
+                    .put("ort_profile", RuntimeProfile.NAME).put("ort_sha256", RuntimeProfile.SHA256).toString(2);
         } catch (Exception | LinkageError failure) {
             // Keep filesystem paths, content-provider data and raw native exceptions out of the UI and logs.
             return "PROBE_FAILED";

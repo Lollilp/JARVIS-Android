@@ -16,7 +16,6 @@ final class Inputs {
     static final String PART = "incoming.part";
     static final Pin DENIS = new Pin(63_221_984, "879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841");
     static final Pin JSON = new Pin(6_196, "5891b94580ae739a8cdc5d17591db6800333f85164d13599aca893883d99b9eb");
-    static final Pin ORT = new Pin(21_688_920, "994848008526a934dfb579ac773b00e5867929234852b061005d45aacaee9533");
     private static final long MIB = 1_048_576;
 
     private Inputs() {}

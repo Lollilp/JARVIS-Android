@@ -2,11 +2,25 @@
 # Research build only. The provenance gate for distributing this APK is documented separately.
 set -euo pipefail
 umask 077
-[[ $# == 4 ]] || { echo 'Usage: build.sh NEW_OUT_DIR ORT_ANDROID_ZIP MICROSOFT_ORT_AAR MICROSOFT_ORT_1_27_NOTICE_DIR' >&2; exit 2; }
-out=$1
-ort_zip=$2
-headers_aar=$3
-notices=$4
+if [[ $# != 4 ]]; then
+    echo 'Usage: build.sh NEW_OUT_DIR ORT_ANDROID_ZIP MICROSOFT_ORT_AAR LEGACY_NOTICE_DIR' >&2
+    echo '       build.sh --upstream NEW_OUT_DIR MICROSOFT_ORT_AAR MICROSOFT_ORT_NUPKG' >&2
+    exit 2
+fi
+profile=jarvis-sherpa-1.13.4
+apk_name=denis-graph-unsigned.apk
+if [[ $1 == --upstream ]]; then
+    profile=microsoft-maven-1.27.0
+    apk_name=denis-graph-upstream-unsigned.apk
+    out=$2
+    headers_aar=$3
+    nuget=$4
+else
+    out=$1
+    ort_zip=$2
+    headers_aar=$3
+    notices=$4
+fi
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"
 java=${JAVA_HOME:?Set JAVA_HOME to a JDK 17+ installation}
@@ -27,32 +41,57 @@ verify() {
 }
 
 grep -Eq 'Pkg.Revision[[:space:]]*=[[:space:]]*28\.2\.13676358[[:space:]]*$' "$ndk/source.properties"
-verify "$ort_zip" a78f303a26b5e75c84c8b2a97fa2ddb400b2d1b5e069bec19aa229ccd3597fdb
-verify "$runtime" "$ort_sha"
 verify "$headers_aar" 077dec5e2d821234c7dc0aba584bec8f999854b546c754cab93a90741c56fbeb
-[[ "$(unzip -p "$ort_zip" "$ort_entry" | sha256sum | cut -d ' ' -f 1)" == "$ort_sha" ]]
-verify "$notices/LICENSE" 2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c
-verify "$notices/ThirdPartyNotices.txt" 0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2
 verify "$ndk/NOTICE.toolchain" 789714a9076571c580cf531bdcebec776a4d889c12c3c1108adafc6e4338710a
+if [[ $profile == jarvis-sherpa-1.13.4 ]]; then
+    verify "$ort_zip" a78f303a26b5e75c84c8b2a97fa2ddb400b2d1b5e069bec19aa229ccd3597fdb
+    verify "$runtime" "$ort_sha"
+    [[ "$(unzip -p "$ort_zip" "$ort_entry" | sha256sum | cut -d ' ' -f 1)" == "$ort_sha" ]]
+    verify "$notices/LICENSE" 2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c
+    verify "$notices/ThirdPartyNotices.txt" 0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2
+fi
 
 mkdir "$out"
 out="$(realpath "$out")"
 mkdir -p "$out"/{classes,apk/lib/arm64-v8a,apk/assets/notices,tmp}
 export TMPDIR="$out/tmp"
-# The archive with the exact binary carries API 26 headers. The vetted probe uses API 27.
 unzip -oq "$headers_aar" 'headers/*' -d "$out"
-cp "$runtime" "$out/apk/lib/arm64-v8a/"
-cp "$notices/LICENSE" "$out/apk/assets/notices/ONNXRuntime-LICENSE.txt"
-cp "$notices/ThirdPartyNotices.txt" "$out/apk/assets/notices/ONNXRuntime-ThirdPartyNotices.txt"
+manifest="$here/android/AndroidManifest.xml"
+if [[ $profile == microsoft-maven-1.27.0 ]]; then
+    python3 -B "$here/upstream_inputs.py" "$headers_aar" "$nuget" --stage "$out/apk" > "$out/upstream-provenance.json"
+    sed -e 's/package="io.jarvis.c63graphlab"/package="io.jarvis.c63graphlab.upstream"/' \
+        -e 's/label="JARVIS Denis Graph Lab"/label="JARVIS Denis Graph Lab (Microsoft ORT)"/' \
+        -e 's/name="\.LabActivity"/name="io.jarvis.c63graphlab.LabActivity"/' \
+        -e 's/name="\.ProbeWorker"/name="io.jarvis.c63graphlab.ProbeWorker"/' \
+        "$manifest" > "$out/AndroidManifest.xml"
+    manifest="$out/AndroidManifest.xml"
+else
+    cp "$runtime" "$out/apk/lib/arm64-v8a/"
+    cp "$notices/LICENSE" "$out/apk/assets/notices/ONNXRuntime-LICENSE.txt"
+    cp "$notices/ThirdPartyNotices.txt" "$out/apk/assets/notices/ONNXRuntime-ThirdPartyNotices.txt"
+fi
+packaged_runtime="$out/apk/lib/arm64-v8a/libonnxruntime.so"
+profile_sha="$(sha256sum "$packaged_runtime" | cut -d ' ' -f 1)"
+profile_size="$(stat -c '%s' "$packaged_runtime")"
+cat > "$out/RuntimeProfile.java" <<JAVA
+package io.jarvis.c63graphlab;
+
+final class RuntimeProfile {
+    static final String NAME = "$profile";
+    static final String SHA256 = "$profile_sha";
+    static final Inputs.Pin ORT = new Inputs.Pin($profile_size, SHA256);
+    private RuntimeProfile() {}
+}
+JAVA
 cp "$ndk/NOTICE.toolchain" "$out/apk/assets/notices/AndroidNDK-NOTICE.toolchain.txt"
 
 "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -fPIC -shared -pthread -static-libstdc++ \
     -Wl,-z,max-page-size=16384 -Wl,--no-undefined -I"$out/headers" -I"$here/native" \
     "$here/native/graph_jni.cpp" -ldl -o "$out/apk/lib/arm64-v8a/libc63graph.so"
-"$java/bin/javac" --release 8 -Xlint:-options -encoding UTF-8 -classpath "$android_jar" -d "$out/classes" "$here"/android/*.java
+"$java/bin/javac" --release 8 -Xlint:-options -encoding UTF-8 -classpath "$android_jar" -d "$out/classes" "$here"/android/*.java "$out/RuntimeProfile.java"
 mapfile -d '' classes < <(find "$out/classes" -type f -name '*.class' -print0 | sort -z)
 "$tools/d8" --release --lib "$android_jar" --min-api 32 --output "$out/apk" "${classes[@]}"
-"$tools/aapt2" link -I "$android_jar" --manifest "$here/android/AndroidManifest.xml" -o "$out/raw-unsigned.apk"
+"$tools/aapt2" link -I "$android_jar" --manifest "$manifest" -o "$out/raw-unsigned.apk"
 python3 - "$out" <<'PY'
 # Stable timestamps and ordering. zipalign handles the offsets for uncompressed libraries.
 import sys
@@ -68,16 +107,16 @@ with ZipFile(root / "raw-unsigned.apk", "a") as archive:
             entry.compress_type = ZIP_STORED if key.startswith("lib/") else ZIP_DEFLATED
             archive.writestr(entry, item.read_bytes())
 PY
-"$tools/zipalign" -P 16 -f 4 "$out/raw-unsigned.apk" "$out/denis-graph-unsigned.apk"
-"$tools/zipalign" -c -P 16 4 "$out/denis-graph-unsigned.apk"
-"$tools/aapt2" dump badging "$out/denis-graph-unsigned.apk" > "$out/badging.txt"
-"$tools/aapt2" dump permissions "$out/denis-graph-unsigned.apk" > "$out/permissions.txt"
-"$tools/aapt2" dump xmltree "$out/denis-graph-unsigned.apk" --file AndroidManifest.xml > "$out/manifest.txt"
-python3 "$here/test/check_apk.py" "$out"
-if "$tools/apksigner" verify "$out/denis-graph-unsigned.apk" > "$out/signature.txt" 2>&1; then
+"$tools/zipalign" -P 16 -f 4 "$out/raw-unsigned.apk" "$out/$apk_name"
+"$tools/zipalign" -c -P 16 4 "$out/$apk_name"
+"$tools/aapt2" dump badging "$out/$apk_name" > "$out/badging.txt"
+"$tools/aapt2" dump permissions "$out/$apk_name" > "$out/permissions.txt"
+"$tools/aapt2" dump xmltree "$out/$apk_name" --file AndroidManifest.xml > "$out/manifest.txt"
+python3 -B "$here/test/check_apk.py" "$out" "$profile"
+if "$tools/apksigner" verify "$out/$apk_name" > "$out/signature.txt" 2>&1; then
     echo 'Unexpected signature' >&2
     exit 1
 fi
 grep -Fq 'DOES NOT VERIFY' "$out/signature.txt"
-(cd "$out" && sha256sum denis-graph-unsigned.apk apk/lib/arm64-v8a/*.so > SHA256SUMS.txt)
+(cd "$out" && sha256sum "$apk_name" apk/lib/arm64-v8a/*.so > SHA256SUMS.txt)
 cat "$out/SHA256SUMS.txt"
