@@ -376,12 +376,18 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             VoiceDiagnostics.record(session, VoiceDiagnostics.Event.HIT_ACCEPTED);
             boolean russian = WakeWordStore.read(ctx).language == WakeLanguage.RUSSIAN;
             if (russian) {
-                if(TdHandsFree.command(keyword)){markShadowDispatch(session, attempt); runTdHandsFree(keyword, session);return;}
+                if(TdHandsFree.command(keyword)){
+                    if (!BuildConfig.TELEGRAM_ENABLED) { resumeListening(false); return; }
+                    markShadowDispatch(session, attempt); runTdHandsFree(keyword, session);return;
+                }
                 if(timer!=null){markShadowDispatch(session, attempt); runMediaTime(null,timer,session);return;}
                 if(alarm!=null){markShadowDispatch(session, attempt); runAlarm(alarm,session);return;}
                 if(rule!=null&&rule.action.media()){L.i("MEDIA_SUSPENDED");resumeListening(false);return;}
                 if(rule!=null&&rule.action==CommandRegistry.Action.CALL_CONTACT){markShadowDispatch(session, attempt); runCall(rule,session);return;}
-                if(rule!=null&&rule.action==CommandRegistry.Action.TELEGRAM_CHAT){markShadowDispatch(session, attempt); runTelegram(rule,session);return;}
+                if(rule!=null&&rule.action==CommandRegistry.Action.TELEGRAM_CHAT){
+                    if (!BuildConfig.TELEGRAM_ENABLED) { resumeListening(false); return; }
+                    markShadowDispatch(session, attempt); runTelegram(rule,session);return;
+                }
                 if(rule!=null&&rule.action.systemControl()){
                     markShadowDispatch(session, attempt); runSystemControl(rule,session);
                     return;
@@ -1222,7 +1228,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             fail("MIC_RELEASE_FAILED", null);
             return;
         }
-        VoiceDiagnostics.record(session, VoiceDiagnostics.Event.MIC_RECOVERY_ATTEMPT);
+        // Keep retry events in the recovery operation so its terminal status stays visible.
+        VoiceDiagnostics.mark(metrics, VoiceDiagnostics.Event.MIC_RECOVERY_ATTEMPT);
         AudioProbe.start("REACQUIRE");
         pollReacquire(returning, SystemClock.elapsedRealtime(), attempt, session, metrics);
     }
