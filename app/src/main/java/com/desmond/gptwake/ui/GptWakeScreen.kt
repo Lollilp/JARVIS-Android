@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.desmond.gptwake.Cfg
 import com.desmond.gptwake.CoreAddressMemory
+import com.desmond.gptwake.CorePhonePlanning
 import com.desmond.gptwake.KwsEngine
 import com.desmond.gptwake.JapaneseText
 import com.desmond.gptwake.R
@@ -199,6 +200,9 @@ private fun ScreenBody(
     WakeFeedbackCard(voicePackRevision)
     LocalCommandsCard(ui) { voicePackRevision++ }
     NeuralVoiceCard(ui)
+    if (CorePhonePlanning.enabled()) {
+        LocalActivity.current?.let { PhonePlanningCard(it, ui.foreground) }
+    }
     if (CoreAddressMemory.enabled()) {
         LocalActivity.current?.let { AddressMemoryCard(it) }
     }

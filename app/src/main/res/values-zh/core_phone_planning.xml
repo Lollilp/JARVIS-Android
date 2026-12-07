@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_plan_goal">出门前准备手机</string>
+    <string name="phone_plan_departure_input">出发日期和时间</string>
+    <string name="phone_plan_departure_format">当地时间，YYYY-MM-DD HH:mm（24 小时制）</string>
+    <string name="phone_plan_minimum_input" formatted="false">最低电量（%）</string>
+    <string name="phone_plan_generate">制定计划</string>
+    <string name="phone_plan_discard">清除</string>
+    <string name="phone_plan_bad_deadline">请输入有效的日期和时间，格式为 YYYY-MM-DD HH:mm。</string>
+    <string name="phone_plan_non_unique_deadline">该本地时间在当前时区不存在或重复出现。请选择其他时间。</string>
+    <string name="phone_plan_bad_minimum">请输入 0 至 100 之间的整数。</string>
+    <string name="phone_plan_unavailable">请解锁手机后返回此页面制定计划。</string>
+    <string name="phone_plan_proposal">建议手动完成的步骤</string>
+    <string name="phone_plan_snapshot">状态记录于 %1$s</string>
+    <string name="phone_plan_departure_value">出发时间：%1$s</string>
+    <string name="phone_plan_charge">记录时电量：%1$d%%。最低电量：%2$d%%。</string>
+    <string name="phone_plan_charge_unavailable">记录时电量未知。最低电量：%1$d%%。</string>
+    <string name="phone_plan_expired">无法确认准备状态：已到或已过出发时间。</string>
+    <string name="phone_plan_short_window">无法确认准备状态：距离出发不足预留给手动检查的 %1$d 分钟。</string>
+    <string name="phone_plan_unknown">电量未知，无法确认是否已准备好。</string>
+    <string name="phone_plan_low">电量低于最低要求，无法确定出发前能否充到所需电量。</string>
+    <string name="phone_plan_step_number">%1$d. %2$s</string>
+    <string name="phone_plan_step_deadline">将出发时间与当前时间核对。</string>
+    <string name="phone_plan_step_revise">选择更晚的出发时间并重新制定计划。</string>
+    <string name="phone_plan_step_check">在手机上查看电量百分比。</string>
+    <string name="phone_plan_step_charge">手动连接充电器。</string>
+    <string name="phone_plan_step_charge_if">如果电量低于最低要求，请连接充电器并再次查看电量。</string>
+    <string name="phone_plan_step_recheck">充电后，在出发前再次查看电量。</string>
+    <string name="phone_plan_step_confirm">仅在时间和最低电量均符合要求时，自行确认手机已经准备好。</string>
+</resources>

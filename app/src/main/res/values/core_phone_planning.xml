@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_plan_goal">Prepare the phone for departure</string>
+    <string name="phone_plan_departure_input">Departure date and time</string>
+    <string name="phone_plan_departure_format">Local time, YYYY-MM-DD HH:mm (24-hour clock)</string>
+    <string name="phone_plan_minimum_input" formatted="false">Minimum battery (%)</string>
+    <string name="phone_plan_generate">Make a plan</string>
+    <string name="phone_plan_discard">Clear</string>
+    <string name="phone_plan_bad_deadline">Enter a valid date and time as YYYY-MM-DD HH:mm.</string>
+    <string name="phone_plan_non_unique_deadline">This local time is skipped or repeated in your time zone. Choose a different time.</string>
+    <string name="phone_plan_bad_minimum">Enter a whole number from 0 to 100.</string>
+    <string name="phone_plan_unavailable">Unlock the phone and return to this screen to make a plan.</string>
+    <string name="phone_plan_proposal">Suggested steps to do yourself</string>
+    <string name="phone_plan_snapshot">Snapshot taken at %1$s</string>
+    <string name="phone_plan_departure_value">Departure: %1$s</string>
+    <string name="phone_plan_charge">Battery at snapshot: %1$d%%. Minimum: %2$d%%.</string>
+    <string name="phone_plan_charge_unavailable">Battery at snapshot: unknown. Minimum: %1$d%%.</string>
+    <string name="phone_plan_expired">Blocked: the departure time has arrived or passed.</string>
+    <string name="phone_plan_short_window">Blocked: less than the %1$d min allowed for manual checks.</string>
+    <string name="phone_plan_unknown">Ready status cannot be checked until the battery level is known.</string>
+    <string name="phone_plan_low">Battery is below the minimum. Reaching the minimum before departure is uncertain.</string>
+    <string name="phone_plan_step_number">%1$d. %2$s</string>
+    <string name="phone_plan_step_deadline">Check the departure time against the current clock.</string>
+    <string name="phone_plan_step_revise">Choose a later departure and make a new plan.</string>
+    <string name="phone_plan_step_check">Check the battery percentage on the phone.</string>
+    <string name="phone_plan_step_charge">Connect a charger by hand.</string>
+    <string name="phone_plan_step_charge_if">If below the minimum, connect a charger and check the percentage again.</string>
+    <string name="phone_plan_step_recheck">After charging, check the percentage again before leaving.</string>
+    <string name="phone_plan_step_confirm">Confirm readiness yourself only if the time and minimum battery requirements are met.</string>
+</resources>

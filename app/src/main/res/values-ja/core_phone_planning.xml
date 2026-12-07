@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_plan_goal">外出に備えてスマートフォンを準備する</string>
+    <string name="phone_plan_departure_input">出発日時</string>
+    <string name="phone_plan_departure_format">現地時刻、YYYY-MM-DD HH:mm（24時間表記）</string>
+    <string name="phone_plan_minimum_input" formatted="false">最低バッテリー残量（%）</string>
+    <string name="phone_plan_generate">計画を作成</string>
+    <string name="phone_plan_discard">クリア</string>
+    <string name="phone_plan_bad_deadline">有効な日時を YYYY-MM-DD HH:mm 形式で入力してください。</string>
+    <string name="phone_plan_non_unique_deadline">お使いのタイムゾーンではこの時刻が存在しないか、2回現れます。別の時刻を選んでください。</string>
+    <string name="phone_plan_bad_minimum">0から100までの整数を入力してください。</string>
+    <string name="phone_plan_unavailable">ロックを解除してこの画面に戻り、計画を作成してください。</string>
+    <string name="phone_plan_proposal">手動で行う手順の提案</string>
+    <string name="phone_plan_snapshot">測定時点：%1$s</string>
+    <string name="phone_plan_departure_value">出発：%1$s</string>
+    <string name="phone_plan_charge">測定時の残量：%1$d%%。最低残量：%2$d%%。</string>
+    <string name="phone_plan_charge_unavailable">測定時の残量は不明。最低残量：%1$d%%。</string>
+    <string name="phone_plan_expired">確認できません。出発時刻に達したか、すでに過ぎています。</string>
+    <string name="phone_plan_short_window">確認できません。手動確認に確保する %1$d 分を下回っています。</string>
+    <string name="phone_plan_unknown">残量が分かるまで準備完了は確認できません。</string>
+    <string name="phone_plan_low">残量が最低値を下回っています。出発までに最低値に達するかは不明です。</string>
+    <string name="phone_plan_step_number">%1$d. %2$s</string>
+    <string name="phone_plan_step_deadline">出発時刻と現在時刻を見比べてください。</string>
+    <string name="phone_plan_step_revise">出発時刻を遅らせて計画を作り直してください。</string>
+    <string name="phone_plan_step_check">スマートフォンでバッテリー残量を確認してください。</string>
+    <string name="phone_plan_step_charge">充電器を接続してください。</string>
+    <string name="phone_plan_step_charge_if">最低値を下回っていれば充電器を接続し、残量を再確認してください。</string>
+    <string name="phone_plan_step_recheck">充電後、出発前に残量を再確認してください。</string>
+    <string name="phone_plan_step_confirm">時刻と最低残量の条件を満たす場合に限り、準備完了をご自身で確認してください。</string>
+</resources>

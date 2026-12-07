@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_plan_goal">Подготовить телефон к выходу</string>
+    <string name="phone_plan_departure_input">Дата и время выхода</string>
+    <string name="phone_plan_departure_format">Местное время, ГГГГ-ММ-ДД ЧЧ:ММ (24-часовой формат)</string>
+    <string name="phone_plan_minimum_input" formatted="false">Минимальный заряд (%)</string>
+    <string name="phone_plan_generate">Составить план</string>
+    <string name="phone_plan_discard">Очистить</string>
+    <string name="phone_plan_bad_deadline">Введите допустимые дату и время в формате ГГГГ-ММ-ДД ЧЧ:ММ.</string>
+    <string name="phone_plan_non_unique_deadline">Это местное время пропущено или повторяется в вашем часовом поясе. Выберите другое время.</string>
+    <string name="phone_plan_bad_minimum">Введите целое число от 0 до 100.</string>
+    <string name="phone_plan_unavailable">Разблокируйте телефон и вернитесь на этот экран, чтобы составить план.</string>
+    <string name="phone_plan_proposal">Предлагаемые действия для ручного выполнения</string>
+    <string name="phone_plan_snapshot">Снимок на %1$s</string>
+    <string name="phone_plan_departure_value">Выход: %1$s</string>
+    <string name="phone_plan_charge">Заряд на момент снимка: %1$d%%. Минимум: %2$d%%.</string>
+    <string name="phone_plan_charge_unavailable">Заряд на момент снимка неизвестен. Минимум: %1$d%%.</string>
+    <string name="phone_plan_expired">Препятствие: время выхода уже наступило или прошло.</string>
+    <string name="phone_plan_short_window">Препятствие: до выхода осталось меньше %1$d мин, отведённых на ручную проверку.</string>
+    <string name="phone_plan_unknown">Готовность нельзя проверить, пока неизвестен процент заряда.</string>
+    <string name="phone_plan_low">Заряд ниже минимума. Неизвестно, успеет ли телефон зарядиться к выходу.</string>
+    <string name="phone_plan_step_number">%1$d. %2$s</string>
+    <string name="phone_plan_step_deadline">Сверьте время выхода с текущим временем.</string>
+    <string name="phone_plan_step_revise">Выберите более позднее время выхода и составьте новый план.</string>
+    <string name="phone_plan_step_check">Проверьте процент заряда на телефоне.</string>
+    <string name="phone_plan_step_charge">Подключите зарядное устройство вручную.</string>
+    <string name="phone_plan_step_charge_if">При заряде ниже минимума подключите питание и повторно проверьте процент.</string>
+    <string name="phone_plan_step_recheck">После зарядки повторно проверьте процент перед выходом.</string>
+    <string name="phone_plan_step_confirm">Подтвердите готовность вручную, только если срок и минимальный заряд соблюдены.</string>
+</resources>
