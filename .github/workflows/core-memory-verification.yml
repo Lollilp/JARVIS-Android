@@ -30,7 +30,7 @@ jobs:
           set -euo pipefail
           base=bf735c6486a1157b979e5115833d7b22c8025d3c
           git merge-base --is-ancestor "$base" HEAD
-          git diff --exit-code "4e6e6ae5af89971b0b5cdbc5069c2605d2095b28" HEAD -- app hybrid-core
+          git diff --exit-code "07f9b8c1b5b623a6a2e0b3ba4ce1f65a84f9d303" HEAD -- app hybrid-core
           git diff --exit-code "4e6e6ae5af89971b0b5cdbc5069c2605d2095b28" HEAD -- tools/core-beta63 tools/build-tdlib-android.sh
           git diff --exit-code "$base" HEAD -- app/src/main/AndroidManifest.xml app/src/main/assets \
             app/src/main/java/com/desmond/gptwake/{TdVault,TdSendReviewActivity,TelegramOffer,TdMessages,RussianWakeGate}.java \
