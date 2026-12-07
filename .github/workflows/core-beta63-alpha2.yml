@@ -107,7 +107,28 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew --no-daemon -PjarvisCoreAlpha=true -PjarvisCoreReadOnlyAliases=true -PjarvisCoreAlpha2=true :app:testDebugUnitTest --tests com.desmond.gptwake.CoreTelegramPauseTest --tests com.desmond.gptwake.PreparedVoiceTest --tests com.desmond.gptwake.PreparedVoiceProfileTest --tests com.desmond.gptwake.CoreAliasAccessTest --tests com.desmond.gptwake.HybridShadowTest
-          ./gradlew --no-daemon -PjarvisCoreAlpha=true -PjarvisCoreReadOnlyAliases=true -PjarvisCoreAlpha2=true :app:lintRelease :app:assembleRelease
+          ./gradlew --no-daemon -PjarvisCoreAlpha=true -PjarvisCoreReadOnlyAliases=true -PjarvisCoreAlpha2=true :app:lintRelease
+      - name: Reproduce original packaging and verify exact ORT preservation
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/ort-packaging"
+          mkdir -p "$evidence"
+          flags=(-PjarvisCoreAlpha=true -PjarvisCoreReadOnlyAliases=true -PjarvisCoreAlpha2=true)
+          ./gradlew --no-daemon --info "${flags[@]}" -PjarvisCoreAlpha2StripControl=true :app:assembleRelease > "$RUNNER_TEMP/ort-control-gradle.log" 2>&1 || { tail -80 "$RUNNER_TEMP/ort-control-gradle.log"; exit 1; }
+          python3 -B tools/core-beta63/check-ort-packaging.py --mode control --out "$evidence/control.json"
+          # Remove only the previous packaging outputs. Do not remove generated model/TDLib inputs.
+          rm -rf app/build/intermediates/merged_native_libs/release app/build/intermediates/stripped_native_libs/release app/build/outputs/apk/release
+          ./gradlew --no-daemon --info "${flags[@]}" -PjarvisCoreAlpha2StripControl=false :app:assembleRelease > "$RUNNER_TEMP/ort-preserve-gradle.log" 2>&1 || { tail -80 "$RUNNER_TEMP/ort-preserve-gradle.log"; exit 1; }
+          python3 -B tools/core-beta63/check-ort-packaging.py --mode preserve --out "$evidence/preserve.json"
+      - name: Upload ORT identity evidence only
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: alpha2-ort-packaging-evidence
+          path: ${{ runner.temp }}/ort-packaging/*.json
+          retention-days: 14
+          if-no-files-found: warn
       - name: Upload test evidence
         if: always()
         uses: actions/upload-artifact@v7
