@@ -7,6 +7,20 @@ from pathlib import Path
 from collections import Counter
 
 
+def unique_object(pairs):
+    """Reject duplicate JSON keys at every nesting level without echoing input."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON object key")
+        result[key] = value
+    return result
+
+
+def parse_report(raw):
+    return json.loads(raw, object_pairs_hook=unique_object)
+
+
 def count(value, field):
     if type(value) is not int or value < 0:
         raise ValueError("Invalid non-negative integer: " + field)
@@ -232,6 +246,27 @@ def self_test():
         assert result["totals"]["asr_unfinished"] == 1
         assert result["warnings"] == {"unfinished_asr": 1, "inconsistent_asr_counts": 1}
     assert summarize([dict(base, events={"RETURN_WAIT_CALL": 1})])["warnings"] == {}
+    # JSON's default last-key-wins behavior can conceal earlier evidence.
+    raw = json.dumps(base)
+    assert parse_report(raw) == base
+    valid_nested = dict(base, trace=[{"code": "SYNTHETIC", "ms": 1},
+                                     {"code": "SYNTHETIC", "ms": 2}])
+    assert parse_report(json.dumps(valid_nested)) == valid_nested
+    for invalid_raw in (
+            raw.replace('"shadowActions": 0', '"shadowActions": 1, "shadowActions": 0'),
+            raw.replace('"revision": 1', '"revision": 1, "revision": 1'),
+            raw.replace('"events": {"TRIAL_MARKED": 1}',
+                        '"events": {"MIC_READ_ERROR": 1}, "events": {"TRIAL_MARKED": 1}'),
+            raw.replace('"TRIAL_MARKED": 1', '"TRIAL_MARKED": -1, "TRIAL_MARKED": 1'),
+            raw.replace('"segments/MARKED": 1', '"segments/MARKED": 2, "segments/MARKED": 1'),
+            raw[:-1] + ', "trace": [{"code": "SYNTHETIC", "code": "SYNTHETIC"}]}',
+            raw.replace('"revision": 1', r'"revi\u0073ion": 0, "revision": 1')):
+        try:
+            parse_report(invalid_raw)
+        except ValueError as error:
+            assert str(error) == "Duplicate JSON object key"
+        else:
+            raise AssertionError("Duplicate JSON key accepted")
     print("Self-test passed (synthetic data only)")
 
 
@@ -246,7 +281,7 @@ def main():
     if not args.reports:
         parser.error("Supply diagnostic JSON files or --self-test")
     try:
-        reports = [json.loads(path.read_text(encoding="utf-8")) for path in args.reports]
+        reports = [parse_report(path.read_text(encoding="utf-8")) for path in args.reports]
         print(json.dumps(summarize(reports), indent=2, ensure_ascii=False))
     except (OSError, ValueError, TypeError):
         parser.exit(2, "Invalid or unreadable diagnostic report; no raw data printed.\n")
