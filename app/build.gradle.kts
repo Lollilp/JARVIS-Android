@@ -31,6 +31,11 @@ val prepareJapaneseModels by tasks.registering(PrepareJapaneseModels::class) {
     outputDirectory.set(layout.buildDirectory.dir("generated/japaneseAssets"))
 }
 
+// Local research resources are opt-in and never added to release builds.
+val researchVoiceRes = providers.gradleProperty("jarvisResearchVoiceRes").orNull?.let {
+    rootProject.file(it).also { dir -> require(dir.isDirectory) { "Research voice directory missing" } }
+}
+
 android {
     namespace = "com.desmond.gptwake"
     // 37 is required by compose.ui 1.12.0-beta02, which material3 1.5.0-alpha24 depends on.
@@ -42,6 +47,7 @@ android {
         // Core development profile: Telegram is paused unless explicitly enabled for legacy regression tests.
         buildConfigField("boolean", "TELEGRAM_ENABLED",
             (providers.gradleProperty("jarvisTelegramEnabled").orNull == "true").toString())
+        buildConfigField("boolean", "DENIS_RESEARCH_ENABLED", "false")
         applicationId = "com.desmond.gptwake.jarvis24communicationsbeta6"
         minSdk = 32
         targetSdk = 36
@@ -62,6 +68,7 @@ android {
     sourceSets.getByName("main").java.srcDir(layout.buildDirectory.dir("generated/tdlib/java").get().asFile)
     sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/tdlib/jniLibs").get().asFile)
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/tdlib/assets").get().asFile)
+    researchVoiceRes?.let { sourceSets.getByName("debug").res.srcDir(it) }
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("tools/fixtures/japanese"))
     sourceSets.getByName("androidTest").java.srcDir(rootProject.file("tools/voice-stability"))
     providers.gradleProperty("voiceStabilityFixtures").orNull?.let { fixtureDirectory ->
@@ -110,6 +117,7 @@ android {
 
     buildTypes {
         debug {
+            buildConfigField("boolean", "DENIS_RESEARCH_ENABLED", (researchVoiceRes != null).toString())
             applicationIdSuffix = ".dev"
             isMinifyEnabled = false
         }
