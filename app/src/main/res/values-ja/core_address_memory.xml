@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="address_memory_title">パーソナライズ</string>
+    <string name="address_memory_scope">バッテリー残量の音声回答で使用する呼びかけ。</string>
+    <string name="address_memory_default">既定値：「сэр」。</string>
+    <string name="address_memory_saved">保存済み：%1$s。</string>
+    <string name="address_memory_invalid">保存された設定が無効です。回答では「сэр」を使用します。</string>
+    <string name="address_memory_unavailable">設定を利用できません。</string>
+    <string name="address_memory_sir">「сэр」</string>
+    <string name="address_memory_neutral">呼びかけなし</string>
+    <string name="address_memory_save">保存</string>
+    <string name="address_memory_clear">既定値に戻す</string>
+    <string name="address_memory_denied">端末のロックを解除して、この画面に戻ってください。</string>
+    <string name="address_memory_failure">変更を保存できませんでした。</string>
+</resources>
