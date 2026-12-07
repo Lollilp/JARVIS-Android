@@ -1,0 +1,59 @@
+name: Core ASR Lab tuning baseline
+on:
+  push:
+    branches: [jarvis-2.4-beta6.3-core-optimization]
+    paths: ['.github/workflows/core-asr-lab-tuning.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: core-asr-lab-tuning
+  cancel-in-progress: true
+jobs:
+  host-baseline:
+    if: github.ref == 'refs/heads/jarvis-2.4-beta6.3-core-optimization'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install pinned research dependencies
+        run: python -m pip install piper-tts==1.8.0 onnxruntime==1.32.0 vosk==0.3.45
+      - name: Prepare fixed tuning corpus and Vosk model
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/core-asr"
+          mkdir -p "$root/models"
+          revision=0e65c26a78e9a841beb05f417d0240aca74d38cb
+          url="https://huggingface.co/rhasspy/piper-voices/resolve/$revision/ru/ru_RU/denis/medium"
+          for ext in onnx onnx.json; do
+            file="ru_RU-denis-medium.$ext"
+            curl --fail --location --retry 2 --max-time 120 "$url/$file" -o "$root/models/$file"
+          done
+          curl --fail --location --retry 2 --max-time 180 https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip -o "$root/model.zip"
+          (cd "$root" && echo '961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4  model.zip' | sha256sum -c)
+          unzip -q "$root/model.zip" -d "$root"
+          python tools/core-asr-lab/corpus.py --split tuning --model-dir "$root/models" --out "$root/corpus"
+      - name: Run host routing baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/core-asr"
+          python -m unittest discover -s tools/core-asr-lab -v
+          python tools/core-asr-lab/host_baseline.py --corpus "$root/corpus" --vosk-model "$root/vosk-model-small-ru-0.22" --out "$root/results"
+          cp "$root/corpus/manifest.json" "$root/results/corpus-manifest.json"
+      - name: Upload numeric research evidence only
+        uses: actions/upload-artifact@v7
+        with:
+          name: JARVIS-Core-ASR-tuning-baseline
+          path: ${{ runner.temp }}/core-asr/results/
+          retention-days: 7
+          if-no-files-found: error
