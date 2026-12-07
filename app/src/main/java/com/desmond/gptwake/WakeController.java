@@ -41,8 +41,10 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     private final ScheduledExecutorService exec;
     private final AtomicBoolean started = new AtomicBoolean();
     private final AtomicBoolean stopped = new AtomicBoolean();
-    private final java.util.concurrent.atomic.AtomicLong contextLifecycle = new java.util.concurrent.atomic.AtomicLong();
+    private final Object readOnlyLock = new Object();
+    private volatile long readOnlyLifecycle;
     private volatile ReadOnlyDialogue contextDialogue;
+    private volatile boolean batteryRouteVerified;
 
     private volatile State state = State.STOPPED;
     private long launchStartedAt;
@@ -225,10 +227,13 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             kws.configure(WakeWordStore.read(ctx));
             kws.load(am);
             if (stopped.get()) return;
-            if (BuildConfig.CORE_CONTEXT_DIALOGUE && !BuildConfig.TELEGRAM_ENABLED) {
+            if ((BuildConfig.CORE_CONTEXT_DIALOGUE || BuildConfig.CORE_BATTERY_VOICE)
+                    && !BuildConfig.TELEGRAM_ENABLED) {
                 try (var contract = am.open(HybridCore.CONTRACT_ASSET);
                      var v7 = am.open(HybridCore.LIBRARY_ASSET)) {
-                    contextDialogue = HybridCore.open(contract, v7).newReadOnlyDialogue();
+                    var core = HybridCore.open(contract, v7);
+                    if (BuildConfig.CORE_CONTEXT_DIALOGUE) contextDialogue = core.newReadOnlyDialogue();
+                    if (BuildConfig.CORE_BATTERY_VOICE) batteryRouteVerified = core.supportsBatteryRequest();
                 } catch (Exception | LinkageError unavailable) {
                     L.i("CORE_CONTEXT_LIBRARY_UNAVAILABLE");
                 }
@@ -498,7 +503,11 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     }
 
     private boolean contextEligible() {
-        if (!BuildConfig.CORE_CONTEXT_DIALOGUE || BuildConfig.TELEGRAM_ENABLED || stopped.get()
+        return BuildConfig.CORE_CONTEXT_DIALOGUE && readOnlyEligible();
+    }
+
+    private boolean readOnlyEligible() {
+        if (BuildConfig.TELEGRAM_ENABLED || stopped.get()
                 || standby || Cfg.evalMode || Cfg.micOnly || feedback == null
                 || !WakeService.isForegroundNow() || !WakeService.isContextUiForeground()
                 || WakeWordStore.read(ctx).language != WakeLanguage.RUSSIAN || hasCommunication()
@@ -523,17 +532,26 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     }
 
     void invalidateContextDialogue() {
-        var dialogue = contextDialogue;
-        if (dialogue == null) return;
-        synchronized (dialogue) {
-            contextLifecycle.incrementAndGet();
-            dialogue.reset(SystemClock.elapsedRealtime());
+        if (contextDialogue == null && !BuildConfig.CORE_BATTERY_VOICE) return;
+        synchronized (readOnlyLock) {
+            invalidateReadOnlyLocked();
         }
+    }
+
+    private long invalidateReadOnlyLocked() {
+        long lifecycle = ++readOnlyLifecycle;
+        var dialogue = contextDialogue;
+        if (dialogue != null) dialogue.reset(SystemClock.elapsedRealtime());
+        return lifecycle;
     }
 
     @Override
     public void onContext(long microphone, CoreContextGate.Observation observation) {
         post(() -> {
+            if (observation.battery() != null) {
+                handleBattery(microphone, observation.battery());
+                return;
+            }
             var dialogue = contextDialogue;
             if (dialogue == null || state != State.KWS_LISTENING
                     || microphone != AudioProbe.generation() || microphone != observation.capture().microphone()) return;
@@ -551,8 +569,8 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         ReadOnlyDialogue.Prompt prompt = null;
         ReadOnlyDialogue.Reply reply = null;
         long lifecycle;
-        synchronized (dialogue) {
-            lifecycle = contextLifecycle.get();
+        synchronized (readOnlyLock) {
+            lifecycle = readOnlyLifecycle;
             long now = SystemClock.elapsedRealtime();
             if (observation.capture().reply()) reply = dialogue.reply(observation.capture(), observation.matched(), now);
             else prompt = dialogue.open(observation.capture(), observation.matched(), now);
@@ -570,7 +588,56 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     }
 
     private boolean contextPlaybackAllowed(long lifecycle) {
-        return lifecycle == contextLifecycle.get() && contextEligible() && contextVoiceAvailable();
+        return lifecycle == readOnlyLifecycle && contextEligible() && contextVoiceAvailable();
+    }
+
+    CoreContextGate.BatteryCapture batteryCapture(long microphone) {
+        long lifecycle = readOnlyLifecycle;
+        return state == State.KWS_LISTENING && batteryEligible()
+                ? new CoreContextGate.BatteryCapture(readOnlyLock, microphone, lifecycle) : null;
+    }
+
+    private boolean batteryEligible() {
+        return BuildConfig.CORE_BATTERY_VOICE && batteryRouteVerified && readOnlyEligible();
+    }
+
+    private boolean batteryUnreserved() {
+        try {
+            return !CommandStore.reserves(ctx, HybridCore.BATTERY_REQUEST);
+        } catch (RuntimeException unreadable) {
+            return false;
+        }
+    }
+
+    private void handleBattery(long microphone, CoreContextGate.BatteryCapture capture) {
+        if (!BuildConfig.CORE_BATTERY_VOICE || capture.owner() != readOnlyLock || capture.microphone() != microphone
+                || microphone != AudioProbe.generation() || state != State.KWS_LISTENING) return;
+        boolean eligible = batteryEligible() && contextVoiceAvailable() && AudioProbe.isRunning()
+                && AudioStateMonitor.hasOwnLiveCapture() && batteryUnreserved();
+        long playbackLifecycle;
+        synchronized (readOnlyLock) {
+            // A standalone command consumes the segment and closes any pending time/date choice.
+            playbackLifecycle = capture.lifecycle() == readOnlyLifecycle ? invalidateReadOnlyLocked() : -1;
+        }
+        if (!eligible || playbackLifecycle < 0) {
+            resumeListening(false);
+            return;
+        }
+        var session = diagnosticSession();
+        set(State.MIC_HANDOFF);
+        handoff(() -> {
+            java.util.function.BooleanSupplier abort = () -> playbackLifecycle != readOnlyLifecycle
+                    || state != State.MIC_HANDOFF || !batteryEligible() || !contextVoiceAvailable()
+                    || AudioProbe.hasWorker() || AudioProbe.releaseFailed();
+            if (!abort.getAsBoolean() && AudioStateMonitor.ownCaptureCleared() && batteryUnreserved()
+                    && !abort.getAsBoolean()) {
+                var percent = CoreBatteryReader.read(ctx);
+                if (!abort.getAsBoolean() && batteryUnreserved()) {
+                    feedback.speakNeural(CoreBatteryStatus.speech(percent.orElse(-1)), abort, session);
+                }
+            }
+            reacquire(session);
+        }, session);
     }
 
     private void askContextQuestion(ReadOnlyDialogue dialogue, ReadOnlyDialogue.Prompt prompt, long lifecycle) {
@@ -1309,7 +1376,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
 
     @Override
     public void onAudioStateChanged(String why) {
-        if (contextDialogue != null && (hasCommunication() || (state == State.KWS_LISTENING
+        if ((contextDialogue != null || BuildConfig.CORE_BATTERY_VOICE) && (hasCommunication() || (state == State.KWS_LISTENING
                 && "recordingConfig".equals(why) && !AudioStateMonitor.hasOwnLiveCapture()))) {
             invalidateContextDialogue();
         }

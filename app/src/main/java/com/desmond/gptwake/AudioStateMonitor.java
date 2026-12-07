@@ -189,6 +189,12 @@ public final class AudioStateMonitor {
         return false;
     }
 
+    /** Unlike the legacy wait, the isolated read-only route requires known capture state. */
+    static boolean ownCaptureCleared() {
+        var active = configs();
+        return active != null && active.stream().noneMatch(AudioStateMonitor::isOwnCapture);
+    }
+
     public static String ownCaptureState() {
         List<AudioRecordingConfiguration> cfgs = configs();
         if (cfgs == null) return "configs=null";

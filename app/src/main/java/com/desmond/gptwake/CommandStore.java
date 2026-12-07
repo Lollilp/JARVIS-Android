@@ -20,6 +20,9 @@ public final class CommandStore {
         catch(CommandRegistry.Invalid e){throw e;}
         catch(Exception e){throw new CommandRegistry.Invalid(CommandRegistry.Error.DATA);}
     }
+    static boolean reserves(Context context, String phrase) {
+        return load(context).stream().anyMatch(rule -> phrase.equals(rule.phrase));
+    }
     /** UI writes occur on main looper, serialized with service lifecycle callbacks. */
     public static void save(Context c,List<CommandRegistry.Rule> rules){
         if(Looper.myLooper()!=Looper.getMainLooper()||!editable())

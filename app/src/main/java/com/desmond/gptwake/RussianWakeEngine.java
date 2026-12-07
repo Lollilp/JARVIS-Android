@@ -68,7 +68,7 @@ final class RussianWakeEngine {
     private Session pendingSession, hitSession;
     private Attempt hitAttempt;
     private CoreContextGate.Observation contextHit;
-    private record ContextAttempt(WakeController owner, Capture capture) {}
+    private record ContextAttempt(WakeController owner, Capture capture, CoreContextGate.BatteryCapture battery) {}
     private ContextAttempt contextAttempt;
     private HybridShadow.Attempt shadowAttempt;
 
@@ -293,7 +293,8 @@ final class RussianWakeEngine {
             if (length < WINDOW) continue;
             length = 0;
             Session session = diagnostics == null ? null : diagnostics.session();
-            boolean watchContextOnset = BuildConfig.CORE_CONTEXT_DIALOGUE && dictation == null && !segmentOpen;
+            boolean watchContextOnset = (BuildConfig.CORE_CONTEXT_DIALOGUE || BuildConfig.CORE_BATTERY_VOICE)
+                    && dictation == null && !segmentOpen;
             try {
                 vad.acceptWaveform(window);
                 segmentOpen = vad.isSpeechDetected();
@@ -304,8 +305,12 @@ final class RussianWakeEngine {
             }
             if (watchContextOnset && segmentOpen) {
                 var owner = WakeService.controller();
-                var capture = owner == null ? null : owner.contextCapture(AudioProbe.generation());
-                contextAttempt = capture == null ? null : new ContextAttempt(owner, capture);
+                if (owner != null) {
+                    long microphone = AudioProbe.generation();
+                    var capture = owner.contextCapture(microphone);
+                    var battery = owner.batteryCapture(microphone);
+                    contextAttempt = capture == null && battery == null ? null : new ContextAttempt(owner, capture, battery);
+                }
             }
             var shadow = session == null || dictation != null ? null : session.shadow();
             if (shadow != null && shadowAttempt == null && pending == null && segmentOpen) {
@@ -336,7 +341,7 @@ final class RussianWakeEngine {
                 }
                 if (disposition != VAD_ACCEPTED) {
                     if (attempt != null) attempt.owner().abandon(attempt, android.os.SystemClock.elapsedRealtime());
-                    if (contextual != null && contextual.capture().reply())
+                    if (contextual != null && contextual.capture() != null && contextual.capture().reply())
                         contextual.owner().contextAsrFailed(contextual.capture());
                     Arrays.fill(speech,0f);
                     continue;
@@ -351,7 +356,6 @@ final class RussianWakeEngine {
                 pendingMetrics = metrics;
                 long captureGeneration = AudioProbe.generation();
                 WakeController draftOwner = tdCapture == null ? null : WakeService.controller();
-                Capture contextCapture = contextual == null ? null : contextual.capture();
                 var observed = attempt != null ? attempt
                         : shadow == null ? null : shadow.begin(android.os.SystemClock.elapsedRealtime());
                 pending = worker.submit(() -> {
@@ -381,10 +385,10 @@ final class RussianWakeEngine {
                             }
                             return null;
                         }
-                        return decodeRoutedCommand(pcm, metrics, observed, contextCapture);
+                        return decodeRoutedCommand(pcm, metrics, observed, contextual);
                     } catch (Exception | LinkageError failure) {
-                        if (contextual != null && contextCapture.reply())
-                            contextual.owner().contextAsrFailed(contextCapture);
+                        if (contextual != null && contextual.capture() != null && contextual.capture().reply())
+                            contextual.owner().contextAsrFailed(contextual.capture());
                         if (metrics != null) metrics.speech(Speech.UNCLASSIFIED, Name.NO_TEXT, Route.ASR_ERROR);
                         if (observed != null) observed.owner().abandon(observed, android.os.SystemClock.elapsedRealtime());
                         throw failure;
@@ -396,7 +400,7 @@ final class RussianWakeEngine {
     }
 
     private Recognition decodeRoutedCommand(short[] pcm, Operation metrics, HybridShadow.Attempt observed,
-                                            Capture contextCapture) throws Exception {
+                                            ContextAttempt contextual) throws Exception {
         long start = System.nanoTime();
         String free = decodeCommand(pcm, null, metrics);
         String hit=null;
@@ -502,8 +506,8 @@ final class RussianWakeEngine {
             if (metrics != null) metrics.hybrid(evidence);
         }
         L.i("RU_ASR_STATS decodeMs="+(System.nanoTime()-start)/1000000+" matched="+(hit!=null));
-        var context = contextCapture == null ? null
-                : CoreContextGate.verify(contextCapture, hit, free, pcm, this::reservedForContext,
+        var context = contextual == null ? null
+                : CoreContextGate.verify(contextual.capture(), contextual.battery(), hit, free, pcm, this::reservedForContext,
                     this::contextWordKnown, (segment, grammar) -> decodeCommand(segment, grammar, metrics));
         return hit == null && context == null ? null : new Recognition(hit, context);
     }
@@ -519,7 +523,7 @@ final class RussianWakeEngine {
                 || commands.candidate(phrase) || timers.candidate(phrase) || alarms.candidate(phrase)) return true;
         // Includes disabled, vocabulary-filtered and otherwise inactive rules. An unreadable
         // catalog propagates to the context gate, which declines only the context route.
-        return CommandStore.load(context).stream().anyMatch(rule -> phrase.equals(rule.phrase));
+        return CommandStore.reserves(context, phrase);
     }
 
     static Name nameEvidence(String free) {

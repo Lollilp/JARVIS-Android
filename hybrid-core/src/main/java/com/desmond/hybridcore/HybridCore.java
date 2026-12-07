@@ -11,6 +11,7 @@ public final class HybridCore {
     public static final int LIBRARY_VERSION = 7;
     public static final String CONTRACT_ASSET = "hybrid-core/command-contract.json";
     public static final String LIBRARY_ASSET = "hybrid-core/library-v7.jarlib";
+    public static final String BATTERY_REQUEST = "джарвис заряд батареи";
 
     public enum End { STREAM_RESET, CANCELLED, ASR_FAILED }
     public record Assessment(String decision, String intent, String reason, String guard, String dialogueEvent) {}
@@ -48,6 +49,13 @@ public final class HybridCore {
     public Session newSession() { return new Session(); }
 
     public ReadOnlyDialogue newReadOnlyDialogue() { return new ReadOnlyDialogue(engine); }
+
+    public boolean supportsBatteryRequest() {
+        var strict = engine.evaluate(BATTERY_REQUEST, IntentEngine.DEFAULT_THRESHOLD)
+                [IntentEngine.Profile.STRICT.ordinal()].decision();
+        return strict.disposition() == IntentEngine.Disposition.ACCEPT
+                && "BATTERY_STATUS".equals(strict.intent().id());
+    }
 
     public final class Session {
         private final ContextualDialogue dialogue = new ContextualDialogue();

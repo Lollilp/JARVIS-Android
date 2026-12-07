@@ -299,7 +299,8 @@ public final class AudioProbe {
                         hit = e.accept(frame, SAMPLE_RATE);
                         hitSession = hit == null ? null : e.hitDiagnostics();
                         hitAttempt = hit == null ? null : e.hitAttempt();
-                        contextHit = BuildConfig.CORE_CONTEXT_DIALOGUE && hit == null ? e.contextHit() : null;
+                        contextHit = (BuildConfig.CORE_CONTEXT_DIALOGUE || BuildConfig.CORE_BATTERY_VOICE)
+                                && hit == null ? e.contextHit() : null;
                     }
                     double ms = (System.nanoTime() - d0) / 1e6;
                     decodes++;
@@ -315,7 +316,7 @@ public final class AudioProbe {
                         WakeListener l = captureListener;
                         if (l != null) l.onKeyword(captureId, hit, hitSession, hitAttempt);
                     } else if (contextHit != null && captureListener != null) {
-                        if (contextHit.matched() != null) FEEDING.set(false);
+                        if (contextHit.pausesFeeding()) FEEDING.set(false);
                         captureListener.onContext(captureId, contextHit);
                     }
                 }
