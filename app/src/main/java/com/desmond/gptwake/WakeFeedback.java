@@ -64,6 +64,26 @@ public final class WakeFeedback {
         c.getSharedPreferences("wake_feedback",Context.MODE_PRIVATE).edit().putBoolean("neural",enabled).apply();
     }
     public static boolean neuralAvailable(Context c) { return NeuralSpeech.available(c); }
+
+    // These optional resources exist only in a locally prepared debug build.
+    @android.annotation.SuppressLint("DiscouragedApi")
+    private static int researchClip(Context c, String name) {
+        return c.getResources().getIdentifier(name, "raw",
+                c.getResources().getResourcePackageName(R.raw.jarvis_greeting));
+    }
+    public static boolean preparedVoiceAvailable(Context c) {
+        return PreparedVoice.greeting(BuildConfig.DENIS_RESEARCH_ENABLED,
+                name -> researchClip(c, name)) != 0;
+    }
+    public static boolean preparedVoiceSelected(Context c) {
+        return preparedVoiceAvailable(c) && c.getSharedPreferences("wake_feedback", Context.MODE_PRIVATE)
+                .getBoolean("denis_prepared", true);
+    }
+    public static void setPreparedVoiceSelected(Context c, boolean value) {
+        if (preparedVoiceAvailable(c))
+            c.getSharedPreferences("wake_feedback", Context.MODE_PRIVATE)
+                    .edit().putBoolean("denis_prepared", value).apply();
+    }
     public static boolean previewNeural(Context c,String text) {
         if(WakeService.isForegroundNow() || AudioProbe.isRunning())return false;
         return new WakeFeedback(c).speakNeural(text,()->WakeService.isForegroundNow()||AudioProbe.isRunning());
@@ -239,7 +259,11 @@ public final class WakeFeedback {
     /** Two pre-rendered neural voice segments, selected using one local clock snapshot. */
     void playTime(int hour,int minute,BooleanSupplier abort,Session session) {
         if(!enabled(ctx) || abort.getAsBoolean())return;
-        if(speakNeural(RussianSpeechText.time(hour,minute),abort,session))return;
+        int[] preferred = PreparedVoice.clock(preparedVoiceSelected(ctx), hour, minute,
+                name -> researchClip(ctx, name));
+        if(preferred == null && speakNeural(RussianSpeechText.time(hour,minute),abort,session))return;
+        int[] clipIds = preferred != null ? preferred : new int[]{ClockClips.HOURS[hour],ClockClips.MINUTES[minute]};
+        if (preferred != null) L.i("CLOCK_SOUND_SOURCE denis-prepared");
         Operation metrics = begin(session, SOUND_CLIP);
         AudioManager am=ctx.getSystemService(AudioManager.class);
         NotificationManager nm=ctx.getSystemService(NotificationManager.class);
@@ -259,7 +283,7 @@ public final class WakeFeedback {
             int completed = 0;
             boolean started = false;
             Event outcome = SOUND_UNKNOWN;
-            for(int id:new int[]{ClockClips.HOURS[hour],ClockClips.MINUTES[minute]}) {
+            for(int id:clipIds) {
                 if(abort.getAsBoolean()){outcome=SOUND_INTERRUPTED;break;}
                 if(lost.get()){outcome=SOUND_FOCUS_LOST;break;}
                 if(SystemClock.elapsedRealtime()>=deadline){outcome=SOUND_TIMEOUT;break;}
@@ -314,7 +338,15 @@ public final class WakeFeedback {
             focused = am.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
             if (!focused) { finish(metrics,SOUND_FOCUS_DENIED); return; }
             if (abort.getAsBoolean()) { finish(metrics,SOUND_INTERRUPTED); return; }
-            if (LocalVoicePack.available(ctx,clip)) {
+            if (LocalVoicePack.GREETING.equals(clip)) {
+                int preferred = PreparedVoice.greeting(preparedVoiceSelected(ctx), name -> researchClip(ctx, name));
+                if (preferred != 0) {
+                    try { player = MediaPlayer.create(ctx, preferred, attrs, 0); }
+                    catch (RuntimeException ignored) { player = null; }
+                    if (player != null) L.i("WAKE_SOUND_SOURCE denis-prepared");
+                }
+            }
+            if (player == null && LocalVoicePack.available(ctx,clip)) {
                 try (java.io.FileInputStream in = new java.io.FileInputStream(LocalVoicePack.file(ctx,clip))) {
                     player = new MediaPlayer();
                     player.setAudioAttributes(attrs);
@@ -332,6 +364,8 @@ public final class WakeFeedback {
                 L.i("WAKE_SOUND_SOURCE fallback");
             }
             if (player == null) { finish(metrics,SOUND_ASSET_ERROR);L.i("WAKE_SOUND_UNAVAILABLE"); return; }
+            if (abort.getAsBoolean()) { finish(metrics,SOUND_INTERRUPTED); return; }
+            if (lost.get()) { finish(metrics,SOUND_FOCUS_LOST); return; }
             AtomicReference<Event> playback = observePlayback(player);
             player.start();mark(metrics,SOUND_STARTED);
             L.i("WAKE_SOUND_STARTED");
