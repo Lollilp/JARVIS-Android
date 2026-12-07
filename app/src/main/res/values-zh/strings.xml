@@ -329,4 +329,24 @@
     <string name="voice_diag_sound_playback">音频播放</string>
     <string name="denis_prepared_title">Denis Neutral（实验）</string>
     <string name="denis_prepared_help">仅使用预生成的问候语和时间语音。关闭后恢复原有语音。动态语音合成不变。</string>
+    <string name="phone_action_offer">提出计时建议</string>
+    <string name="phone_action_confirmation">发送 %1$d 分钟的计时请求，以便再次检查电量？</string>
+    <string name="phone_action_send">发送计时请求</string>
+    <string name="phone_action_cancel">取消</string>
+    <string name="phone_action_sent">已向时钟应用发送计时请求。</string>
+    <string name="phone_action_unavailable">此计划无法使用计时器。</string>
+    <string name="phone_action_too_late">距离出发至少需要 %1$d 分钟。</string>
+    <string name="phone_action_expired">确认已过期，请重新提出计时建议。</string>
+    <string name="phone_action_stale">此建议已失效，请生成新计划。</string>
+    <string name="phone_action_regenerate">电量已变化或无法读取，请生成新计划。</string>
+    <string name="phone_action_cancelled">已取消计时建议。</string>
+    <string name="phone_action_ui_unavailable">请解锁手机并打开 JARVIS 进行确认。</string>
+    <string name="phone_action_listening_required">请在 JARVIS 中启动监听以使用系统计时器。</string>
+    <string name="phone_action_communication">通话或语音通信中断了计时确认。</string>
+    <string name="phone_action_communication_unavailable">无法检查通话或语音通信状态。</string>
+    <string name="phone_action_timer_disabled">请停止监听，然后在 JARVIS 的命令设置中启用语音计时器。</string>
+    <string name="phone_action_permission">发送计时请求需要在其他应用上层显示的权限。</string>
+    <string name="phone_action_clock_unavailable">没有兼容的时钟应用。</string>
+    <string name="phone_action_duplicate">刚刚已发送相同的计时请求。</string>
+    <string name="phone_action_failed">无法发送计时请求。</string>
 </resources>

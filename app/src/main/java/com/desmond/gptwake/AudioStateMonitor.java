@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Composite voice-session monitor: AudioManager mode plus the active recording configurations.
@@ -43,6 +44,8 @@ public final class AudioStateMonitor {
 
     private static final AtomicBoolean INSTALLED = new AtomicBoolean(false);
     private static final AtomicInteger LAST_MODE = new AtomicInteger(AudioManager.MODE_NORMAL);
+    private static final AtomicLong CONFIRMED_ACTION_COMMUNICATION = new AtomicLong();
+    private static volatile boolean confirmedActionMonitoring;
     private static volatile AudioManager am;
     private static final class CaptureStatus {
         final int sessionId;
@@ -109,6 +112,9 @@ public final class AudioStateMonitor {
 
             am.addOnModeChangedListener(Executors.newSingleThreadExecutor(), mode -> {
                 LAST_MODE.set(mode);
+                if (BuildConfig.CORE_CONFIRMED_ACTION && isCommunicationMode(mode)) {
+                    CONFIRMED_ACTION_COMMUNICATION.incrementAndGet();
+                }
                 L.i("AUDIO_MODE_CHANGED=" + modeName(mode)
                         + " voiceConfirmed=" + isVoiceConfirmed());
                 dumpConfigs("modeChange");
@@ -119,12 +125,16 @@ public final class AudioStateMonitor {
                     new AudioManager.AudioRecordingCallback() {
                         @Override
                         public void onRecordingConfigChanged(List<AudioRecordingConfiguration> cfgs) {
+                            if (BuildConfig.CORE_CONFIRMED_ACTION && hasRealCommunicationCapture(cfgs)) {
+                                CONFIRMED_ACTION_COMMUNICATION.incrementAndGet();
+                            }
                             int sessionId = AudioProbe.audioSessionId();
                             capture = new CaptureStatus(sessionId, diagnosticCapture(cfgs, sessionId));
                             logConfigs("callback", cfgs);
                             notifyListener("recordingConfig");
                         }
                     }, null);
+            if (BuildConfig.CORE_CONFIRMED_ACTION) confirmedActionMonitoring = true;
 
             L.i("AUDIO_STATE_MONITOR_OK");
             dumpConfigs("install");
@@ -152,7 +162,10 @@ public final class AudioStateMonitor {
 
     /** True when a non-silenced communication-class capture exists. */
     public static boolean hasRealCommunicationCapture() {
-        List<AudioRecordingConfiguration> cfgs = configs();
+        return hasRealCommunicationCapture(configs());
+    }
+
+    private static boolean hasRealCommunicationCapture(List<AudioRecordingConfiguration> cfgs) {
         if (cfgs == null) return false;
         for (AudioRecordingConfiguration c : cfgs) {
             int src = c.getClientAudioSource();
@@ -164,8 +177,15 @@ public final class AudioStateMonitor {
     }
 
     public static boolean isCommunicationMode() {
-        int m = mode();
-        return m == AudioManager.MODE_IN_COMMUNICATION || m == AudioManager.MODE_IN_CALL;
+        return isCommunicationMode(mode());
+    }
+
+    private static boolean isCommunicationMode(int mode) {
+        return mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_IN_CALL;
+    }
+
+    static long confirmedActionCommunicationEpoch() {
+        return confirmedActionMonitoring ? CONFIRMED_ACTION_COMMUNICATION.get() : -1;
     }
 
     public static boolean isVoiceConfirmed() {

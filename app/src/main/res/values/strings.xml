@@ -329,4 +329,24 @@
     <string name="voice_diag_sound_playback">Audio playback</string>
     <string name="denis_prepared_title">Denis Neutral (research)</string>
     <string name="denis_prepared_help">Prepared greeting and time only. Turn off to restore the previous voice. Dynamic speech is unchanged.</string>
+    <string name="phone_action_offer">Propose a timer</string>
+    <string name="phone_action_confirmation">Send a %1$d-minute timer request to remind you to recheck the battery charge?</string>
+    <string name="phone_action_send">Send timer request</string>
+    <string name="phone_action_cancel">Cancel</string>
+    <string name="phone_action_sent">Timer request sent to the Clock app.</string>
+    <string name="phone_action_unavailable">The timer is unavailable for this plan.</string>
+    <string name="phone_action_too_late">At least %1$d minutes must remain before departure.</string>
+    <string name="phone_action_expired">Confirmation expired. Propose the timer again.</string>
+    <string name="phone_action_stale">This proposal is no longer valid. Generate a new plan.</string>
+    <string name="phone_action_regenerate">The battery reading changed or is unavailable. Generate a new plan.</string>
+    <string name="phone_action_cancelled">Timer proposal cancelled.</string>
+    <string name="phone_action_ui_unavailable">Unlock the phone and open JARVIS to confirm.</string>
+    <string name="phone_action_listening_required">Start listening in JARVIS to use the system timer.</string>
+    <string name="phone_action_communication">A call or other voice communication interrupted the proposal.</string>
+    <string name="phone_action_communication_unavailable">JARVIS could not check for active voice communication.</string>
+    <string name="phone_action_timer_disabled">Stop listening and enable voice timers in the JARVIS command settings.</string>
+    <string name="phone_action_permission">The timer route requires permission to display over other apps.</string>
+    <string name="phone_action_clock_unavailable">No compatible Clock app is available.</string>
+    <string name="phone_action_duplicate">A matching timer request was just sent.</string>
+    <string name="phone_action_failed">Could not send the timer request.</string>
 </resources>

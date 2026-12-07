@@ -47,7 +47,7 @@ public final class CorePhonePlanning {
         return new Result(DeparturePlanner.plan(request, now, charge), null);
     }
 
-    private static boolean mayCapture(Activity activity) {
+    static boolean mayCapture(Activity activity) {
         if (Looper.myLooper() != Looper.getMainLooper() || !(activity instanceof LifecycleOwner owner)) return false;
         try {
             if (activity.isFinishing() || activity.isDestroyed() || !activity.hasWindowFocus()

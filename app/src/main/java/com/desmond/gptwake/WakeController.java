@@ -463,8 +463,16 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
         }, delay);
     }
 
+    private volatile Object confirmedActionListeningSession =
+            BuildConfig.CORE_CONFIRMED_ACTION ? new Object() : null;
+
+    Object confirmedActionListeningSession() {
+        return confirmedActionListeningSession;
+    }
+
     /** Rebuilds the decoding stream so a new keyword or threshold takes effect immediately. */
     public void restartStream() {
+        if (BuildConfig.CORE_CONFIRMED_ACTION) confirmedActionListeningSession = new Object();
         invalidateContextDialogue();
         post(() -> {
             // New settings are read at the next stream creation after a call/handoff finishes.
@@ -1532,6 +1540,10 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
     private void finishReturn(VoiceDiagnostics.Event outcome) {
         VoiceDiagnostics.finish(returnMetrics, outcome);
         returnMetrics = null;
+    }
+
+    boolean isStopped() {
+        return stopped.get();
     }
 
     public void stop() {

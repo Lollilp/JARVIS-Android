@@ -314,4 +314,24 @@
     <string name="voice_diag_sound_playback">Воспроизведение звука</string>
     <string name="denis_prepared_title">Denis Neutral (эксперимент)</string>
     <string name="denis_prepared_help">Готовые приветствие и время. Выключите для возврата прежнего голоса. Динамический синтез не изменён.</string>
+    <string name="phone_action_offer">Предложить таймер</string>
+    <string name="phone_action_confirmation">Отправить запрос на таймер на %1$d минут, чтобы повторно проверить заряд?</string>
+    <string name="phone_action_send">Отправить запрос</string>
+    <string name="phone_action_cancel">Отмена</string>
+    <string name="phone_action_sent">Запрос на таймер отправлен приложению «Часы».</string>
+    <string name="phone_action_unavailable">Для этого плана таймер недоступен.</string>
+    <string name="phone_action_too_late">До выхода должно оставаться не менее %1$d минут.</string>
+    <string name="phone_action_expired">Срок подтверждения истёк. Предложите таймер снова.</string>
+    <string name="phone_action_stale">Предложение больше не действует. Сформируйте новый план.</string>
+    <string name="phone_action_regenerate">Заряд изменился или его не удалось проверить. Сформируйте новый план.</string>
+    <string name="phone_action_cancelled">Предложение таймера отменено.</string>
+    <string name="phone_action_ui_unavailable">Для подтверждения разблокируйте телефон и откройте JARVIS.</string>
+    <string name="phone_action_listening_required">Запустите прослушивание в JARVIS, чтобы использовать системный таймер.</string>
+    <string name="phone_action_communication">Звонок или голосовая связь прервали подтверждение.</string>
+    <string name="phone_action_communication_unavailable">Не удалось проверить, идёт ли звонок или голосовой сеанс.</string>
+    <string name="phone_action_timer_disabled">Остановите прослушивание и включите голосовые таймеры в настройках команд JARVIS.</string>
+    <string name="phone_action_permission">Для запроса таймера нужен допуск к показу поверх других приложений.</string>
+    <string name="phone_action_clock_unavailable">Совместимое приложение «Часы» недоступно.</string>
+    <string name="phone_action_duplicate">Недавно отправлен такой же запрос на таймер.</string>
+    <string name="phone_action_failed">Не удалось отправить запрос на таймер.</string>
 </resources>
