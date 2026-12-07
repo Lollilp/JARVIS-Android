@@ -1,0 +1,168 @@
+{
+  "schema": 1,
+  "origin": "synthetic",
+  "batch": "0123456789abcdef",
+  "build": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "profile": {
+    "scenario": "commands",
+    "surface": "foreground",
+    "workload": "local_v1",
+    "power": "battery",
+    "room": "quiet",
+    "display_hz": 60,
+    "brightness_pct": 40,
+    "api": 36,
+    "abi": "arm64-v8a",
+    "shadow": false,
+    "duration_ms": 120000
+  },
+  "windows": [
+    {
+      "pair": 1,
+      "order": "AB",
+      "start": {
+        "elapsed_ms": 10000,
+        "process_epoch": 1,
+        "diagnostics_epoch": 1,
+        "cpu_ms": 90000,
+        "pss_kib": 297000,
+        "thermal": 0,
+        "counters": {
+          "TRIAL_MARKED": 0,
+          "VAD_ACCEPTED": 0,
+          "ASR_SUBMITTED": 0,
+          "ASR_DONE": 0,
+          "RETURN_OK": 0
+        }
+      },
+      "end": {
+        "elapsed_ms": 130000,
+        "process_epoch": 1,
+        "diagnostics_epoch": 1,
+        "cpu_ms": 108000,
+        "pss_kib": 299000,
+        "thermal": 1,
+        "counters": {
+          "TRIAL_MARKED": 20,
+          "VAD_ACCEPTED": 20,
+          "ASR_SUBMITTED": 20,
+          "ASR_DONE": 20,
+          "RETURN_OK": 20
+        }
+      },
+      "mid": {
+        "elapsed_ms": 70000,
+        "pss_kib": 300000,
+        "thermal": 0
+      },
+      "timing": {
+        "ASR_RESULT": {
+          "samples": 20,
+          "p95_upper_ms": 500
+        },
+        "MIC_RETURN": {
+          "samples": 20,
+          "p95_upper_ms": 350
+        }
+      }
+    },
+    {
+      "pair": 2,
+      "order": "BA",
+      "start": {
+        "elapsed_ms": 160000,
+        "process_epoch": 1,
+        "diagnostics_epoch": 2,
+        "cpu_ms": 156703,
+        "pss_kib": 299000,
+        "thermal": 0,
+        "counters": {
+          "TRIAL_MARKED": 0,
+          "VAD_ACCEPTED": 0,
+          "ASR_SUBMITTED": 0,
+          "ASR_DONE": 0,
+          "RETURN_OK": 0
+        }
+      },
+      "end": {
+        "elapsed_ms": 280000,
+        "process_epoch": 1,
+        "diagnostics_epoch": 2,
+        "cpu_ms": 172703,
+        "pss_kib": 301000,
+        "thermal": 1,
+        "counters": {
+          "TRIAL_MARKED": 20,
+          "VAD_ACCEPTED": 20,
+          "ASR_SUBMITTED": 20,
+          "ASR_DONE": 20,
+          "RETURN_OK": 20
+        }
+      },
+      "mid": {
+        "elapsed_ms": 220000,
+        "pss_kib": 302000,
+        "thermal": 0
+      },
+      "timing": {
+        "ASR_RESULT": {
+          "samples": 20,
+          "p95_upper_ms": 650
+        },
+        "MIC_RETURN": {
+          "samples": 20,
+          "p95_upper_ms": 350
+        }
+      }
+    },
+    {
+      "pair": 3,
+      "order": "AB",
+      "start": {
+        "elapsed_ms": 310000,
+        "process_epoch": 1,
+        "diagnostics_epoch": 3,
+        "cpu_ms": 223406,
+        "pss_kib": 300000,
+        "thermal": 0,
+        "counters": {
+          "TRIAL_MARKED": 0,
+          "VAD_ACCEPTED": 0,
+          "ASR_SUBMITTED": 0,
+          "ASR_DONE": 0,
+          "RETURN_OK": 0
+        }
+      },
+      "end": {
+        "elapsed_ms": 430000,
+        "process_epoch": 1,
+        "diagnostics_epoch": 3,
+        "cpu_ms": 243406,
+        "pss_kib": 302000,
+        "thermal": 1,
+        "counters": {
+          "TRIAL_MARKED": 20,
+          "VAD_ACCEPTED": 20,
+          "ASR_SUBMITTED": 20,
+          "ASR_DONE": 20,
+          "RETURN_OK": 20
+        }
+      },
+      "mid": {
+        "elapsed_ms": 370000,
+        "pss_kib": 303000,
+        "thermal": 0
+      },
+      "timing": {
+        "ASR_RESULT": {
+          "samples": 20,
+          "p95_upper_ms": 650
+        },
+        "MIC_RETURN": {
+          "samples": 20,
+          "p95_upper_ms": 350
+        }
+      }
+    }
+  ]
+}
