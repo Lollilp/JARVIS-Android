@@ -312,4 +312,6 @@
     <string name="voice_diag_sound_arrival">Записанное оповещение о входящем</string>
     <string name="voice_diag_tts_render">Синтез речи</string>
     <string name="voice_diag_sound_playback">Воспроизведение звука</string>
+    <string name="denis_prepared_title">Denis Neutral (эксперимент)</string>
+    <string name="denis_prepared_help">Готовые приветствие и время. Выключите для возврата прежнего голоса. Динамический синтез не изменён.</string>
 </resources>
