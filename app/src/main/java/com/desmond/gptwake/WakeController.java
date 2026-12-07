@@ -321,6 +321,9 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                 L.i("ALARM_TOKEN_REJECTED");resumeListening(false);return;
             }
             final String keyword=alarm!=null?"@action:alarm":timer!=null?"@action:timer":rule==null?hit:rule.action.canonical;
+            final boolean coreAlias = CoreReadOnlyAliases.candidate(keyword) != null;
+            if (coreAlias && (WakeWordStore.read(ctx).language != WakeLanguage.RUSSIAN
+                    || !CoreAliasAccess.permitted(ctx, keyword))) { resumeListening(false); return; }
             if(RussianWakeGate.DISMISS.equals(keyword)||RussianWakeGate.STANDBY.equals(keyword)){CallOffer.cancel(ctx);TelegramOffer.cancel(ctx);}
             if (standby && !RussianWakeGate.standbyAllows(keyword)) {
                 VoiceDiagnostics.record(session, VoiceDiagnostics.Event.HIT_STANDBY);
@@ -393,6 +396,7 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
                     markShadowDispatch(session, attempt); runSystemControl(rule,session);
                     return;
                 }
+                if (coreAlias) { markShadowDispatch(session, attempt); runDevice(keyword, null, session); return; }
                 if (RussianWakeGate.local(keyword)) {
                     if(rule!=null)L.i("CUSTOM_RULE_ACCEPTED action="+rule.action.name());
                     markShadowDispatch(session, attempt);
@@ -939,22 +943,26 @@ public final class WakeController implements AudioProbe.WakeListener, AudioState
             if(hasCommunication()){pauseForCommunication();return;}
             boolean ok=false;
             boolean offer=false;
-            if(RussianWakeGate.time(keyword)) {
+            var alias = CoreReadOnlyAliases.candidate(keyword);
+            if (alias != null && !CoreAliasAccess.permitted(ctx, keyword)) { reacquire(session); return; }
+            java.util.function.BooleanSupplier abortSpeech = () -> stopped.get() || hasCommunication()
+                    || (alias != null && DeviceActions.locked(ctx));
+            if(RussianWakeGate.time(keyword) || alias == CoreReadOnlyAliases.Intent.SHOW_TIME) {
                 java.time.LocalTime now=java.time.LocalTime.now();
                 lastLocalReport=ctx.getString(R.string.device_time,now.getHour(),now.getMinute());
                 if(feedback!=null) {
                     feedback.reportLocal(lastLocalReport);
-                    feedback.playTime(now.getHour(),now.getMinute(),()->stopped.get()||hasCommunication(),session);
+                    feedback.playTime(now.getHour(),now.getMinute(),abortSpeech,session);
                 }
                 ok=true;
-            } else if (RussianWakeGate.DATE.equals(keyword)) {
+            } else if (RussianWakeGate.DATE.equals(keyword) || alias == CoreReadOnlyAliases.Intent.SHOW_DATE) {
                 java.time.LocalDate today = java.time.LocalDate.now();
                 var format = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG)
                         .withLocale(ctx.getResources().getConfiguration().getLocales().get(0));
                 lastLocalReport = ctx.getString(R.string.device_date, today.format(format));
                 if (feedback != null) {
                     feedback.reportLocal(lastLocalReport);
-                    feedback.speakNeural(RussianSpeechText.date(today), () -> stopped.get() || hasCommunication(), session);
+                    feedback.speakNeural(RussianSpeechText.date(today), abortSpeech, session);
                 }
                 ok = true;
             } else {
