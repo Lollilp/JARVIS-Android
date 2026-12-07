@@ -171,7 +171,7 @@ final class RussianWakeEngine {
             }
             java.util.Set<String> tdPhrases=java.util.Collections.emptySet();String tdGrammar=GRAMMAR;
             boolean vocabularyFailed = false;
-            try{
+            if (BuildConfig.TELEGRAM_ENABLED) try{
                 com.sun.jna.Function find=com.sun.jna.NativeLibrary.getInstance("vosk").getFunction("vosk_model_find_word");
                 tdPhrases=TdHandsFree.supported(word->find.invokeInt(new Object[]{model.getPointer(),terminatedUtf8(word)})>0);
                 tdGrammar=tdGrammar(tdPhrases);
