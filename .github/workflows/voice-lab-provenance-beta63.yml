@@ -62,15 +62,34 @@ jobs:
           }
           print(json.dumps(result, indent=2))
           (root / "report" / "verification.json").write_text(json.dumps(result, indent=2) + "\n")
-          if not all(result.values()):
-              raise SystemExit("Provenance gate not satisfied; no synthesis or release")
+          # The retrained revision predates an added phoneme_counts metadata field.
+          # Keep the exact audition config, never silently substitute a different file.
+          later_config = "e4fb4ab60262d1ab802c8c39301976c4135e545bc834a33c6eedc1f764df3bd6"
+          original_card = "917110d5056810771fd3daea2644bbadf1341816b7631f2043b33be245903432"
+          selected = json.loads((a / (model + ".json")).read_text())
+          comparison = json.loads((b / (model + ".json")).read_text())
+          metadata_only = "phoneme_counts" in selected and "phoneme_counts" not in comparison
+          selected.pop("phoneme_counts", None)
+          checks = {
+              "selected_model_exact": result["audition_model_matches"],
+              "selected_config_exact": result["audition_config_matches"],
+              "same_retrained_weights": result["retrained_model_matches"],
+              "comparison_config_pinned": digest(b / (model + ".json")) == later_config,
+              "cards_pinned": digest(a / "MODEL_CARD") == original_card and digest(b / "MODEL_CARD") == original_card,
+              "rdh_both_cards": result["audition_card_rdh"] and result["retrained_card_rdh"],
+              "config_diff_only_phoneme_counts": metadata_only and selected == comparison,
+          }
+          print(json.dumps(checks, indent=2))
+          (root / "report" / "gate.json").write_text(json.dumps(checks, indent=2) + "\n")
+          if not all(checks.values()):
+              raise SystemExit("Selected voice provenance gate not satisfied")
           PY
       - name: Generate local research resource prototype after provenance gate
         shell: bash
         run: |
           set -euo pipefail
           python -m pip install piper-tts==1.8.0 onnxruntime==1.32.0
-          python tools/voice-lab/core_voice_pack.py --local-research --model-dir "$RUNNER_TEMP/denis-provenance/retrained" --out "$RUNNER_TEMP/denis-provenance/pack"
+          python tools/voice-lab/core_voice_pack.py --local-research --model-dir "$RUNNER_TEMP/denis-provenance/audition" --out "$RUNNER_TEMP/denis-provenance/pack"
           cp "$RUNNER_TEMP/denis-provenance/pack/manifest.json" "$RUNNER_TEMP/denis-provenance/report/resource-manifest.json"
       - name: Upload verification evidence only
         if: always()
