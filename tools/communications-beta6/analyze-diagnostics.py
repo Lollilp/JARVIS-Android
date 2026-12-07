@@ -51,7 +51,8 @@ def timing_entries(report):
         bounds = TIMING_BOUNDS_MS + (-2,)
         if (not samples or type(p50) is not int or type(p95) is not int
                 or p50 not in bounds or p95 not in bounds
-                or bounds.index(p50) > bounds.index(p95)):
+                or bounds.index(p50) > bounds.index(p95)
+                or (samples == 1 and p50 != p95)):
             raise ValueError("Invalid timing percentile summary")
         yield name, samples, p50, p95
 
@@ -103,7 +104,9 @@ def latest_reports(reports):
         if key in seen and seen[key] != canonical:
             raise ValueError("Conflicting snapshots at the same revision")
         seen[key] = canonical
-        histories.setdefault(series, {})[revision] = cumulative_counts(report)
+        histories.setdefault(series, {})[revision] = (
+            cumulative_counts(report),
+            {name: (samples, p50, p95) for name, samples, p50, p95 in timing_entries(report)})
         previous = latest.get(series)
         if previous is None or revision > previous["revision"]:
             latest[series] = report
@@ -111,11 +114,18 @@ def latest_reports(reports):
     # no newer revision may erase a recorded event or earlier safety evidence.
     for revisions in histories.values():
         previous = {}
+        previous_timing = {}
         for revision in sorted(revisions):
-            current = revisions[revision]
+            current, current_timing = revisions[revision]
             if any(current.get(key, 0) < value for key, value in previous.items()):
                 raise ValueError("Cumulative counter decreased within a series")
-            previous = current
+            # A fixed cumulative histogram cannot change its percentiles unless
+            # new samples have been added to that timing category.
+            for name, values in current_timing.items():
+                old = previous_timing.get(name)
+                if old is not None and old[0] == values[0] and old != values:
+                    raise ValueError("Timing percentiles changed without new samples")
+            previous, previous_timing = current, current_timing
     return list(latest.values())
 
 
@@ -399,6 +409,35 @@ def self_test():
                 pass
             else:
                 raise AssertionError("Timing sample count decreased")
+    # The producer only increments histogram bins. With one sample both ranks
+    # are identical; with unchanged sample count the histogram is unchanged.
+    fixed = dict(base, timing={"ASR_RESULT": measurement(4, 100, 200)})
+    next_sample = dict(fixed, revision=7, events=dict(fixed["events"], MIC_START=1),
+                       timing={"ASR_RESULT": measurement(5, 100, 200)})
+    for changed in (measurement(4, 50, 200), measurement(4, 100, 350),
+                    measurement(4, 100, -2)):
+        middle = dict(fixed, revision=3, timing={"ASR_RESULT": changed})
+        for order in permutations([fixed, middle, next_sample]):
+            try:
+                summarize(order)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Timing changed without new samples")
+    for p50, p95 in ((10, 25), (10, -2)):
+        try:
+            summarize([dict(base, timing={"ASR_RESULT": measurement(1, p50, p95)})])
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Conflicting single-sample percentiles accepted")
+    unchanged = dict(fixed, revision=3, events=dict(fixed["events"], MIC_START=1))
+    for order in permutations([fixed, unchanged, next_sample]):
+        assert summarize(order)["timing"]["ASR_RESULT"]["samples"] == 5
+    separate_fixed = dict(fixed, seriesId="timing-independent",
+                          timing={"ASR_RESULT": measurement(4, 50, 200)})
+    assert summarize([fixed, separate_fixed])["timing"]["ASR_RESULT"]["samples"] == 8
+    assert summarize([dict(base, timing={"ASR_RESULT": measurement(1, -2, -2)})])["timing"]["ASR_RESULT"]["samples"] == 1
     print("Self-test passed (synthetic data only)")
 
 
