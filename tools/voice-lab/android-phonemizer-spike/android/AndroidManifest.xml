@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.jarvis.c63phonemizer" android:versionCode="1" android:versionName="0.1-research">
+    <uses-sdk android:minSdkVersion="32" android:targetSdkVersion="36"/>
+    <application android:label="JARVIS C63 TTS Lab" android:allowBackup="false"
+        android:debuggable="true" android:usesCleartextTraffic="false" android:extractNativeLibs="true">
+        <activity android:name=".LabActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <service android:name=".ProbeService" android:process=":probe" android:exported="false"/>
+    </application>
+</manifest>
