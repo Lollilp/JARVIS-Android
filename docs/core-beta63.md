@@ -1,0 +1,9 @@
+# JARVIS Beta 6.3 — Voice Intelligence & Core Optimization
+
+Base: signed Beta 6.2 commit `bf735c6486a1157b979e5115833d7b22c8025d3c`. Telegram integration is paused, not deleted. Core profile defaults to `TELEGRAM_ENABLED=false`; explicit `-PjarvisTelegramEnabled=true` enables the legacy code paths for regression testing only. Retain stored preferences, command rules and TDLib vault; no migration or deletion. Generic Android application launching and phone calls are retained.
+
+## First implementation
+- Block TDLib authorization, message operations, hands-free arming/keep and Telegram chat opt-in in the default core profile. Skip TDLib command grammar setup in RussianWakeEngine. Hide Telegram controls, polling and specialized actions from the command editor. Keep source code and native dependency packaging for now.
+- Version 48 / 2.4-core-beta6.3-dev; diagnostic exports use the actual version name and include appVersionName, appVersionCode and telegramEnabled. No APK published. Package ID remains unchanged in this initial source checkpoint; decide on side-by-side installation before distribution.
+- Added CoreTelegramPauseTest. It and the full Gradle/Android suite are NOT run (local Gradle/SDK absent). Codex launcher/CLI unavailable. No manual CI or APK build. Existing Telegram regression tests must be run with explicit enabled profile; default-profile suite needs audit of assumptions and fixtures. Inspect remaining entry points and UI, command conflicts/import behavior, and verify no native TDLib client loads or background Telegram polling occurs on device. Native libraries still included in build configuration; size and memory savings not yet measured.
+- Night Shift work remains separate pending selective review and integration. Next: compile/test both profiles, validate resource use, compare local TTS and ASR on matched fixtures without changing authorization/gate rules. Keep Beta 6.2 available as control.
