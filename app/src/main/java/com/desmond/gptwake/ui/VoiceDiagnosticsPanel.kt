@@ -60,7 +60,7 @@ internal fun VoiceDiagnosticsEntry(russian: Boolean) {
             onClose = { open = false },
             onMarkTrial = { WakeService.controller()?.markVoiceDiagnosticTrial() },
             onShadowToggle = { WakeService.controller()?.setHybridShadow(it) },
-            onShadowExport = { export.launch("jarvis-beta6.1-voice.json") },
+            onShadowExport = { export.launch("jarvis-${com.desmond.gptwake.BuildConfig.VERSION_NAME}-voice.json") },
         )
     }
 }
