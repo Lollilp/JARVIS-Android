@@ -21,7 +21,7 @@ public class CoreAliasAccessTest {
         KeyguardManager kg = c.getSystemService(KeyguardManager.class);
         assertNotNull(kg);
         var lock = shadowOf(kg);
-        lock.setIsKeyguardLocked(false);
+        lock.setKeyguardLocked(false);
         lock.setIsDeviceLocked(false);
         var prefs = c.getSharedPreferences("custom_commands_v1", Context.MODE_PRIVATE);
         prefs.edit().clear().commit();
@@ -38,9 +38,9 @@ public class CoreAliasAccessTest {
         prefs.edit().putString("document", "{broken").commit();
         assertFalse(CoreAliasAccess.permitted(c, TIME));
         prefs.edit().clear().commit();
-        lock.setIsKeyguardLocked(true);
+        lock.setKeyguardLocked(true);
         assertFalse(CoreAliasAccess.permitted(c, TIME));
-        lock.setIsKeyguardLocked(false);
+        lock.setKeyguardLocked(false);
         lock.setIsDeviceLocked(true);
         assertFalse(CoreAliasAccess.permitted(c, DATE));
     }
