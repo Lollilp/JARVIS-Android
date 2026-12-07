@@ -112,15 +112,15 @@ public final class TdHandsFree {
         return s!=null&&s.chat!=0&&(s.phase==TdMessages.Phase.READY||s.phase==TdMessages.Phase.SENT||s.phase==TdMessages.Phase.FAILED);
     }
     static synchronized boolean arm(Context c,TdMessages.Snapshot s){
-        if(!unlocked(c)||!CommandStore.editable()||TdVoiceDraft.running()||!ready(s)||!same(s,TdAuthorization.INSTANCE.messages())||TdAuthorization.INSTANCE.state()!=TdAuthorization.State.READY)return false;
+        if(!BuildConfig.TELEGRAM_ENABLED||!unlocked(c)||!CommandStore.editable()||TdVoiceDraft.running()||!ready(s)||!same(s,TdAuthorization.INSTANCE.messages())||TdAuthorization.INSTANCE.state()!=TdAuthorization.State.READY)return false;
         end(c);received=0;segments.set(0);lastAsr="NONE";lastVoice.set(new VoiceStatus("NONE"));selectedChat=s.chat;armed=true;attached=false;handoffUntil=SystemClock.elapsedRealtime()+60000;status("STARTING");return true;
     }
     static synchronized boolean armInbox(Context c){
-        if(!unlocked(c)||!CommandStore.editable()||TdVoiceDraft.running()||TdAuthorization.INSTANCE.state()!=TdAuthorization.State.READY)return false;
+        if(!BuildConfig.TELEGRAM_ENABLED||!unlocked(c)||!CommandStore.editable()||TdVoiceDraft.running()||TdAuthorization.INSTANCE.state()!=TdAuthorization.State.READY)return false;
         end(c);received=0;segments.set(0);lastAsr="NONE";lastVoice.set(new VoiceStatus("NONE"));selectedChat=0;smartInbox=true;armed=true;attached=false;handoffUntil=SystemClock.elapsedRealtime()+60000;status("STARTING");return true;
     }
     static synchronized boolean keep(Context c){
-        if(!armed)return false;
+        if(!BuildConfig.TELEGRAM_ENABLED||!armed)return false;
         if(!unlocked(c)){end(c);status("LOCKED");return false;}
         if(WakeService.isForegroundNow()){attached=true;WakeController ctl=WakeService.controller();if(ctl!=null&&ctl.state()==WakeController.State.KWS_LISTENING)status("ACTIVE");return true;}
         if(!attached&&SystemClock.elapsedRealtime()<handoffUntil)return true;
@@ -132,7 +132,7 @@ public final class TdHandsFree {
     static boolean allowed(Context c, VoiceDiagnostics.Session diagnostics) {
         WakeController ctl=WakeService.controller();
         VoiceDiagnostics.Event outcome;
-        if (!armed) outcome = VoiceDiagnostics.Event.INBOX_DISABLED;
+        if (!BuildConfig.TELEGRAM_ENABLED || !armed) outcome = VoiceDiagnostics.Event.INBOX_DISABLED;
         else if (!unlocked(c)) outcome = VoiceDiagnostics.Event.INBOX_LOCKED;
         else if (!WakeService.isForegroundNow() || ctl == null) outcome = VoiceDiagnostics.Event.INBOX_SERVICE;
         else if (!ctl.callsAllowed()) outcome = VoiceDiagnostics.Event.INBOX_CONTROLLER;
