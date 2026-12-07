@@ -423,6 +423,34 @@ final class RussianWakeEngine {
             try{hit=alarms.match(free,decodeCommand(pcm,alarmGrammar,metrics));}
             catch(Exception|LinkageError err){alarmHealthy=false;L.i("ALARM_RULES_DISABLED decode="+err.getClass().getSimpleName());}
         }
+        // New read-only aliases use a separate grammar. Never modify the tested legacy grammar.
+        // Existing rules have priority, and even a disabled custom rule reserves its phrase.
+        if(hit==null && !otherCandidate && !commands.candidate(free)
+                && !timers.candidate(free) && !alarms.candidate(free)
+                && CoreAliasAccess.permitted(context, free)) {
+            try {
+                var find = com.sun.jna.NativeLibrary.getInstance("vosk").getFunction("vosk_model_find_word");
+                boolean known = true;
+                for (String word : free.split(" ")) {
+                    if (find.invokeInt(new Object[]{model.getPointer(), terminatedUtf8(word)}) <= 0) {
+                        known = false; break;
+                    }
+                }
+                if (known) {
+                    JSONArray grammar = new JSONArray(GRAMMAR);
+                    grammar.put(free);
+                    recordCurrent(metrics, GATE_CANDIDATE);
+                    String restricted = decodeCommand(pcm, grammar.toString(), metrics);
+                    if (CoreReadOnlyAliases.evaluate(true, BuildConfig.TELEGRAM_ENABLED, false,
+                            CoreAliasAccess.permitted(context, free), true, free, restricted) != null) hit = free;
+                    recordCurrent(metrics, hit == null ? GATE_MISMATCH : GATE_MATCH);
+                }
+            } catch(Exception | LinkageError failure) {
+                // No alias result on vocabulary or decoder failure. Never retry with a weaker gate.
+                hit = null;
+                L.i("CORE_ALIAS_REFUSED");
+            }
+        }
         if(hit==null&&inbox&&!otherCandidate&&!RussianWakeGate.allowed(free)&&!tdPhrases.contains(free)&&TdHandsFree.inboxReadCandidate(free)){
             inboxAttempt=true;TdHandsFree.asrStatus("INBOX_CHECK_CANDIDATE");
             try{
