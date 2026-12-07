@@ -13,9 +13,24 @@ def count(value, field):
     return value
 
 
+def cumulative_counts(report):
+    """All counters in these schema-3 fields belong to one cumulative session."""
+    counters = {}
+    for field in ("shadowActions", "shadowNetworkRequests", "droppedTraceEvents"):
+        counters[(field, "")] = count(report.get(field), field)
+    for field in ("events", "outcomes"):
+        values = report.get(field)
+        if not isinstance(values, dict):
+            raise ValueError("Missing event or outcome map")
+        for key, value in values.items():
+            counters[(field, key)] = count(value, field + " counter")
+    return counters
+
+
 def latest_reports(reports):
     latest = {}
     seen = {}
+    histories = {}
     for report in reports:
         if (not isinstance(report, dict) or type(report.get("schemaVersion")) is not int
                 or report["schemaVersion"] != 3):
@@ -31,9 +46,19 @@ def latest_reports(reports):
         if key in seen and seen[key] != canonical:
             raise ValueError("Conflicting snapshots at the same revision")
         seen[key] = canonical
+        histories.setdefault(series, {})[revision] = cumulative_counts(report)
         previous = latest.get(series)
         if previous is None or revision > previous["revision"]:
             latest[series] = report
+    # A reset opens a new seriesId. Within a series, omitted counters mean zero;
+    # no newer revision may erase a recorded event or earlier safety evidence.
+    for revisions in histories.values():
+        previous = {}
+        for revision in sorted(revisions):
+            current = revisions[revision]
+            if any(current.get(key, 0) < value for key, value in previous.items()):
+                raise ValueError("Cumulative counter decreased within a series")
+            previous = current
     return list(latest.values())
 
 
@@ -143,6 +168,27 @@ def self_test():
     else:
         raise AssertionError("Negative counter accepted")
     assert summarize([dict(base, shadowActions=1)])["warnings"]["shadow_side_effects"] == 1
+    # A newer valid snapshot must not hide malformed or decreasing counters.
+    for invalid in (dict(base, shadowActions=1), dict(base, shadowNetworkRequests=1),
+                    dict(base, droppedTraceEvents=4),
+                    dict(base, events={"TRIAL_MARKED": 2}),
+                    dict(base, outcomes={"segments/MARKED": 2}),
+                    dict(base, outcomes={"segments/MARKED": -1}),
+                    dict(base, events={"MIC_READ_ERROR": True})):
+        for order in permutations([invalid, newer]):
+            try:
+                summarize(order)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Invalid cumulative history accepted")
+    # Missing zero counters are fine, a new series can start from zero, and
+    # non-consecutive revisions need not contain every intermediate snapshot.
+    earlier = dict(base, events={"TRIAL_MARKED": 1, "MIC_READ_ERROR": 0})
+    later = dict(newer, revision=9)
+    reset = dict(base, seriesId="reset", events={}, outcomes={})
+    for order in permutations([earlier, later, reset]):
+        assert summarize(order)["totals"]["trials_marked"] == 1
     print("Self-test passed (synthetic data only)")
 
 
