@@ -242,7 +242,7 @@ private fun StatusCard(ui: WakeUiState, phrase: String, compact: Boolean, onTogg
         ) {
             Text("J.A.R.V.I.S.", style = MaterialTheme.typography.headlineMedium,
                 color = scheme.primary)
-            Text("2.4  •  COMMUNICATIONS", style = MaterialTheme.typography.labelMedium,
+            Text(if (com.desmond.gptwake.BuildConfig.TELEGRAM_ENABLED) "2.4  •  COMMUNICATIONS" else "2.4  •  CORE", style = MaterialTheme.typography.labelMedium,
                 color = scheme.onSurfaceVariant)
             ListeningIndicator(mode = mode, amplitude = { level },
                 modifier = Modifier.size(if (compact) 160.dp else 220.dp))
