@@ -68,6 +68,13 @@ public final class CoreAddressMemory {
         return CoreBatteryStatus.speech(level, read(context).form() != Form.NEUTRAL);
     }
 
+    static Form contextAddressForm(Context context) {
+        if (!enabled()) return Form.SIR;
+        Snapshot preference = read(context);
+        return preference.state() == State.SAVED && preference.form() == Form.NEUTRAL
+                ? Form.NEUTRAL : Form.SIR;
+    }
+
     private static Snapshot read(Context context) {
         var target = location(context);
         return target == null ? new Snapshot(State.UNAVAILABLE, null) : readAt(target);

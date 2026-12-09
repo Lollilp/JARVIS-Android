@@ -99,7 +99,9 @@ public final class WakeFeedback {
     }
 
     boolean speakContextQuestion(BooleanSupplier abort, Session session) {
-        return playNeural("Время или дату, сэр?", abort, session, true).outcome() == SOUND_DONE
+        String text = CoreAddressMemory.contextAddressForm(ctx) == CoreAddressMemory.Form.NEUTRAL
+                ? "Время или дату?" : "Время или дату, сэр?";
+        return playNeural(text, abort, session, true).outcome() == SOUND_DONE
                 && !abort.getAsBoolean();
     }
 

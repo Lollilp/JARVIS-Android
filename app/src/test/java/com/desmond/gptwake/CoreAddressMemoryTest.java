@@ -1,6 +1,9 @@
 package com.desmond.gptwake;
 
 import android.app.KeyguardManager;
+import android.app.NotificationManager;
+import android.content.Context;
+import android.media.AudioManager;
 import android.os.PowerManager;
 import android.os.UserManager;
 import androidx.activity.ComponentActivity;
@@ -73,6 +76,7 @@ public class CoreAddressMemoryTest {
         assertFalse(CoreAddressMemory.enabled());
         assertEquals(UNAVAILABLE, CoreAddressMemory.view(ui).state());
         assertEquals(CoreBatteryStatus.speech(21), CoreAddressMemory.batterySpeech(ui, 21));
+        assertEquals(SIR, CoreAddressMemory.contextAddressForm(ui));
         assertEquals(DENIED, CoreAddressMemory.save(ui, SIR));
         assertEquals(DENIED, CoreAddressMemory.clear(ui));
         verify(ui, never()).getNoBackupFilesDir();
@@ -83,6 +87,7 @@ public class CoreAddressMemoryTest {
         assumeTrue(BuildConfig.CORE_MEMORY);
         var first = newUi().activity();
         assertEquals(new CoreAddressMemory.Snapshot(DEFAULT, null), CoreAddressMemory.view(first));
+        assertEquals(SIR, CoreAddressMemory.contextAddressForm(first));
         assertEquals("Заряд батареи — двадцать один процент, сэр.", CoreAddressMemory.batterySpeech(first, 21));
         assertFalse(Files.exists(target));
         assertFalse(Files.exists(pending));
@@ -93,6 +98,7 @@ public class CoreAddressMemoryTest {
         var reopened = newUi().activity();
         assertNotSame(first, reopened);
         assertEquals(new CoreAddressMemory.Snapshot(SAVED, NEUTRAL), CoreAddressMemory.view(reopened));
+        assertEquals(NEUTRAL, CoreAddressMemory.contextAddressForm(reopened));
         assertEquals("Заряд батареи — двадцать один процент.", CoreAddressMemory.batterySpeech(reopened, 21));
         assertEquals("Заряд батареи — двадцать два процента.", CoreAddressMemory.batterySpeech(reopened, 22));
         assertEquals("Заряд батареи — одиннадцать процентов.", CoreAddressMemory.batterySpeech(reopened, 11));
@@ -100,10 +106,12 @@ public class CoreAddressMemoryTest {
 
         assertEquals(DONE, CoreAddressMemory.save(reopened, SIR));
         assertEquals(new CoreAddressMemory.Snapshot(SAVED, SIR), CoreAddressMemory.view(newUi().activity()));
+        assertEquals(SIR, CoreAddressMemory.contextAddressForm(reopened));
         assertArrayEquals(new byte[]{1, 1}, Files.readAllBytes(target));
         assertEquals(DONE, CoreAddressMemory.clear(reopened));
         var clean = newUi().activity();
         assertEquals(new CoreAddressMemory.Snapshot(DEFAULT, null), CoreAddressMemory.view(clean));
+        assertEquals(SIR, CoreAddressMemory.contextAddressForm(clean));
         assertEquals("Не удалось определить заряд батареи, сэр.", CoreAddressMemory.batterySpeech(clean, -1));
         assertFalse(Files.exists(target));
     }
@@ -114,6 +122,7 @@ public class CoreAddressMemoryTest {
         for (byte[] bad : new byte[][]{{}, {1}, {2, 2}, {1, 3}, {1, 2, 0}, new byte[1024]}) {
             Files.write(target, bad);
             assertEquals(new CoreAddressMemory.Snapshot(INVALID, null), CoreAddressMemory.view(ui));
+            assertEquals(SIR, CoreAddressMemory.contextAddressForm(ui));
             assertEquals(CoreBatteryStatus.speech(63), CoreAddressMemory.batterySpeech(ui, 63));
             assertArrayEquals(bad, Files.readAllBytes(target));
         }
@@ -126,6 +135,8 @@ public class CoreAddressMemoryTest {
         var ui = newUi();
         Files.write(target, new byte[]{1, 2});
         when(keyguard.isDeviceLocked()).thenReturn(true);
+        assertEquals(SIR, CoreAddressMemory.contextAddressForm(ui.activity()));
+        verify(ui.activity(), never()).getNoBackupFilesDir();
         assertDenied(ui.activity());
         when(keyguard.isDeviceLocked()).thenReturn(false);
         ui.lifecycle().setCurrentState(Lifecycle.State.STARTED);
@@ -144,6 +155,7 @@ public class CoreAddressMemoryTest {
         Files.write(target, new byte[]{1, 2});
         when(user.isUserUnlocked()).thenReturn(false);
         assertEquals(UNAVAILABLE, CoreAddressMemory.view(ui).state());
+        assertEquals(SIR, CoreAddressMemory.contextAddressForm(ui));
         assertEquals(CoreBatteryStatus.speech(21), CoreAddressMemory.batterySpeech(ui, 21));
         assertEquals(FAILED, CoreAddressMemory.save(ui, SIR));
         assertEquals(FAILED, CoreAddressMemory.clear(ui));
@@ -182,6 +194,37 @@ public class CoreAddressMemoryTest {
         assertEquals(2, checks.get());
         assertEquals(SIR, CoreAddressMemory.readAt(target).form());
         assertFalse(Files.exists(pending));
+    }
+
+    @Test public void contextQuestionUsesExistingNeuralSpeechWithCurrentPreference() throws Exception {
+        assumeTrue(BuildConfig.CORE_CONTEXT_DIALOGUE);
+        var activity = newUi().activity();
+        var application = RuntimeEnvironment.getApplication();
+        var audio = mock(AudioManager.class);
+        var notifications = mock(NotificationManager.class);
+        when(activity.getApplicationContext()).thenReturn(activity);
+        when(activity.getSharedPreferences("wake_feedback", Context.MODE_PRIVATE))
+                .thenReturn(application.getSharedPreferences("wake_feedback", Context.MODE_PRIVATE));
+        when(activity.getCacheDir()).thenReturn(application.getCacheDir());
+        when(activity.getSystemService(AudioManager.class)).thenReturn(audio);
+        when(activity.getSystemService(NotificationManager.class)).thenReturn(notifications);
+        when(audio.getRingerMode()).thenReturn(AudioManager.RINGER_MODE_NORMAL);
+        when(audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION)).thenReturn(1);
+        when(notifications.getCurrentInterruptionFilter()).thenReturn(NotificationManager.INTERRUPTION_FILTER_ALL);
+        Files.write(target, new byte[]{1, 2});
+        var feedback = new WakeFeedback(activity);
+        try (var neural = mockStatic(NeuralSpeech.class)) {
+            neural.when(() -> NeuralSpeech.available(activity)).thenReturn(true);
+            // A failed render must still fail the prompt, and allows inspection without playing any audio.
+            assertFalse(feedback.speakContextQuestion(() -> false, null));
+            String savedPrompt = BuildConfig.CORE_MEMORY ? "Время или дату?" : "Время или дату, сэр?";
+            neural.verify(() -> NeuralSpeech.render(eq(activity), eq(savedPrompt), any(), any(), isNull()));
+            neural.clearInvocations();
+            Files.delete(target);
+            assertFalse(feedback.speakContextQuestion(() -> false, null));
+            neural.verify(() -> NeuralSpeech.render(eq(activity), eq("Время или дату, сэр?"), any(), any(), isNull()));
+        }
+        if (!BuildConfig.CORE_MEMORY) verify(activity, never()).getNoBackupFilesDir();
     }
 
     private void assertDenied(ComponentActivity activity) throws Exception {
