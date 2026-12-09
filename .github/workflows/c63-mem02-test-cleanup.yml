@@ -1,0 +1,218 @@
+name: Core 6.3 MEM-02 test cleanup
+
+on:
+  push:
+    branches:
+      - codex/beta63-context-address-preference-test-cleanup
+
+permissions:
+  contents: read
+
+jobs:
+  verification:
+    name: MEM-02 Gradle matrix and Android Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify candidate, exact test patch, and protected inputs
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/c63-mem02-evidence"
+          mkdir -p "$evidence"
+          {
+            candidate=155015a64776b31d84daa5af665e2dcae90da1ff
+            base=dd868db182a2937c92ae5372dd65302e61646479
+            test "$GITHUB_REF" = refs/heads/codex/beta63-context-address-preference-test-cleanup
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            test "$(git rev-parse "$candidate^")" = "$base"
+            git merge-base --is-ancestor "$candidate" HEAD
+            git diff --check "$candidate" HEAD
+            git diff --name-only "$candidate" HEAD | diff -u <(printf '%s\n' \
+              .github/workflows/c63-mem02-test-cleanup.yml \
+              app/src/test/java/com/desmond/gptwake/MainActivityTest.kt \
+              app/src/test/java/com/desmond/gptwake/RussianGateOracleParityTest.java \
+              app/src/test/java/com/desmond/gptwake/ui/GptWakeScreenTest.kt) -
+            test "$(git diff --binary "$candidate" HEAD -- app/src/test | sha256sum | cut -d ' ' -f 1)" = \
+              cb507e9b70e4401916f78d9f20e1e055170dd1030dc4783b45162119bd686704
+            printf '%s\n' \
+              '82ee5cd099126d3b4b77c00f9cfa15cacc652cf300f89ad3c6bc783a84384ee5  hybrid-core/src/main/assets/hybrid-core/library-v7.jarlib' \
+              '994848008526a934dfb579ac773b00e5867929234852b061005d45aacaee9533  app/src/main/jniLibs/arm64-v8a/libonnxruntime.so' \
+              | sha256sum --check
+            git log -3 --format='%H %s'
+          } 2>&1 | tee "$evidence/preflight.log"
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK and verify Gradle task graph
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/c63-mem02-evidence"
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0" \
+            || sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0"
+          {
+            java -version
+            ./gradlew --version
+          } 2>&1 | tee "$evidence/tool-versions.log"
+          for profile in false-false false-true true-false true-true; do
+            ./gradlew --no-daemon --dry-run --max-workers=2 \
+              -PjarvisCoreAlpha=true -PjarvisCoreAlpha2=true -PjarvisCoreReadOnlyAliases=true \
+              -PjarvisCorePlanning=true -PjarvisCoreConfirmedAction=true -PjarvisCoreNaturalReadOnly=true \
+              -PjarvisCoreBatteryVoice=true -PjarvisCoreMemory="${profile%-*}" \
+              -PjarvisCoreContextDialogue="${profile#*-}" \
+              :app:testDebugUnitTest :hybrid-core:testDebugUnitTest \
+              :app:lintDebug :app:lintRelease :hybrid-core:lintDebug :hybrid-core:lintRelease \
+              2>&1 | tee "$evidence/plan-$profile.log"
+            if grep -Eq '^:.*:(assemble[^ ]*|package(Debug|Release)|install[^ ]*|uninstall[^ ]*|sign[^ ]*|validateSigning[^ ]*|bundle(Debug|Release)) ' \
+                "$evidence/plan-$profile.log"; then
+              echo "Unexpected APK, signing, or install task in profile $profile" >&2
+              exit 1
+            fi
+          done
+
+      - name: Prepare pinned TDLib, OpenSSL, and Russian Vosk model
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/c63-mem02-evidence"
+          {
+            sudo apt-get update -qq
+            sudo apt-get install -y gperf php-cli ninja-build perl make espeak-ng ffmpeg
+            sdkmanager "ndk;28.2.13676358" "cmake;3.22.1" "platforms;android-34"
+            bash tools/build-tdlib-android.sh
+            java_input=app/build/generated/tdlib/java/org/drinkless/tdlib/JsonClient.java
+            test -s "$java_input"
+            printf '%s  %s\n' e92666f288e599d1c55bf5d24774f5e3e890b0999b0629931a7cf627a4323510 "$java_input" | sha256sum --check
+            test -s app/build/generated/tdlib/jniLibs/arm64-v8a/libtdjsonjava.so
+            cat tdlib-build-info.txt
+            model="$RUNNER_TEMP/vosk-model-small-ru-0.22.zip"
+            mkdir -p "$RUNNER_TEMP/ru-model" app/src/main/assets/ru-vosk
+            curl --fail --location --retry 3 --max-time 180 \
+              https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip -o "$model"
+            printf '%s  %s\n' 961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4 "$model" \
+              | sha256sum --check
+            unzip -q "$model" -d "$RUNNER_TEMP/ru-model"
+            cp -a "$RUNNER_TEMP/ru-model/vosk-model-small-ru-0.22/." app/src/main/assets/ru-vosk/
+            test -s app/src/main/assets/ru-vosk/am/final.mdl
+            test -s app/src/main/assets/ru-vosk/graph/HCLr.fst
+          } 2>&1 | tee "$evidence/native-inputs.log"
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+
+      - name: Prepare verified Japanese models and generated voice fixtures
+        id: fixtures
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/c63-mem02-evidence"
+          {
+            python -m pip install -r tools/requirements-voice-stability.txt
+            ./gradlew --no-daemon --max-workers=2 :app:prepareJapaneseModels
+            python tools/generate-jarvis-greeting.py
+            test -s app/src/main/res/raw/jarvis_greeting.wav
+            export CLOCK_VOICE_DIR="$RUNNER_TEMP/clock-voice"
+            mkdir -p "$CLOCK_VOICE_DIR"
+            revision="$(python -c 'import json; print(json.load(open("tools/fixtures/russian/manifest.json"))["piper_voice_revision"])')"
+            for ext in onnx onnx.json; do
+              file="ru_RU-dmitri-medium.$ext"
+              curl --fail --location --retry 3 --max-time 180 \
+                "https://huggingface.co/rhasspy/piper-voices/resolve/$revision/ru/ru_RU/dmitri/medium/$file" \
+                -o "$CLOCK_VOICE_DIR/$file"
+            done
+            python tools/generate-clock-voice.py
+            python tools/generate-inbox-voice.py
+            test -s app/build/generated/tdlib/assets/inbox-voice/arrival.pcm
+            test "$(find app/src/main/res/raw -name 'clock_*.wav' | wc -l)" -eq 84
+          } 2>&1 | tee "$evidence/voice-inputs.log"
+
+      - name: Run the full unit-test suite for all four flag profiles
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/c63-mem02-evidence"
+          result=0
+          for profile in false-false false-true true-false true-true; do
+            output="$evidence/unit-$profile"
+            mkdir -p "$output"
+            rm -rf app/build/test-results/testDebugUnitTest
+            status=0
+            ./gradlew --no-daemon --max-workers=2 --no-build-cache \
+              -PjarvisCoreAlpha=true -PjarvisCoreAlpha2=true -PjarvisCoreReadOnlyAliases=true \
+              -PjarvisCorePlanning=true -PjarvisCoreConfirmedAction=true -PjarvisCoreNaturalReadOnly=true \
+              -PjarvisCoreBatteryVoice=true -PjarvisCoreMemory="${profile%-*}" \
+              -PjarvisCoreContextDialogue="${profile#*-}" \
+              :app:testDebugUnitTest :hybrid-core:testDebugUnitTest --continue \
+              2>&1 | tee "$output/gradle.log" || status=$?
+            shopt -s nullglob
+            reports=(app/build/test-results/testDebugUnitTest/TEST-*.xml)
+            if (( ${#reports[@]} )); then
+              cp "${reports[@]}" "$output/"
+            else
+              echo "Missing app test XML for profile $profile" | tee -a "$output/gradle.log"
+              status=1
+            fi
+            printf '%s exit=%d\n' "$profile" "$status" | tee -a "$evidence/unit-status.txt"
+            if (( status != 0 )); then result=1; fi
+          done
+          exit "$result"
+
+      - name: Run Android Lint for both variants of both modules
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/c63-mem02-evidence"
+          status=0
+          ./gradlew --no-daemon --max-workers=2 --no-build-cache \
+            -PjarvisCoreAlpha=true -PjarvisCoreAlpha2=true -PjarvisCoreReadOnlyAliases=true \
+            -PjarvisCorePlanning=true -PjarvisCoreConfirmedAction=true -PjarvisCoreNaturalReadOnly=true \
+            -PjarvisCoreBatteryVoice=true -PjarvisCoreMemory=true -PjarvisCoreContextDialogue=true \
+            :app:lintDebug :app:lintRelease :hybrid-core:lintDebug :hybrid-core:lintRelease --continue \
+            2>&1 | tee "$evidence/lint.log" || status=$?
+          for module in app hybrid-core; do
+            mkdir -p "$evidence/lint-$module"
+            for variant in debug release; do
+              report="$module/build/reports/lint-results-$variant.xml"
+              if [[ -s "$report" ]]; then
+                cp "$report" "$evidence/lint-$module/."
+              else
+                printf 'Missing lint XML: %s\n' "$report" | tee -a "$evidence/lint.log"
+                status=1
+              fi
+            done
+          done
+          exit "$status"
+
+      - name: Check that no installable APK was generated
+        if: always()
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/c63-mem02-evidence"
+          mkdir -p "$evidence"
+          find app hybrid-core -type f -name '*.apk' -print | tee "$evidence/apk-check.log"
+          test ! -s "$evidence/apk-check.log"
+
+      - name: Upload XML results and build logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: c63-mem02-test-cleanup-evidence
+          path: |
+            ${{ runner.temp }}/c63-mem02-evidence/**/*.xml
+            ${{ runner.temp }}/c63-mem02-evidence/**/*.log
+            ${{ runner.temp }}/c63-mem02-evidence/unit-status.txt
+          if-no-files-found: error
+          retention-days: 14
