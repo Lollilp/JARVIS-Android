@@ -137,10 +137,18 @@ public class RussianGateOracleParityTest {
         var field = RussianWakeEngine.class.getDeclaredField("commandDecoder");
         field.setAccessible(true);
         field.set(engine, decoder);
-        var method = RussianWakeEngine.class.getDeclaredMethod("decodeRoutedCommand", short[].class,
-                VoiceDiagnostics.Operation.class, HybridShadow.Attempt.class);
+        var engineType = RussianWakeEngine.class;
+        var contextAttempt = Class.forName(engineType.getName() + "$ContextAttempt", false,
+                engineType.getClassLoader());
+        var method = engineType.getDeclaredMethod("decodeRoutedCommand", short[].class,
+                VoiceDiagnostics.Operation.class, HybridShadow.Attempt.class, contextAttempt);
         method.setAccessible(true);
-        return (String) method.invoke(engine, new short[0], null, shadow);
+        // This suite compares the standalone route. Context input is covered by CoreContextHostTest.
+        var recognition = method.invoke(engine, new short[0], null, shadow, null);
+        if (recognition == null) return null;
+        var legacy = method.getReturnType().getDeclaredMethod("legacy");
+        legacy.setAccessible(true);
+        return (String) legacy.invoke(recognition);
     }
 
     private static String classify(String hit) {

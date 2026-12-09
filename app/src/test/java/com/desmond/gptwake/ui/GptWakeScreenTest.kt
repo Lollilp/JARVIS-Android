@@ -9,6 +9,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import com.desmond.gptwake.R
 import com.desmond.gptwake.WakeLanguage
 import com.desmond.gptwake.WakeWordStore
 import com.desmond.gptwake.WakeWordTokenizer
@@ -121,7 +124,9 @@ class GptWakeScreenTest {
             assertEquals("もしもし", WakeWordStore.phrase(context))
             assertEquals("もしもし", WakeWordStore.read(context).japaneseReading)
         }
-        compose.onNodeWithText("Reset to default").performScrollTo().performClick()
+        val resetWakePhrase = hasText(context.getString(R.string.action_reset)) and
+            hasAnySibling(hasText(context.getString(R.string.action_apply)))
+        compose.onNode(resetWakePhrase).performScrollTo().performClick()
         compose.onNodeWithTag("wakeLanguage-zh-en").assertIsSelected()
         compose.onNodeWithText("Sensitivity").performScrollTo().assertIsDisplayed()
         compose.runOnIdle { assertEquals(WakeLanguage.ZH_EN, WakeWordStore.language(context)) }
