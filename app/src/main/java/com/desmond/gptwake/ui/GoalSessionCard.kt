@@ -29,9 +29,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.desmond.gptwake.CoreGoalSession
 import com.desmond.gptwake.CoreGoalSession.Goal
 import com.desmond.gptwake.CoreGoalSession.Question
+import com.desmond.gptwake.CoreGoalMemory
 import com.desmond.gptwake.CorePhonePlanning
 import com.desmond.gptwake.R
 import java.time.ZonedDateTime
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.delay
 
 /** Local planning only. This card never creates a confirmation or an executor. */
@@ -41,10 +43,12 @@ internal fun GoalSessionCard(activity: Activity) {
     var loaded by remember(activity) { mutableStateOf(false) }
     var resumed by remember(activity) { mutableStateOf(false) }
     var storageUnavailable by remember(activity) { mutableStateOf(false) }
+    val inputRevision = remember(activity) { AtomicLong() }
     val focused = LocalWindowInfo.current.isWindowFocused
 
     fun update(next: CoreGoalSession) {
         if (next === session || !CorePhonePlanning.goalSessionAvailable(activity)) return
+        inputRevision.incrementAndGet()
         storageUnavailable = !CorePhonePlanning.saveGoalSession(activity, next)
         session = next
     }
@@ -52,6 +56,7 @@ internal fun GoalSessionCard(activity: Activity) {
     LifecycleResumeEffect(activity) {
         resumed = true
         onPauseOrDispose {
+            inputRevision.incrementAndGet()
             resumed = false
             loaded = false
             session = session.suspend()
@@ -111,6 +116,13 @@ internal fun GoalSessionCard(activity: Activity) {
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                 )
+                if (CoreGoalMemory.enabled()) {
+                    GoalBatteryPreference(activity, session.minimum(), inputRevision) { minimum ->
+                        if (session.question() == Question.MINIMUM) {
+                            update(session.editMinimum(minimum.toString()))
+                        }
+                    }
+                }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(

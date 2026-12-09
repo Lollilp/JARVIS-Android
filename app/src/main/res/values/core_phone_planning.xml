@@ -34,4 +34,20 @@
     <string name="goal_session_stale">The previous snapshot is unavailable or stale. Refresh the plan to read the current time and battery level.</string>
     <string name="goal_session_next_step">Next step — %1$s</string>
     <string name="goal_session_storage_unavailable">The goal session could not be saved.</string>
+    <string name="goal_memory_value">Saved minimum: %1$d%%</string>
+    <string name="goal_memory_stale">The saved minimum of %1$d%% needs to be confirmed again.</string>
+    <string name="goal_memory_use">Use in this session</string>
+    <string name="goal_memory_manual">Enter manually</string>
+    <string name="goal_memory_remember">Remember for future sessions</string>
+    <string name="goal_memory_forget">Remove saved minimum</string>
+    <string name="goal_memory_confirm_save">Remember %1$d%% for preparing the phone for departure?</string>
+    <string name="goal_memory_confirm_replace">Replace the saved minimum of %1$d%% with %2$d%%?</string>
+    <string name="goal_memory_confirm_delete">Remove the saved minimum of %1$d%%?</string>
+    <string name="goal_memory_confirm">Confirm</string>
+    <string name="goal_memory_cancel">Cancel</string>
+    <string name="goal_memory_saved">Minimum saved for future sessions.</string>
+    <string name="goal_memory_deleted">Saved minimum removed.</string>
+    <string name="goal_memory_unchanged">The saved minimum is unchanged.</string>
+    <string name="goal_memory_changed">The saved minimum changed or the confirmation expired. Check it again.</string>
+    <string name="goal_memory_unavailable">Battery preference is unavailable.</string>
 </resources>

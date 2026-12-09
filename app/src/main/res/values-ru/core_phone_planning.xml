@@ -34,4 +34,20 @@
     <string name="goal_session_stale">Предыдущий снимок устарел или недоступен. Обновите план, чтобы проверить время и заряд.</string>
     <string name="goal_session_next_step">Следующий шаг — %1$s</string>
     <string name="goal_session_storage_unavailable">Не удалось сохранить сеанс цели.</string>
+    <string name="goal_memory_value">Сохранённый минимум — %1$d%%</string>
+    <string name="goal_memory_stale">Сохранённый минимум %1$d%% нужно подтвердить заново.</string>
+    <string name="goal_memory_use">Использовать в этом сеансе</string>
+    <string name="goal_memory_manual">Ввести вручную</string>
+    <string name="goal_memory_remember">Запомнить для будущих сеансов</string>
+    <string name="goal_memory_forget">Удалить сохранённый минимум</string>
+    <string name="goal_memory_confirm_save">Запомнить %1$d%% для подготовки телефона к выходу?</string>
+    <string name="goal_memory_confirm_replace">Заменить сохранённый минимум %1$d%% на %2$d%%?</string>
+    <string name="goal_memory_confirm_delete">Удалить сохранённый минимум %1$d%%?</string>
+    <string name="goal_memory_confirm">Подтвердить</string>
+    <string name="goal_memory_cancel">Отмена</string>
+    <string name="goal_memory_saved">Минимум сохранён для будущих сеансов.</string>
+    <string name="goal_memory_deleted">Сохранённый минимум удалён.</string>
+    <string name="goal_memory_unchanged">Сохранённый минимум остался прежним.</string>
+    <string name="goal_memory_changed">Сохранённое значение изменилось или срок подтверждения истёк. Проверьте значение ещё раз.</string>
+    <string name="goal_memory_unavailable">Настройка минимального заряда недоступна.</string>
 </resources>

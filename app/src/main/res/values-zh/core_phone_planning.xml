@@ -34,4 +34,20 @@
     <string name="goal_session_stale">上次的状态快照已过期或无法使用。请更新计划以读取当前时间和电量。</string>
     <string name="goal_session_next_step">下一步 — %1$s</string>
     <string name="goal_session_storage_unavailable">无法保存目标会话。</string>
+    <string name="goal_memory_value">已保存的最低电量：%1$d%%</string>
+    <string name="goal_memory_stale">请重新确认已保存的最低电量 %1$d%%。</string>
+    <string name="goal_memory_use">在本次会话中使用</string>
+    <string name="goal_memory_manual">手动输入</string>
+    <string name="goal_memory_remember">为以后记住此设置</string>
+    <string name="goal_memory_forget">删除已保存的最低电量</string>
+    <string name="goal_memory_confirm_save">将 %1$d%% 保存为出门前准备手机时的最低电量？</string>
+    <string name="goal_memory_confirm_replace">将已保存的最低电量从 %1$d%% 改为 %2$d%%？</string>
+    <string name="goal_memory_confirm_delete">删除已保存的最低电量 %1$d%%？</string>
+    <string name="goal_memory_confirm">确认</string>
+    <string name="goal_memory_cancel">取消</string>
+    <string name="goal_memory_saved">已保存最低电量，供以后使用。</string>
+    <string name="goal_memory_deleted">已删除保存的最低电量。</string>
+    <string name="goal_memory_unchanged">已保存的最低电量保持不变。</string>
+    <string name="goal_memory_changed">保存值已更改或确认已过期。请再次核对。</string>
+    <string name="goal_memory_unavailable">最低电量设置不可用。</string>
 </resources>
