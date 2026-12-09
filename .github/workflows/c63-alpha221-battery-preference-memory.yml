@@ -1,0 +1,284 @@
+name: Core 6.3 Alpha2.2.1 Battery Preference Memory lab
+run-name: Alpha2.2.1 Battery Preference Memory regression, Lint and ARM64 debug
+
+on:
+  push:
+    branches: [codex/beta63-alpha221-battery-preference-memory]
+    paths: [.github/workflows/c63-alpha221-battery-preference-memory.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  verification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SOURCE_SHA: 20a756981243a2b9a69071b269eda467090a94c2
+      SOURCE_BASE: 32a28c98c548ccbea84d2575f8bfbe43372dc137
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify workflow commit and check out the exact application source
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/c63-alpha221-evidence"
+          mkdir -p "$evidence"
+          {
+            test "$GITHUB_REF" = refs/heads/codex/beta63-alpha221-battery-preference-memory
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            test "$(git rev-parse HEAD^)" = "$SOURCE_SHA"
+            test "$(git rev-parse "$SOURCE_SHA^^")" = "$SOURCE_BASE"
+            test "$(git diff --name-status "$SOURCE_SHA" "$GITHUB_SHA")" = \
+              "$(printf 'A\t.github/workflows/c63-alpha221-battery-preference-memory.yml')"
+            git diff --check "$SOURCE_BASE" "$SOURCE_SHA"
+            test "$(git diff --binary "$SOURCE_BASE" "$SOURCE_SHA" | sha256sum | cut -d ' ' -f 1)" = \
+              10bbd3bb3b24ad9530add91075a69f26d6666a6dc17a46704d69169511a4e09b
+            # An Alpha2.1 draft and address file are read with the identical code and schema.
+            git diff --exit-code "$SOURCE_BASE" "$SOURCE_SHA" -- \
+              app/src/main/AndroidManifest.xml app/src/main/assets app/src/main/jniLibs app/libs hybrid-core \
+              app/src/main/java/com/desmond/gptwake/{CoreGoalSession,CorePhonePlanning,CoreAddressMemory,DeparturePlanner,WakeFeedback,WakeController}.java
+            printf '%s\n' 'Goal Session v1, address memory and protected routes match Alpha2.1.' \
+              | tee "$evidence/compatibility.txt"
+            git switch --detach "$SOURCE_SHA"
+            test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+            test -z "$(git status --porcelain)"
+            printf '%s\n' \
+              '82ee5cd099126d3b4b77c00f9cfa15cacc652cf300f89ad3c6bc783a84384ee5  hybrid-core/src/main/assets/hybrid-core/library-v7.jarlib' \
+              '994848008526a934dfb579ac773b00e5867929234852b061005d45aacaee9533  app/src/main/jniLibs/arm64-v8a/libonnxruntime.so' \
+              | sha256sum --check
+            printf 'source=%s\nworkflow=%s\nbase=%s\n' "$SOURCE_SHA" "$GITHUB_SHA" "$SOURCE_BASE"
+          } 2>&1 | tee "$evidence/preflight.log"
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK and record tool versions
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/c63-alpha221-evidence"
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0" \
+            || sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0"
+          {
+            java -version
+            ./gradlew --version
+          } 2>&1 | tee "$evidence/tool-versions.log"
+      - name: Prepare pinned TDLib, OpenSSL, and Russian Vosk model
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/c63-alpha221-evidence"
+          {
+            sudo apt-get update -qq
+            sudo apt-get install -y gperf php-cli ninja-build perl make espeak-ng ffmpeg
+            sdkmanager "ndk;28.2.13676358" "cmake;3.22.1" "platforms;android-34"
+            bash tools/build-tdlib-android.sh
+            java_input=app/build/generated/tdlib/java/org/drinkless/tdlib/JsonClient.java
+            test -s "$java_input"
+            printf '%s  %s\n' e92666f288e599d1c55bf5d24774f5e3e890b0999b0629931a7cf627a4323510 "$java_input" | sha256sum --check
+            test -s app/build/generated/tdlib/jniLibs/arm64-v8a/libtdjsonjava.so
+            cat tdlib-build-info.txt
+            model="$RUNNER_TEMP/vosk-model-small-ru-0.22.zip"
+            mkdir -p "$RUNNER_TEMP/ru-model" app/src/main/assets/ru-vosk
+            curl --fail --location --retry 3 --max-time 180 \
+              https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip -o "$model"
+            printf '%s  %s\n' 961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4 "$model" \
+              | sha256sum --check
+            unzip -q "$model" -d "$RUNNER_TEMP/ru-model"
+            cp -a "$RUNNER_TEMP/ru-model/vosk-model-small-ru-0.22/." app/src/main/assets/ru-vosk/
+            test -s app/src/main/assets/ru-vosk/am/final.mdl
+            test -s app/src/main/assets/ru-vosk/graph/HCLr.fst
+          } 2>&1 | tee "$evidence/native-inputs.log"
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+
+      - name: Prepare verified Japanese models and generated voice fixtures
+        id: fixtures
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/c63-alpha221-evidence"
+          {
+            python -m pip install -r tools/requirements-voice-stability.txt
+            ./gradlew --no-daemon --max-workers=2 :app:prepareJapaneseModels
+            python tools/generate-jarvis-greeting.py
+            test -s app/src/main/res/raw/jarvis_greeting.wav
+            export CLOCK_VOICE_DIR="$RUNNER_TEMP/clock-voice"
+            mkdir -p "$CLOCK_VOICE_DIR"
+            revision="$(python -c 'import json; print(json.load(open("tools/fixtures/russian/manifest.json"))["piper_voice_revision"])')"
+            for ext in onnx onnx.json; do
+              file="ru_RU-dmitri-medium.$ext"
+              curl --fail --location --retry 3 --max-time 180 \
+                "https://huggingface.co/rhasspy/piper-voices/resolve/$revision/ru/ru_RU/dmitri/medium/$file" \
+                -o "$CLOCK_VOICE_DIR/$file"
+            done
+            python tools/generate-clock-voice.py
+            python tools/generate-inbox-voice.py
+            test -s app/build/generated/tdlib/assets/inbox-voice/arrival.pcm
+            test "$(find app/src/main/res/raw -name 'clock_*.wav' | wc -l)" -eq 84
+          } 2>&1 | tee "$evidence/voice-inputs.log"
+
+
+      - name: Create a Gradle entry point for the three profiles
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/c63-alpha221-gradle.sh" <<'WRAPPER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          goal="$1"
+          preference="$2"
+          shift 2
+          exec ./gradlew --no-daemon --max-workers=2 --no-build-cache \
+            -PjarvisTelegramEnabled=false -PjarvisCoreAlpha=true -PjarvisCoreAlpha2=true \
+            -PjarvisCoreReadOnlyAliases=true -PjarvisCorePlanning=true -PjarvisCoreConfirmedAction=true \
+            -PjarvisCoreNaturalReadOnly=true -PjarvisCoreBatteryVoice=true -PjarvisCoreMemory=true \
+            -PjarvisCoreContextDialogue=true -PjarvisCoreGoalSession="$goal" \
+            -PjarvisCoreMemoryIntegration="$preference" "$@"
+          WRAPPER
+
+      - name: Run unfiltered Gradle suites with Goal Session and preference profiles
+        id: regression
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/c63-alpha221-evidence"
+          command="$RUNNER_TEMP/c63-alpha221-gradle.sh"
+          failed=0
+          for profile in goal-off preference-off preference-on; do
+            goal=true
+            preference=false
+            if [[ "$profile" = goal-off ]]; then goal=false; fi
+            if [[ "$profile" = preference-on ]]; then preference=true; fi
+            output="$evidence/tests-$profile"
+            mkdir -p "$output"
+            rm -rf app/build/test-results/testDebugUnitTest hybrid-core/build/test-results/testDebugUnitTest
+            status=0
+            bash "$command" "$goal" "$preference" :app:testDebugUnitTest :hybrid-core:testDebugUnitTest --continue \
+              2>&1 | tee "$output/gradle.log" || status=$?
+            shopt -s nullglob
+            reports=(app/build/test-results/testDebugUnitTest/TEST-*.xml)
+            if (( ${#reports[@]} )); then
+              cp "${reports[@]}" "$output/"
+            else
+              echo "Missing app JUnit XML for $profile" >&2
+              status=1
+            fi
+            for suite in CoreGoalSessionTest CoreGoalMemoryTest CorePhonePlanningTest CoreAddressMemoryTest; do
+              if [[ ! -s "$output/TEST-com.desmond.gptwake.$suite.xml" ]]; then
+                echo "Missing $suite for $profile" >&2
+                status=1
+              fi
+            done
+            config=app/build/generated/source/buildConfig/debug/com/desmond/gptwake/BuildConfig.java
+            if ! grep -F "CORE_GOAL_SESSION = $goal;" "$config" \
+              || ! grep -F "CORE_MEMORY_INTEGRATION = $preference;" "$config" \
+              || ! grep -F 'CORE_MEMORY = true;' "$config" \
+              || ! grep -F 'TELEGRAM_ENABLED = false;' "$config"; then
+              status=1
+            fi
+            printf 'profile=%s goal=%s preference=%s gradle_exit=%s\n' \
+              "$profile" "$goal" "$preference" "$status" | tee -a "$evidence/test-status.txt"
+            if (( status != 0 )); then failed=1; fi
+          done
+          exit "$failed"
+
+      - name: Run Android Lint on debug and release for both modules
+        id: lint
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' && steps.regression.outcome != 'skipped' }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/c63-alpha221-evidence"
+          status=0
+          bash "$RUNNER_TEMP/c63-alpha221-gradle.sh" true true \
+            :app:lintDebug :app:lintRelease :hybrid-core:lintDebug :hybrid-core:lintRelease --continue \
+            2>&1 | tee "$evidence/lint.log" || status=$?
+          for module in app hybrid-core; do
+            for variant in debug release; do
+              report="$module/build/reports/lint-results-$variant.xml"
+              if [[ -s "$report" ]]; then
+                cp "$report" "$evidence/lint-$module-$variant.xml"
+              else
+                echo "Missing Lint XML for $module/$variant" >&2
+                status=1
+              fi
+            done
+          done
+          exit "$status"
+
+      - name: Build and verify one debug APK from the pinned source
+        if: ${{ success() && steps.regression.outcome == 'success' && steps.lint.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/c63-alpha221-evidence"
+          {
+            test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+            test -z "$(git diff --name-only "$SOURCE_SHA" --)"
+            bash "$RUNNER_TEMP/c63-alpha221-gradle.sh" true true :app:assembleDebug
+            apk=app/build/outputs/apk/debug/app-debug.apk
+            test -s "$apk"
+            build_tools="$ANDROID_HOME/build-tools/37.0.0"
+            "$build_tools/apksigner" verify --verbose --print-certs "$apk" > "$evidence/apk-signature.txt"
+            "$build_tools/aapt2" dump badging "$apk" > "$evidence/apk-badging.txt"
+            "$build_tools/aapt2" dump permissions "$apk" > "$evidence/apk-permissions.txt"
+            grep -Fq "package: name='com.desmond.gptwake.jarvis24corebeta63alpha2.dev' versionCode='49' versionName='2.4-core-beta6.3-alpha2'" "$evidence/apk-badging.txt"
+            grep -Fxq 'application-debuggable' "$evidence/apk-badging.txt"
+            grep -Fxq "native-code: 'arm64-v8a'" "$evidence/apk-badging.txt"
+            "$build_tools/zipalign" -c -P 16 -v 4 "$apk" > "$evidence/apk-alignment.log"
+            grep -Fq 'CORE_GOAL_SESSION = true;' app/build/generated/source/buildConfig/debug/com/desmond/gptwake/BuildConfig.java
+            grep -Fq 'CORE_MEMORY_INTEGRATION = true;' app/build/generated/source/buildConfig/debug/com/desmond/gptwake/BuildConfig.java
+            grep -Fq 'TELEGRAM_ENABLED = false;' app/build/generated/source/buildConfig/debug/com/desmond/gptwake/BuildConfig.java
+            grep -Fq 'DENIS_RESEARCH_ENABLED = false;' app/build/generated/source/buildConfig/debug/com/desmond/gptwake/BuildConfig.java
+            python3 - "$apk" "$evidence/apk-libraries.txt" <<'PY'
+          import hashlib
+          import sys
+          from zipfile import ZipFile
+
+          expected = {
+              "lib/arm64-v8a/libonnxruntime.so": "994848008526a934dfb579ac773b00e5867929234852b061005d45aacaee9533",
+              "assets/hybrid-core/library-v7.jarlib": "82ee5cd099126d3b4b77c00f9cfa15cacc652cf300f89ad3c6bc783a84384ee5",
+          }
+          with ZipFile(sys.argv[1]) as apk, open(sys.argv[2], "w", encoding="ascii") as receipt:
+              names = apk.namelist()
+              if len(names) != len(set(names)):
+                  raise ValueError("Duplicate APK paths")
+              for path in sorted(names):
+                  if path not in expected and not path.startswith("lib/arm64-v8a/libsherpa-onnx"):
+                      continue
+                  with apk.open(path) as stream:
+                      digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                  if path in expected and expected[path] != digest:
+                      raise ValueError(f"Protected APK entry changed: {path}")
+                  print(f"{digest}  {path}", file=receipt)
+              if not expected.keys() <= set(names):
+                  raise ValueError("Missing ORT or signed V7")
+              sherpa = {"libsherpa-onnx-jni.so", "libsherpa-onnx-c-api.so", "libsherpa-onnx-cxx-api.so"}
+              if any(f"lib/arm64-v8a/{name}" not in names for name in sherpa):
+                  raise ValueError("Missing Sherpa native entry")
+          PY
+            sha256sum "$apk" | sed 's|app/build/outputs/apk/debug/app-debug.apk$|JARVIS-Core-6.3-Alpha2.2.1-Battery-Preference-Memory-debug.apk|' | tee "$evidence/SHA256SUMS.txt"
+            stat --printf='%s\n' "$apk" | tee "$evidence/apk-size.txt"
+          } 2>&1 | tee "$evidence/assemble-debug.log"
+
+      # C63-REL-01: evidence only. The public repository must not serve the lab APK.
+      - name: Upload verification evidence and APK metadata
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: c63-alpha221-battery-preference-memory-evidence
+          path: |
+            ${{ runner.temp }}/c63-alpha221-evidence/**/*.xml
+            ${{ runner.temp }}/c63-alpha221-evidence/**/*.log
+            ${{ runner.temp }}/c63-alpha221-evidence/*.txt
+          if-no-files-found: error
+          retention-days: 14
