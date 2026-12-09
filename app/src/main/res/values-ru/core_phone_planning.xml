@@ -27,4 +27,11 @@
     <string name="phone_plan_step_charge_if">При заряде ниже минимума подключите питание и повторно проверьте процент.</string>
     <string name="phone_plan_step_recheck">После зарядки повторно проверьте процент перед выходом.</string>
     <string name="phone_plan_step_confirm">Подтвердите готовность вручную, только если срок и минимальный заряд соблюдены.</string>
+    <string name="goal_session_begin">Начать работу над целью</string>
+    <string name="goal_session_ask_departure">Когда нужно выходить?</string>
+    <string name="goal_session_ask_minimum">Какой минимальный заряд нужен к выходу?</string>
+    <string name="goal_session_refresh">Обновить план</string>
+    <string name="goal_session_stale">Предыдущий снимок устарел или недоступен. Обновите план, чтобы проверить время и заряд.</string>
+    <string name="goal_session_next_step">Следующий шаг — %1$s</string>
+    <string name="goal_session_storage_unavailable">Не удалось сохранить сеанс цели.</string>
 </resources>

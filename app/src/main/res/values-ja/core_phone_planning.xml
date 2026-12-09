@@ -27,4 +27,11 @@
     <string name="phone_plan_step_charge_if">最低値を下回っていれば充電器を接続し、残量を再確認してください。</string>
     <string name="phone_plan_step_recheck">充電後、出発前に残量を再確認してください。</string>
     <string name="phone_plan_step_confirm">時刻と最低残量の条件を満たす場合に限り、準備完了をご自身で確認してください。</string>
+    <string name="goal_session_begin">目標セッションを開始</string>
+    <string name="goal_session_ask_departure">何時に出発しますか？</string>
+    <string name="goal_session_ask_minimum">出発時に必要な最低バッテリー残量は何％ですか？</string>
+    <string name="goal_session_refresh">プランを更新</string>
+    <string name="goal_session_stale">前回の測定値が古いか、利用できません。現在の時刻とバッテリー残量を確認するには、プランを更新してください。</string>
+    <string name="goal_session_next_step">次のステップ — %1$s</string>
+    <string name="goal_session_storage_unavailable">目標セッションを保存できませんでした。</string>
 </resources>

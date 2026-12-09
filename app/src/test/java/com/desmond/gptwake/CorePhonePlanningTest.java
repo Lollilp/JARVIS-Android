@@ -1,6 +1,8 @@
 package com.desmond.gptwake;
 
 import android.app.KeyguardManager;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.BatteryManager;
 import android.os.PowerManager;
 import androidx.activity.ComponentActivity;
@@ -20,6 +22,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
 import static com.desmond.gptwake.DeparturePlanner.InputError.*;
@@ -133,5 +136,64 @@ public class CorePhonePlanningTest {
         var plan = CorePhonePlanning.capture("2026-12-07 17:45", "60", CLOCK, () -> true, () -> OptionalInt.of(80));
         assertEquals(ZonedDateTime.now(CLOCK), plan.plan().capturedAt());
         assertEquals(List.of(EXPIRED), plan.plan().warnings());
+    }
+
+    @Test public void disabledGoalSessionDoesNotReadStorageOrBattery() {
+        assumeFalse(CorePhonePlanning.goalSessionEnabled());
+        var empty = CoreGoalSession.empty();
+        assertEquals(CoreGoalSession.Question.GOAL, CorePhonePlanning.restoreGoalSession(activity).question());
+        assertFalse(CorePhonePlanning.saveGoalSession(activity, empty));
+        assertSame(empty, CorePhonePlanning.requestGoalPlan(activity, empty));
+        verifyNoInteractions(activity, battery);
+    }
+
+    private SharedPreferences goalStore() {
+        var store = RuntimeEnvironment.getApplication().getSharedPreferences("core_goal_session", Context.MODE_PRIVATE);
+        assertTrue(store.edit().clear().commit());
+        when(activity.getSharedPreferences("core_goal_session", Context.MODE_PRIVATE)).thenReturn(store);
+        return store;
+    }
+
+    @Test public void goalDraftRestoresWithoutReadingBatteryAndCancelClearsStoredState() {
+        assumeTrue(CorePhonePlanning.goalSessionEnabled());
+        var store = goalStore();
+        when(battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)).thenReturn(20, 75);
+        var draft = CoreGoalSession.start(CoreGoalSession.Goal.PREPARE_PHONE)
+                .editDeparture(tomorrow()).editMinimum("60");
+        assertTrue(CorePhonePlanning.saveGoalSession(activity, draft));
+        assertEquals("60", CorePhonePlanning.restoreGoalSession(activity).minimum());
+        verifyNoInteractions(battery);
+
+        var planned = CorePhonePlanning.requestGoalPlan(activity, draft);
+        assertEquals(OptionalInt.of(20), planned.result().plan().observedCharge());
+        assertTrue(CorePhonePlanning.saveGoalSession(activity, planned));
+        var restored = CorePhonePlanning.restoreGoalSession(activity);
+        assertNull(restored.result());
+        assertTrue(restored.refreshRequired());
+        verify(battery, times(1)).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+        var refreshed = CorePhonePlanning.requestGoalPlan(activity, restored);
+        assertEquals(OptionalInt.of(75), refreshed.result().plan().observedCharge());
+        verify(battery, times(2)).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+
+        assertTrue(CorePhonePlanning.saveGoalSession(activity, CoreGoalSession.empty()));
+        assertFalse(store.contains("draft"));
+        assertEquals(CoreGoalSession.Question.GOAL, CorePhonePlanning.restoreGoalSession(activity).question());
+        verify(activity, never()).startActivity(any(android.content.Intent.class));
+        verifyNoMoreInteractions(battery);
+    }
+
+    @Test public void lockedGoalCannotRestoreWriteOrRefresh() {
+        assumeTrue(CorePhonePlanning.goalSessionEnabled());
+        var store = goalStore();
+        var draft = CoreGoalSession.start(CoreGoalSession.Goal.PREPARE_PHONE)
+                .editDeparture(tomorrow()).editMinimum("60");
+        assertTrue(CorePhonePlanning.saveGoalSession(activity, draft));
+        var saved = store.getString("draft", null);
+        when(keyguard.isDeviceLocked()).thenReturn(true);
+        assertEquals(CoreGoalSession.Question.GOAL, CorePhonePlanning.restoreGoalSession(activity).question());
+        assertFalse(CorePhonePlanning.saveGoalSession(activity, CoreGoalSession.empty()));
+        assertNull(CorePhonePlanning.requestGoalPlan(activity, draft).result());
+        assertEquals(saved, store.getString("draft", null));
+        verifyNoInteractions(battery);
     }
 }

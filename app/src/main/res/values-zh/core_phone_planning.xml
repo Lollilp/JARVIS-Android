@@ -27,4 +27,11 @@
     <string name="phone_plan_step_charge_if">如果电量低于最低要求，请连接充电器并再次查看电量。</string>
     <string name="phone_plan_step_recheck">充电后，在出发前再次查看电量。</string>
     <string name="phone_plan_step_confirm">仅在时间和最低电量均符合要求时，自行确认手机已经准备好。</string>
+    <string name="goal_session_begin">开始目标会话</string>
+    <string name="goal_session_ask_departure">您需要什么时候出发？</string>
+    <string name="goal_session_ask_minimum">出发时至少需要多少电量？</string>
+    <string name="goal_session_refresh">更新计划</string>
+    <string name="goal_session_stale">上次的状态快照已过期或无法使用。请更新计划以读取当前时间和电量。</string>
+    <string name="goal_session_next_step">下一步 — %1$s</string>
+    <string name="goal_session_storage_unavailable">无法保存目标会话。</string>
 </resources>

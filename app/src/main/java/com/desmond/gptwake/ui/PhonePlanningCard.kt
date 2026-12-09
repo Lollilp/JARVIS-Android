@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.desmond.gptwake.CoreConfirmedAction
 import com.desmond.gptwake.CoreConfirmedAction.Outcome
 import com.desmond.gptwake.CoreConfirmedAction.Proposal
+import com.desmond.gptwake.CorePhonePlanning
 import com.desmond.gptwake.CorePhonePlanning.Draft
 import com.desmond.gptwake.DeparturePlanner
 import com.desmond.gptwake.DeparturePlanner.InputError
@@ -48,6 +49,10 @@ private val snapshotFormat = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss xx
 
 @Composable
 internal fun PhonePlanningCard(activity: Activity, listening: Boolean) {
+    if (CorePhonePlanning.goalSessionEnabled()) {
+        GoalSessionCard(activity)
+        return
+    }
     var draft by remember(activity, listening) { mutableStateOf(Draft.empty()) }
     val action = remember(activity, listening) {
         if (CoreConfirmedAction.enabled()) CoreConfirmedAction(activity) else null
@@ -177,13 +182,7 @@ internal fun PhonePlanningCard(activity: Activity, listening: Boolean) {
                         }
                     }
                 } else {
-                    val error = when (result.error()) {
-                        InputError.DEADLINE -> R.string.phone_plan_bad_deadline
-                        InputError.NON_UNIQUE_DEADLINE -> R.string.phone_plan_non_unique_deadline
-                        InputError.MINIMUM -> R.string.phone_plan_bad_minimum
-                        InputError.UNAVAILABLE, null -> R.string.phone_plan_unavailable
-                    }
-                    Text(stringResource(error), color = MaterialTheme.colorScheme.error)
+                    PlanError(result.error())
                 }
             }
             if (focused) actionOutcome?.let { ActionStatus(it) }
@@ -218,7 +217,28 @@ private fun ActionStatus(outcome: Outcome) {
 }
 
 @Composable
-private fun PlanPreview(plan: DeparturePlanner.Plan) {
+internal fun PlanError(error: InputError?) {
+    val label = when (error) {
+        InputError.DEADLINE -> R.string.phone_plan_bad_deadline
+        InputError.NON_UNIQUE_DEADLINE -> R.string.phone_plan_non_unique_deadline
+        InputError.MINIMUM -> R.string.phone_plan_bad_minimum
+        InputError.UNAVAILABLE, null -> R.string.phone_plan_unavailable
+    }
+    Text(stringResource(label), color = MaterialTheme.colorScheme.error)
+}
+
+internal fun planStepLabel(step: Step): Int = when (step) {
+    Step.REVIEW_DEADLINE -> R.string.phone_plan_step_deadline
+    Step.REVISE_DEADLINE -> R.string.phone_plan_step_revise
+    Step.CHECK_CHARGE -> R.string.phone_plan_step_check
+    Step.CHARGE -> R.string.phone_plan_step_charge
+    Step.CHARGE_IF_BELOW -> R.string.phone_plan_step_charge_if
+    Step.RECHECK_CHARGE -> R.string.phone_plan_step_recheck
+    Step.CONFIRM_MANUALLY -> R.string.phone_plan_step_confirm
+}
+
+@Composable
+internal fun PlanPreview(plan: DeparturePlanner.Plan) {
     Text(stringResource(R.string.phone_plan_proposal), style = MaterialTheme.typography.titleSmall)
     Text(stringResource(R.string.phone_plan_snapshot, snapshotFormat.format(plan.capturedAt())))
     Text(stringResource(R.string.phone_plan_departure_value, snapshotFormat.format(plan.departure())))
@@ -236,16 +256,7 @@ private fun PlanPreview(plan: DeparturePlanner.Plan) {
         Text(message, color = MaterialTheme.colorScheme.error)
     }
     for ((index, step) in plan.steps().withIndex()) {
-        val label = when (step) {
-            Step.REVIEW_DEADLINE -> R.string.phone_plan_step_deadline
-            Step.REVISE_DEADLINE -> R.string.phone_plan_step_revise
-            Step.CHECK_CHARGE -> R.string.phone_plan_step_check
-            Step.CHARGE -> R.string.phone_plan_step_charge
-            Step.CHARGE_IF_BELOW -> R.string.phone_plan_step_charge_if
-            Step.RECHECK_CHARGE -> R.string.phone_plan_step_recheck
-            Step.CONFIRM_MANUALLY -> R.string.phone_plan_step_confirm
-            null -> continue
-        }
-        Text(stringResource(R.string.phone_plan_step_number, index + 1, stringResource(label)))
+        if (step == null) continue
+        Text(stringResource(R.string.phone_plan_step_number, index + 1, stringResource(planStepLabel(step))))
     }
 }

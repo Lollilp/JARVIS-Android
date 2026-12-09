@@ -1,8 +1,10 @@
 package com.desmond.gptwake;
 
 import android.app.Activity;
+import android.content.Context;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleOwner;
 import java.time.Clock;
@@ -11,8 +13,11 @@ import java.util.OptionalInt;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
-/** UI-only entry point for one local snapshot. No scheduler, storage or executor. */
+/** UI-only access to local planning snapshots and the optional saved goal draft. */
 public final class CorePhonePlanning {
+    private static final String GOAL_STORE = "core_goal_session";
+    private static final String GOAL_DRAFT = "draft";
+
     public record Result(DeparturePlanner.Plan plan, DeparturePlanner.InputError error) {}
     public record Draft(String departure, String minimum, Result result) {
         public static Draft empty() { return new Draft("", "", null); }
@@ -27,6 +32,44 @@ public final class CorePhonePlanning {
 
     public static boolean enabled() {
         return BuildConfig.CORE_PLANNING && !BuildConfig.TELEGRAM_ENABLED;
+    }
+
+    public static boolean goalSessionEnabled() {
+        return BuildConfig.CORE_GOAL_SESSION && enabled();
+    }
+
+    public static boolean goalSessionAvailable(Activity activity) {
+        return goalSessionEnabled() && mayCapture(activity);
+    }
+
+    public static CoreGoalSession restoreGoalSession(Activity activity) {
+        if (!goalSessionAvailable(activity)) return CoreGoalSession.empty();
+        try {
+            var store = activity.getSharedPreferences(GOAL_STORE, Context.MODE_PRIVATE);
+            return CoreGoalSession.restore(store.getString(GOAL_DRAFT, null));
+        } catch (RuntimeException unavailable) {
+            return CoreGoalSession.empty();
+        }
+    }
+
+    public static boolean saveGoalSession(Activity activity, CoreGoalSession session) {
+        if (!goalSessionAvailable(activity)) return false;
+        try {
+            var edit = activity.getSharedPreferences(GOAL_STORE, Context.MODE_PRIVATE).edit();
+            String encoded = session.save();
+            if (encoded == null) edit.remove(GOAL_DRAFT);
+            else edit.putString(GOAL_DRAFT, encoded);
+            edit.apply();
+            return true;
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    public static CoreGoalSession requestGoalPlan(Activity activity, CoreGoalSession session) {
+        if (!goalSessionAvailable(activity)) return session.suspend();
+        return session.requestPlan((departure, minimum) -> generate(activity, departure, minimum),
+                SystemClock.elapsedRealtime());
     }
 
     static Result generate(Activity activity, String departure, String minimum) {

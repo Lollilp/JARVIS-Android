@@ -44,6 +44,7 @@ val coreBatteryVoice = providers.gradleProperty("jarvisCoreBatteryVoice").orNull
 val coreNaturalReadOnly = providers.gradleProperty("jarvisCoreNaturalReadOnly").orNull == "true"
 val coreMemory = providers.gradleProperty("jarvisCoreMemory").orNull == "true"
 val corePlanning = providers.gradleProperty("jarvisCorePlanning").orNull == "true"
+val coreGoalSession = providers.gradleProperty("jarvisCoreGoalSession").orNull == "true"
 val coreConfirmedAction = providers.gradleProperty("jarvisCoreConfirmedAction").orNull == "true"
 // Diagnostic control reproduces the former strip pipeline only in the isolated Alpha2 build.
 val coreAlpha2StripControl = providers.gradleProperty("jarvisCoreAlpha2StripControl").orNull == "true"
@@ -57,6 +58,7 @@ require(!coreBatteryVoice || coreAlpha) { "Battery voice requires the isolated C
 require(!coreNaturalReadOnly || coreAlpha) { "Natural read-only commands require the isolated Core profile" }
 require(!coreMemory || coreAlpha) { "Personalization memory requires the isolated Core profile" }
 require(!corePlanning || coreAlpha) { "Phone departure planning requires the isolated Core profile" }
+require(!coreGoalSession || (coreAlpha2 && corePlanning)) { "Goal Session requires Alpha2 and phone departure planning" }
 require(!coreConfirmedAction || (coreAlpha && corePlanning)) {
     "Confirmed actions require phone departure planning in the isolated Core profile"
 }
@@ -85,6 +87,7 @@ android {
         buildConfigField("boolean", "CORE_NATURAL_READ_ONLY", coreNaturalReadOnly.toString())
         buildConfigField("boolean", "CORE_MEMORY", coreMemory.toString())
         buildConfigField("boolean", "CORE_PLANNING", corePlanning.toString())
+        buildConfigField("boolean", "CORE_GOAL_SESSION", coreGoalSession.toString())
         buildConfigField("boolean", "CORE_CONFIRMED_ACTION", coreConfirmedAction.toString())
         applicationId = when {
             coreAlpha2 -> "com.desmond.gptwake.jarvis24corebeta63alpha2"

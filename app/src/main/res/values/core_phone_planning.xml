@@ -27,4 +27,11 @@
     <string name="phone_plan_step_charge_if">If below the minimum, connect a charger and check the percentage again.</string>
     <string name="phone_plan_step_recheck">After charging, check the percentage again before leaving.</string>
     <string name="phone_plan_step_confirm">Confirm readiness yourself only if the time and minimum battery requirements are met.</string>
+    <string name="goal_session_begin">Start goal session</string>
+    <string name="goal_session_ask_departure">When do you need to leave?</string>
+    <string name="goal_session_ask_minimum">What is the minimum battery level you need at departure?</string>
+    <string name="goal_session_refresh">Refresh plan</string>
+    <string name="goal_session_stale">The previous snapshot is unavailable or stale. Refresh the plan to read the current time and battery level.</string>
+    <string name="goal_session_next_step">Next step — %1$s</string>
+    <string name="goal_session_storage_unavailable">The goal session could not be saved.</string>
 </resources>
