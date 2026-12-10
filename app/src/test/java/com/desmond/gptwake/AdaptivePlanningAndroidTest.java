@@ -10,6 +10,7 @@ import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleRegistry;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.Locale;
 import org.junit.Before;
 import org.junit.Test;
@@ -114,6 +115,92 @@ public class AdaptivePlanningAndroidTest {
         verify(rollback).putString("draft", null);
         verify(rollback).putString("plan_history_v1", null);
         verify(rollback).commit();
+    }
+
+    @Test public void failedConfirmationAndFailedRecoveryRestoreThePreviousDurablePair() {
+        assertReopenAfterDoubleWriteFailure(false);
+    }
+
+    @Test public void lostCommitAcknowledgmentAndFailedRecoveryRestoreACompletePair() {
+        assertReopenAfterDoubleWriteFailure(true);
+    }
+
+    private void assertReopenAfterDoubleWriteFailure(boolean persistUnacknowledgedWrite) {
+        assumeTrue(AdaptivePlanningEngine.enabled());
+        var base = storedBase();
+        var storage = new FailingGoalStorage(prefs, persistUnacknowledgedWrite);
+        when(activity.getSharedPreferences("core_goal_session", Context.MODE_PRIVATE)).thenReturn(storage.cache);
+        assertEquals(PREVIEW, CorePhonePlanning.previewGoalRevision(activity, review, base).status());
+        var proposal = review.candidate();
+        var result = CorePhonePlanning.confirmGoalRevision(activity, review, proposal.id(), base);
+        assertEquals(STORAGE_UNAVAILABLE, result.status());
+        assertSame(base, result.session());
+        assertNull(review.candidate());
+        assertEquals(2, storage.commits);
+        assertNotEquals(base.saveHistory(), storage.cache.getString("plan_history_v1", null));
+
+        // The Android cache contains the failed write. Reopening the screen must not show it.
+        var reopened = CorePhonePlanning.restoreGoalSession(activity);
+        assertEquals(base.goalPlan(), reopened.historicalGoalPlan());
+        assertNull(reopened.goalPlan());
+        assertEquals(2, storage.commits);
+
+        // A fresh process would read the durable preference file without the failed cache.
+        when(activity.getSharedPreferences("core_goal_session", Context.MODE_PRIVATE)).thenReturn(prefs);
+        var restarted = CorePhonePlanning.restoreGoalSession(activity);
+        assertNull(restarted.goalPlan());
+        if (persistUnacknowledgedWrite) {
+            assertEquals(proposal.analysis().plan(), restarted.historicalGoalPlan());
+            assertEquals(base.goalPlan(), restarted.previousGoalPlan());
+        } else {
+            assertEquals(base.goalPlan(), restarted.historicalGoalPlan());
+            assertNull(restarted.previousGoalPlan());
+        }
+        assertTrue(restarted.refreshRequired());
+        assertEquals(INVALID_CANDIDATE, CorePhonePlanning.confirmGoalRevision(activity,
+                new AdaptivePlanningEngine.Review(), proposal.id(), restarted).status());
+
+        // A later explicit write can repair the cache and proceed against the original pair.
+        when(activity.getSharedPreferences("core_goal_session", Context.MODE_PRIVATE)).thenReturn(storage.cache);
+        assertEquals(ACCEPTED, CorePhonePlanning.saveAdaptiveDraft(activity, reopened, reopened.editMinimum("55")));
+        assertEquals(4, storage.commits);
+        var repaired = CorePhonePlanning.restoreGoalSession(activity);
+        assertEquals("55", repaired.minimum());
+        assertEquals(base.goalPlan(), repaired.historicalGoalPlan());
+        assertEquals(repaired.saveHistory(), prefs.getString("plan_history_v1", null));
+        assertEquals(repaired.save(), prefs.getString("draft", null));
+    }
+
+    /** Models cache and disk separately while using a real preference file for durable pairs. */
+    private static final class FailingGoalStorage {
+        final SharedPreferences cache = mock(SharedPreferences.class);
+        private final HashMap<String, String> memory = new HashMap<>();
+        int commits;
+
+        FailingGoalStorage(SharedPreferences disk, boolean persistUnacknowledgedWrite) {
+            for (String key : new String[]{"draft", "plan_history_v1"}) memory.put(key, disk.getString(key, null));
+            when(cache.getString(anyString(), isNull())).thenAnswer(call -> memory.get(call.getArgument(0)));
+            when(cache.edit()).thenAnswer(call -> {
+                var staged = new HashMap<String, String>();
+                var editor = mock(SharedPreferences.Editor.class);
+                when(editor.putString(anyString(), nullable(String.class))).thenAnswer(put -> {
+                    staged.put(put.getArgument(0), put.getArgument(1));
+                    return editor;
+                });
+                when(editor.commit()).thenAnswer(commit -> {
+                    commits++;
+                    if (commits == 2) throw new IllegalStateException("Recovery editor unavailable");
+                    memory.putAll(staged);
+                    if (commits != 1 || persistUnacknowledgedWrite) {
+                        var durable = disk.edit();
+                        staged.forEach(durable::putString);
+                        assertTrue(durable.commit());
+                    }
+                    return commits != 1;
+                });
+                return editor;
+            });
+        }
     }
 
     private CoreGoalSession storedBase() {

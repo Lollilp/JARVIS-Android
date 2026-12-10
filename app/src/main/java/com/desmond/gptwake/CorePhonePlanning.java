@@ -10,9 +10,9 @@ import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleOwner;
 import java.time.Clock;
 import java.time.ZonedDateTime;
-import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -23,6 +23,23 @@ public final class CorePhonePlanning {
     private static final String GOAL_STORE = "core_goal_session";
     private static final String GOAL_DRAFT = "draft";
     private static final String GOAL_HISTORY = "plan_history_v1";
+    private static final WeakHashMap<SharedPreferences, GoalPreferences> PENDING_RECOVERY = new WeakHashMap<>();
+
+    private record GoalPreferences(String draft, String history) {
+        static GoalPreferences read(SharedPreferences store) {
+            var pending = pendingRecovery(store);
+            return pending != null ? pending : new GoalPreferences(store.getString(GOAL_DRAFT, null),
+                    store.getString(GOAL_HISTORY, null));
+        }
+
+        static GoalPreferences from(CoreGoalSession session) {
+            return new GoalPreferences(session.save(), session.saveHistory());
+        }
+
+        boolean commit(SharedPreferences store) {
+            return store.edit().putString(GOAL_DRAFT, draft).putString(GOAL_HISTORY, history).commit();
+        }
+    }
 
     public record Result(DeparturePlanner.Plan plan, DeparturePlanner.InputError error) {}
     public record Draft(String departure, String minimum, Result result) {
@@ -52,6 +69,8 @@ public final class CorePhonePlanning {
         if (!goalSessionAvailable(activity)) return CoreGoalSession.empty();
         try {
             var store = activity.getSharedPreferences(GOAL_STORE, Context.MODE_PRIVATE);
+            var recovery = pendingRecovery(store);
+            if (recovery != null) return CoreGoalSession.restore(recovery.draft(), recovery.history());
             String draft = store.getString(GOAL_DRAFT, null);
             if (GoalDecompositionEngine.enabled()) {
                 try {
@@ -121,7 +140,7 @@ public final class CorePhonePlanning {
                 if (!permitted()) return Status.UNAVAILABLE;
                 try {
                     var store = activity.getSharedPreferences(GOAL_STORE, Context.MODE_PRIVATE);
-                    return matches(expected, store.getString(GOAL_DRAFT, null), store.getString(GOAL_HISTORY, null))
+                    return GoalPreferences.from(expected).equals(GoalPreferences.read(store))
                             ? Status.ACCEPTED : Status.CONFLICT;
                 } catch (RuntimeException unavailable) {
                     return Status.STORAGE_UNAVAILABLE;
@@ -139,31 +158,42 @@ public final class CorePhonePlanning {
         };
     }
 
+    private static synchronized GoalPreferences pendingRecovery(SharedPreferences store) {
+        return PENDING_RECOVERY.get(store);
+    }
+
     /** Only the foreground main-thread adapter can publish a new pair of revisions. */
-    static Status replaceAdaptiveState(SharedPreferences store, CoreGoalSession expected,
-                                       CoreGoalSession next, BooleanSupplier permitted) {
+    static synchronized Status replaceAdaptiveState(SharedPreferences store, CoreGoalSession expected,
+                                                     CoreGoalSession next, BooleanSupplier permitted) {
         try {
-            var draft = store.getString(GOAL_DRAFT, null);
-            var history = store.getString(GOAL_HISTORY, null);
-            if (!matches(expected, draft, history)) return Status.CONFLICT;
+            var before = GoalPreferences.read(store);
+            if (!GoalPreferences.from(expected).equals(before)) return Status.CONFLICT;
+            if (!permitted.getAsBoolean()) return Status.UNAVAILABLE;
+            if (PENDING_RECOVERY.containsKey(store) && !recover(store, before)) return Status.STORAGE_UNAVAILABLE;
             if (!permitted.getAsBoolean()) return Status.UNAVAILABLE;
             try {
-                if (store.edit().putString(GOAL_DRAFT, next.save()).putString(GOAL_HISTORY, next.saveHistory()).commit()) {
-                    return Status.ACCEPTED;
-                }
+                if (GoalPreferences.from(next).commit(store)) return Status.ACCEPTED;
             } catch (RuntimeException unavailable) {
-                // Attempt the same recovery as a reported commit failure.
+                // A throwing editor can also have changed the in-process view.
             }
-            // SharedPreferences can update memory before reporting a disk failure.
-            store.edit().putString(GOAL_DRAFT, draft).putString(GOAL_HISTORY, history).commit();
+            recover(store, before);
         } catch (RuntimeException unavailable) {
             return Status.STORAGE_UNAVAILABLE;
         }
         return Status.STORAGE_UNAVAILABLE;
     }
 
-    private static boolean matches(CoreGoalSession expected, String draft, String history) {
-        return Objects.equals(expected.save(), draft) && Objects.equals(expected.saveHistory(), history);
+    private static boolean recover(SharedPreferences store, GoalPreferences before) {
+        // Keep reading the last accepted pair even if writing it back fails. Only a subsequent
+        // explicit write can retry recovery. Preview and screen restoration stay read-only.
+        PENDING_RECOVERY.put(store, before);
+        try {
+            if (!before.commit(store)) return false;
+            PENDING_RECOVERY.remove(store);
+            return true;
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
     }
 
     public static CoreGoalSession requestGoalPlan(Activity activity, CoreGoalSession session) {
