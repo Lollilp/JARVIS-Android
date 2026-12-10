@@ -109,6 +109,108 @@ public class ExecutionRecoveryTest {
         assertEquals(1, f.context.calls);
     }
 
+    @Test public void planInvalidationKeepsTheConfirmedTimeAndRevokesTheUnusedStep() throws IOException {
+        for (boolean expired : new boolean[]{true, false}) {
+            var f = fixture(true);
+            var first = start(f);
+            var ticket = f.engine.nextApproval(first.sessionId());
+            var time = receipt(f).operations().get(0);
+            var stopped = f.engine.invalidatePlan(expired);
+            assertEquals(expired ? STALE : PLAN_CHANGED, stopped.status());
+            assertEquals(PLAN_STALE, stopped.failure().category());
+            assertEquals(expired ? Reason.SNAPSHOT_STALE : Reason.PLAN_CHANGED, stopped.failure().reason());
+            assertEquals(Phase.BEFORE_OPERATION, stopped.failure().phase());
+            assertEquals(Check.BATTERY, stopped.failure().operation());
+            var terminal = receipt(f);
+            assertEquals(stopped.status(), terminal.status());
+            assertFalse(terminal.cancelled());
+            assertEquals(time, terminal.operations().get(0));
+            assertEquals(OperationState.BLOCKED, terminal.operations().get(1).state());
+            assertEquals(Result.PENDING, terminal.battery().result());
+            assertNull(terminal.battery().source());
+            assertEquals(OperationState.PENDING, terminal.operations().get(2).state());
+            assertNull(f.engine.nextApproval(first.sessionId()));
+            assertEquals(NO_GRANT, f.engine.confirmStep(ticket).status());
+            assertEquals(NO_GRANT, f.engine.advance(first.sessionId()).status());
+            f.engine.invalidatePlan(!expired);
+            f.engine.revokePermission();
+            assertEquals(terminal, receipt(f));
+            assertEquals(1, f.journal.readHistory().size());
+            assertEquals(0, f.context.calls);
+        }
+    }
+
+    @Test public void failedPlanStopKeepsThePrimaryCauseAndDoesNotRepublishTheJournal() throws IOException {
+        for (boolean expired : new boolean[]{true, false}) {
+            var f = fixture(true);
+            var first = start(f);
+            var ticket = f.engine.nextApproval(first.sessionId());
+            var confirmed = receipt(f);
+            var previous = Files.readAllBytes(f.path);
+            f.commit.shortWrite = true;
+            var stopped = f.engine.invalidatePlan(expired);
+            assertEquals(JOURNAL_UNAVAILABLE, stopped.status());
+            assertEquals(JOURNAL_WRITE_FAILED, stopped.failure().category());
+            assertEquals(Reason.JOURNAL_STAGE_FAILED, stopped.failure().reason());
+            assertEquals(expired ? Reason.SNAPSHOT_STALE : Reason.PLAN_CHANGED, stopped.failure().precedingReason());
+            assertEquals(Phase.SAVE_STOP, stopped.failure().phase());
+            assertEquals(confirmed, stopped.failure().lastConfirmed());
+            assertTrue(f.engine.journalBlocked());
+            assertNull(f.engine.nextApproval(first.sessionId()));
+            assertEquals(NO_GRANT, f.engine.confirmStep(ticket).status());
+            f.commit.shortWrite = false;
+            f.engine.invalidatePlan(!expired);
+            f.engine.revokePermission();
+            assertTrue(f.engine.journalBlocked());
+            assertArrayEquals(previous, Files.readAllBytes(f.path));
+            var recovered = new LocalExecutionJournal(f.path, true).readHistory().get(0);
+            assertEquals(INTERRUPTED, recovered.status());
+            assertEquals(confirmed.departure(), recovered.departure());
+            assertNull(recovered.battery().source());
+            assertEquals(0, f.context.calls);
+        }
+    }
+
+    @Test public void planInvalidationOfAnUnconfirmedOfferDoesNotCreateAReceipt() throws IOException {
+        var f = fixture(true);
+        var offer = f.engine.propose(f.plan);
+        assertNotNull(offer);
+        assertEquals(PLAN_CHANGED, f.engine.invalidatePlan(false).status());
+        assertEquals(NO_GRANT, f.engine.confirm(offer).status());
+        assertTrue(f.journal.readHistory().isEmpty());
+        assertEquals(0, f.context.calls);
+    }
+
+    @Test public void androidLossDuringPlanInvalidationKeepsItsOwnCause() throws IOException {
+        var f = fixture(true);
+        var first = start(f);
+        var ticket = f.engine.nextApproval(first.sessionId());
+        f.context.android = false;
+        var stopped = f.engine.invalidatePlan(true);
+        assertEquals(ANDROID_UNAVAILABLE, stopped.status());
+        assertEquals(Reason.ANDROID_ACCESS_LOST, stopped.failure().reason());
+        var terminal = receipt(f);
+        assertEquals(ANDROID_UNAVAILABLE, terminal.status());
+        assertFalse(terminal.cancelled());
+        f.engine.cancel();
+        assertEquals(terminal, receipt(f));
+        assertEquals(NO_GRANT, f.engine.confirmStep(ticket).status());
+        assertEquals(0, f.context.calls);
+    }
+
+    @Test public void editAfterSnapshotExpirationKeepsTheStaleCause() throws IOException {
+        var f = fixture(true);
+        var first = start(f);
+        var ticket = f.engine.nextApproval(first.sessionId());
+        f.context.elapsed += CoreGoalSession.MAX_AGE_MS;
+        var stopped = f.engine.invalidatePlan(false);
+        assertEquals(STALE, stopped.status());
+        assertEquals(Reason.SNAPSHOT_STALE, stopped.failure().reason());
+        assertEquals(STALE, receipt(f).status());
+        assertEquals(NO_GRANT, f.engine.confirmStep(ticket).status());
+        assertEquals(0, f.context.calls);
+    }
+
     @Test public void partialStagingFailureKeepsTheCanonicalBytesAndPerformsNoNewRead() throws IOException {
         var f = fixture(true);
         finish(f, start(f).sessionId());
@@ -317,12 +419,13 @@ public class ExecutionRecoveryTest {
     private static final class TestContext implements LocalExecutionEngine.Context {
         int calls;
         long elapsed = 1000;
+        boolean android = true;
         boolean invalid;
         ZonedDateTime now = NOW;
         OptionalInt battery = OptionalInt.of(70);
         Runnable duringRead = () -> {};
 
-        @Override public boolean androidAvailable() { return true; }
+        @Override public boolean androidAvailable() { return android; }
         @Override public boolean isCurrent(CoreGoalSession expected) {
             if (invalid) throw new IllegalStateException();
             return true;

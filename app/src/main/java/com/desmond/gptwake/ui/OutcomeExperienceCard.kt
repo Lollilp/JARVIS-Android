@@ -74,11 +74,12 @@ internal fun OutcomeExperienceCard(
         DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
     }
 
-    fun freshComparisonPlan(): GoalPlan? {
-        if (!contextual || !accessible() || !LocalExecutionEngine.eligible(session)
-            || session.expire(SystemClock.elapsedRealtime(), ZonedDateTime.now()) !== session) return null
-        return session.goalPlan()
-    }
+    fun hasCurrentScopeAndSnapshot() = accessible() &&
+        session.expire(SystemClock.elapsedRealtime(), ZonedDateTime.now()) === session
+
+    fun freshComparisonPlan(): GoalPlan? =
+        if (contextual && LocalExecutionEngine.eligible(session) && hasCurrentScopeAndSnapshot()) session.goalPlan()
+        else null
 
     fun read() {
         if (busy) return
@@ -159,7 +160,8 @@ internal fun OutcomeExperienceCard(
     val entries = if (contextual) snapshot.entries().filter { it.current(now) } else snapshot.entries()
     val currentRun = live?.criteria()?.sessionId()
     val saved = entries.lastOrNull { it.evaluation().criteria().sessionId() == currentRun }
-    if (live != null && live.saveable() && saved == null) {
+    if (live != null && live.saveable() && saved == null
+        && live.criteria().matches(session) && hasCurrentScopeAndSnapshot()) {
         Text(stringResource(R.string.outcome_experience_assessment_draft, stringResource(ratingLabel(draft))))
         RatingButtons { draft = it }
         OutlinedButton(onClick = {
@@ -300,7 +302,7 @@ private fun PreviousExperience(
     }
     val past = earlier.evaluation()
     Text(stringResource(R.string.outcome_experience_prior, formatter.format(Instant.ofEpochMilli(earlier.savedAtMs()))))
-    Text(stringResource(executionStatus(past.status())))
+    Text(stringResource(historicalExecutionStatus(past.status())))
     OutcomeFindings(past, formatter)
     val current = (if (contextual) comparisonPlan else session.goalPlan())?.sourceSnapshot()
     if (current == null) {

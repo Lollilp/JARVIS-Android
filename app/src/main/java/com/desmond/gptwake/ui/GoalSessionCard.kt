@@ -40,6 +40,7 @@ import com.desmond.gptwake.LocalExecutionEngine
 import com.desmond.gptwake.R
 import com.desmond.gptwake.StrategyEvaluationEngine
 import com.desmond.gptwake.GoalStep.Id
+import com.desmond.gptwake.ui.LocalExecutionControl.Cause
 import java.time.ZonedDateTime
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.delay
@@ -52,6 +53,7 @@ internal fun GoalSessionCard(activity: Activity) {
     var resumed by remember(activity) { mutableStateOf(false) }
     var storageUnavailable by remember(activity) { mutableStateOf(false) }
     val inputRevision = remember(activity) { AtomicLong() }
+    val executionControl = remember(activity) { LocalExecutionControl() }
     val focused = LocalWindowInfo.current.isWindowFocused
     val decompositionEnabled = GoalDecompositionEngine.enabled()
     val adaptive = AdaptivePlanningEngine.enabled()
@@ -73,10 +75,12 @@ internal fun GoalSessionCard(activity: Activity) {
         revisionStatus = outcome.status()
         revisionError = outcome.error()
         if (outcome.status() == Status.ACCEPTED) {
+            executionControl.revoke(Cause.PLAN_CHANGED)
             inputRevision.incrementAndGet()
             storageUnavailable = false
             session = outcome.session()
         } else if (outcome.status() == Status.CONFLICT && CorePhonePlanning.goalSessionAvailable(activity)) {
+            executionControl.revoke(Cause.PLAN_CHANGED)
             inputRevision.incrementAndGet()
             session = CorePhonePlanning.restoreGoalSession(activity)
         }
@@ -84,6 +88,7 @@ internal fun GoalSessionCard(activity: Activity) {
 
     fun update(next: CoreGoalSession) {
         if (next === session || !CorePhonePlanning.goalSessionAvailable(activity)) return
+        executionControl.revoke(Cause.PLAN_CHANGED)
         inputRevision.incrementAndGet()
         cancelRevision()
         if (adaptive) {
@@ -104,6 +109,7 @@ internal fun GoalSessionCard(activity: Activity) {
     LifecycleResumeEffect(activity) {
         resumed = true
         onPauseOrDispose {
+            executionControl.revoke(Cause.ANDROID_ACCESS_LOST)
             cancelRevision(leavingCard = true)
             inputRevision.incrementAndGet()
             resumed = false
@@ -113,6 +119,7 @@ internal fun GoalSessionCard(activity: Activity) {
     }
     LaunchedEffect(activity, focused, resumed) {
         if (!focused || !resumed) {
+            executionControl.revoke(Cause.ANDROID_ACCESS_LOST)
             cancelRevision(leavingCard = true)
             loaded = false
             session = session.suspend()
@@ -131,8 +138,14 @@ internal fun GoalSessionCard(activity: Activity) {
                     candidate = null
                     revisionStatus = Status.STALE
                 }
-                session = session.expire(tick, now)
+                val expired = session.expire(tick, now)
+                if (expired !== session) {
+                    executionControl.revoke(Cause.PLAN_EXPIRED)
+                    inputRevision.incrementAndGet()
+                    session = expired
+                }
             } else {
+                executionControl.revoke(Cause.ANDROID_ACCESS_LOST)
                 cancelRevision(leavingCard = true)
                 session = session.suspend()
             }
@@ -149,7 +162,7 @@ internal fun GoalSessionCard(activity: Activity) {
             }
             if (!focused) return@Column
             if (LocalExecutionEngine.enabled()) {
-                LocalPreDepartureCheck(activity, session, candidate != null, inputRevision)
+                LocalPreDepartureCheck(activity, session, candidate != null, inputRevision, executionControl)
             }
             if (question == Question.GOAL) {
                 Button(onClick = { update(CoreGoalSession.start(Goal.PREPARE_PHONE)) }) {
@@ -193,6 +206,7 @@ internal fun GoalSessionCard(activity: Activity) {
                 Button(
                     onClick = {
                         if (CorePhonePlanning.canPreviewRevision(session)) {
+                            executionControl.revoke(Cause.PLAN_CHANGED)
                             if (LocalExecutionEngine.orchestrationEnabled()) inputRevision.incrementAndGet()
                             showRevision(CorePhonePlanning.previewGoalRevision(activity, review, session))
                         } else {

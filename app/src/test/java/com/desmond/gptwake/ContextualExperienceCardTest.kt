@@ -21,12 +21,18 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
 import com.desmond.gptwake.GoalExperience.Rating
+import com.desmond.gptwake.LocalExecutionEngine.Source.DEVICE_CLOCK
+import com.desmond.gptwake.LocalExecutionEngine.Status.CANCELLED
+import com.desmond.gptwake.OutcomeEvaluation.Criteria
+import com.desmond.gptwake.OutcomeEvaluation.Evaluation
+import com.desmond.gptwake.OutcomeEvaluation.Measurement
 import com.desmond.gptwake.ui.OutcomeExperienceCard
 import com.desmond.gptwake.ui.previousExperience
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -50,23 +56,8 @@ class ContextualExperienceCardTest {
 
     @Test
     fun selectsExpectedRecordAndReloadsAfterEditDeleteAndPlanChange() {
-        val activity = mock(ComponentActivity::class.java)
-        val keyguard = mock(KeyguardManager::class.java)
-        val power = mock(PowerManager::class.java)
-        val user = mock(UserManager::class.java)
         val battery = mock(BatteryManager::class.java)
-        val lifecycle = LifecycleRegistry.createUnsafe(activity)
-        lifecycle.currentState = Lifecycle.State.RESUMED
-        `when`(activity.lifecycle).thenReturn(lifecycle)
-        `when`(activity.hasWindowFocus()).thenReturn(true)
-        `when`(activity.applicationContext).thenReturn(activity)
-        `when`(activity.noBackupFilesDir).thenReturn(directory.root)
-        `when`(activity.getSystemService(KeyguardManager::class.java)).thenReturn(keyguard)
-        `when`(activity.getSystemService(PowerManager::class.java)).thenReturn(power)
-        `when`(activity.getSystemService(UserManager::class.java)).thenReturn(user)
-        `when`(activity.getSystemService(BatteryManager::class.java)).thenReturn(battery)
-        `when`(user.isUserUnlocked).thenReturn(true)
-        `when`(power.isInteractive).thenReturn(true)
+        val activity = foregroundActivity(battery)
 
         val now = System.currentTimeMillis()
         val day = 86_400_000L
@@ -104,11 +95,12 @@ class ContextualExperienceCardTest {
             }
         }
         click(R.string.outcome_experience_open)
+        awaitText(string(R.string.local_execution_history_passed))
+        compose.onNodeWithText(string(R.string.local_execution_passed)).assertDoesNotExist()
         if (contextual) {
             awaitText(string(R.string.contextual_experience_difference, 30, 1))
             awaitText(string(R.string.contextual_experience_only_match))
             awaitText(string(R.string.outcome_experience_compare_window, 690, 720))
-            awaitText(string(R.string.local_execution_passed))
             awaitText(string(R.string.contextual_experience_unknown_reason))
             awaitText(string(R.string.outcome_experience_rating_not_ready), substring = true)
         } else {
@@ -151,6 +143,63 @@ class ContextualExperienceCardTest {
         verifyNoInteractions(battery)
         assertNotNull(session.goalPlan())
         assertEquals(60, session.goalPlan().sourceSnapshot().minimum())
+    }
+
+    @Test
+    fun partialFindingsRemainVisibleWhenPlanExpiresOrIsReplacedButSaveIsUnavailable() {
+        val activity = foregroundActivity(mock(BatteryManager::class.java))
+        val now = ZonedDateTime.now()
+        val current = ExperienceCaseSelectorTest.approvedAt(now.minusSeconds(2),
+            SystemClock.elapsedRealtime(), 720, 60, 75)
+        val expired = ExperienceCaseSelectorTest.approvedAt(now.minusMinutes(2),
+            SystemClock.elapsedRealtime(), 720, 60, 75)
+        val replacement = ExperienceCaseSelectorTest.approvedAt(now.minusSeconds(2),
+            SystemClock.elapsedRealtime(), 720, 60, 75)
+        fun terminal(session: CoreGoalSession): Evaluation {
+            val criteria = Criteria.from(session, UUID.randomUUID())
+            return Evaluation(criteria, CANCELLED, criteria.capturedAtMs() + 1_000,
+                Measurement(DEVICE_CLOCK, criteria.capturedAtMs() + 500, 719), null, false, false)
+        }
+        val live = terminal(current)
+        val displayed = mutableStateOf(current to live)
+        compose.setContent {
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    OutcomeExperienceCard(activity, displayed.value.first, displayed.value.second,
+                        { error("Reading the card must not request save evidence") }, { true })
+                }
+            }
+        }
+        click(R.string.outcome_experience_open)
+        awaitText(string(R.string.outcome_experience_save))
+
+        for (observation in listOf(expired to terminal(expired), replacement to live)) {
+            compose.runOnIdle { displayed.value = observation }
+            compose.onNodeWithText(string(R.string.outcome_experience_save)).assertDoesNotExist()
+            awaitText(string(R.string.outcome_experience_time, DeparturePlanner.REVIEW_MINUTES,
+                string(R.string.outcome_experience_met)))
+            awaitText(string(R.string.outcome_experience_battery, string(R.string.outcome_experience_unknown)))
+        }
+    }
+
+    private fun foregroundActivity(battery: BatteryManager): ComponentActivity {
+        val activity = mock(ComponentActivity::class.java)
+        val keyguard = mock(KeyguardManager::class.java)
+        val power = mock(PowerManager::class.java)
+        val user = mock(UserManager::class.java)
+        val lifecycle = LifecycleRegistry.createUnsafe(activity)
+        lifecycle.currentState = Lifecycle.State.RESUMED
+        `when`(activity.lifecycle).thenReturn(lifecycle)
+        `when`(activity.hasWindowFocus()).thenReturn(true)
+        `when`(activity.applicationContext).thenReturn(activity)
+        `when`(activity.noBackupFilesDir).thenReturn(directory.root)
+        `when`(activity.getSystemService(KeyguardManager::class.java)).thenReturn(keyguard)
+        `when`(activity.getSystemService(PowerManager::class.java)).thenReturn(power)
+        `when`(activity.getSystemService(UserManager::class.java)).thenReturn(user)
+        `when`(activity.getSystemService(BatteryManager::class.java)).thenReturn(battery)
+        `when`(user.isUserUnlocked).thenReturn(true)
+        `when`(power.isInteractive).thenReturn(true)
+        return activity
     }
 
     private fun click(resource: Int) = compose.onNodeWithText(string(resource)).performScrollTo().performClick()

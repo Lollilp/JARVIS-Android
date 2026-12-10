@@ -430,8 +430,25 @@ public final class LocalExecutionEngine {
         return revoke(Status.CANCELLED, Reason.USER_CANCELLED);
     }
 
+    public synchronized Outcome invalidatePlan(boolean expired) {
+        var active = run;
+        var pending = offer;
+        if (active != null || pending != null) {
+            if (expired) {
+                if (!androidAvailable()) return revokePermission();
+            } else {
+                // An edit may arrive after expiry but before the card's next timer tick.
+                var before = active == null ? inspect(pending.session, pending.revision) : inspect(active);
+                if (before.error() == Status.STALE || before.error() == Status.ANDROID_UNAVAILABLE) {
+                    return revoke(before.error(), before.reason());
+                }
+            }
+        }
+        return expired ? revoke(Status.STALE, Reason.SNAPSHOT_STALE) : revoke(Status.PLAN_CHANGED, Reason.PLAN_CHANGED);
+    }
+
     public synchronized Outcome revokePermission() {
-        return recovery ? revoke(Status.ANDROID_UNAVAILABLE, Reason.ANDROID_ACCESS_LOST) : cancel();
+        return revoke(Status.ANDROID_UNAVAILABLE, Reason.ANDROID_ACCESS_LOST);
     }
 
     private Outcome revoke(Status status, Reason reason) {

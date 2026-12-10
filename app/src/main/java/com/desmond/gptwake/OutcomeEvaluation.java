@@ -35,7 +35,7 @@ public final class OutcomeEvaluation {
                     source.capturedAt().toInstant().toEpochMilli());
         }
 
-        boolean matches(CoreGoalSession session) {
+        public boolean matches(CoreGoalSession session) {
             return LocalExecutionEngine.eligible(session) && equals(from(session, sessionId));
         }
 
