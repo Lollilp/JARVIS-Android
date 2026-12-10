@@ -57,7 +57,14 @@ public final class AdaptivePlanningEngine {
         public GoalPlan base() { return base; }
         public GoalPlanAnalysis analysis() { return analysis; }
         public Difference difference() { return difference; }
-        public Status blocker() { return AdaptivePlanningEngine.blocker(analysis.plan().sourceSnapshot()); }
+        public Status blocker() {
+            var blocker = AdaptivePlanningEngine.blocker(analysis.plan().sourceSnapshot());
+            if (blocker == null && selectiveComparison != null && analysis.scenarios().stream()
+                    .noneMatch(scenario -> scenario.recommended().contains(Id.CONFIRM_MANUALLY))) {
+                return Status.UNAVAILABLE;
+            }
+            return blocker;
+        }
 
         private boolean matches(CoreGoalSession session) {
             return base.equals(session.latestPlan()) && base.goalId() == session.goal()

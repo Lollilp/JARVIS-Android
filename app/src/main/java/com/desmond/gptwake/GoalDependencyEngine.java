@@ -68,7 +68,7 @@ public final class GoalDependencyEngine {
     }
 
     private record Parent(Id id, State state, List<Id> ancestors) {}
-    private record Inputs(GoalStep step, boolean active, boolean conditionUnmet,
+    private record Inputs(GoalStep.Type type, boolean active, boolean conditionUnmet,
                           boolean deadline, boolean unknown, boolean below, List<Parent> parents) {}
     private record Local(State state, Block block, List<Id> prerequisites, List<Id> ancestors) {}
     private record Evaluation(Inputs inputs, Local result) {}
@@ -82,7 +82,7 @@ public final class GoalDependencyEngine {
             var observations = conditional && plan.sourceSnapshot().observedCharge().isEmpty()
                     ? List.of(Observation.MANUAL_AT_LEAST_MINIMUM, Observation.MANUAL_BELOW_MINIMUM)
                     : List.of(Observation.CAPTURED);
-            scenarios = observations.stream().map(observation -> {
+            scenarios = List.copyOf(observations.stream().map(observation -> {
                 var prior = previous == null ? null : previous.evaluations.get(observation);
                 var current = new LinkedHashMap<Id, Evaluation>();
                 evaluations.put(observation, current);
@@ -107,13 +107,13 @@ public final class GoalDependencyEngine {
                 if (prior != null && List.copyOf(prior.keySet()).equals(List.copyOf(current.keySet()))
                         && current.entrySet().stream().allMatch(entry ->
                             entry.getValue().result().equals(prior.get(entry.getKey()).result())
-                            && entry.getValue().inputs().step().type() == prior.get(entry.getKey()).inputs().step().type())) {
+                            && entry.getValue().inputs().type() == prior.get(entry.getKey()).inputs().type())) {
                     for (var old : previous.scenarios) {
                         if (old.observation() == observation && old.deadlineRevisionRequired() == deadline) return old;
                     }
                 }
                 return summarize(plan, observation, deadline, current);
-            }).collect(Collectors.toUnmodifiableList());
+            }).collect(Collectors.toList()));
         }
     }
 
@@ -138,7 +138,7 @@ public final class GoalDependencyEngine {
                 }
             }
         }
-        return new Inputs(step, active,
+        return new Inputs(step.type(), active,
                 step.readinessCondition() == GoalStep.Condition.MANUAL_CHECK_BELOW_MINIMUM && !below,
                 readyGate && deadline, readyGate && unknown, readyGate && below, List.copyOf(parents));
     }
