@@ -13,6 +13,7 @@ import android.os.PowerManager;
 import androidx.activity.ComponentActivity;
 import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleRegistry;
+import java.nio.file.Files;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -150,6 +151,38 @@ public class LocalExecutionAndroidTest {
         } else {
             assertEquals(CANCELLED, engine.cancel().status());
         }
+        verifyNoInteractions(battery);
+    }
+
+    @Test public void recoveryFlagPreservesOrchestrationAndIsolatesHistoryErrors() throws Exception {
+        assumeTrue(LocalExecutionEngine.orchestrationEnabled());
+        var dir = temp.newFolder();
+        when(activity.getNoBackupFilesDir()).thenReturn(dir);
+        var approved = approved();
+        clearInvocations(battery);
+        var engine = CorePhonePlanning.localExecution(activity);
+        var id = completeTime(engine, engine.propose(approved));
+        assertEquals(BuildConfig.CORE_EXECUTION_RECOVERY, LocalExecutionEngine.recoveryEnabled());
+        var legacy = dir.toPath().resolve("predeparture-v1.bin");
+        byte[] invalid = {4, 0, 5};
+        Files.write(legacy, invalid);
+        var history = CorePhonePlanning.localRecoveryHistory(activity);
+        if (LocalExecutionEngine.recoveryEnabled()) {
+            assertTrue(history.legacyUnavailable());
+            assertFalse(history.activeUnavailable());
+            assertEquals(id, history.entries().get(0).sessionId());
+            Files.write(dir.toPath().resolve("predeparture-v2.bin"), invalid);
+            assertTrue(CorePhonePlanning.localRecoveryHistory(activity).activeUnavailable());
+            var approval = engine.nextApproval(id);
+            assertEquals(JOURNAL_UNAVAILABLE, engine.historyUnavailable().status());
+            assertEquals(NO_GRANT, engine.confirmStep(approval).status());
+            assertFalse(engine.verifyRecoveryJournal());
+        } else {
+            assertTrue(history.entries().isEmpty());
+            assertFalse(history.legacyUnavailable());
+            assertNull(engine.cancel().failure());
+        }
+        assertArrayEquals(invalid, Files.readAllBytes(legacy));
         verifyNoInteractions(battery);
     }
 
