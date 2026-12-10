@@ -4,7 +4,7 @@ import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.util.Objects;
 
-/** One interactive goal. Only the user's inputs and the refresh marker survive a lifecycle boundary. */
+/** One interactive goal. Restored snapshots are historical and require a fresh request. */
 public final class CoreGoalSession {
     public enum Goal { PREPARE_PHONE }
     public enum Question { GOAL, DEPARTURE, MINIMUM, NONE }
@@ -24,23 +24,28 @@ public final class CoreGoalSession {
     private final boolean refreshRequired;
     private final CorePhonePlanning.Result result;
     private final long capturedElapsedMs;
+    private final GoalPlan latestPlan;
+    private final GoalPlan previousPlan;
 
     private CoreGoalSession(Goal goal, String departure, String minimum, boolean refreshRequired,
-                            CorePhonePlanning.Result result, long capturedElapsedMs) {
+                            CorePhonePlanning.Result result, long capturedElapsedMs,
+                            GoalPlan latestPlan, GoalPlan previousPlan) {
         this.goal = goal;
         this.departure = departure;
         this.minimum = minimum;
         this.refreshRequired = refreshRequired;
         this.result = result;
         this.capturedElapsedMs = capturedElapsedMs;
+        this.latestPlan = latestPlan;
+        this.previousPlan = previousPlan;
     }
 
     public static CoreGoalSession empty() {
-        return new CoreGoalSession(null, "", "", false, null, 0);
+        return new CoreGoalSession(null, "", "", false, null, 0, null, null);
     }
 
     public static CoreGoalSession start(Goal goal) {
-        return new CoreGoalSession(Objects.requireNonNull(goal), "", "", false, null, 0);
+        return new CoreGoalSession(Objects.requireNonNull(goal), "", "", false, null, 0, null, null);
     }
 
     public Question question() {
@@ -50,10 +55,16 @@ public final class CoreGoalSession {
         return Question.NONE;
     }
 
+    public Goal goal() { return goal; }
     public String departure() { return departure; }
     public String minimum() { return minimum; }
     public boolean refreshRequired() { return refreshRequired; }
     public CorePhonePlanning.Result result() { return result; }
+    public GoalPlan goalPlan() {
+        return hasPlan() && latestPlan != null && latestPlan.sourceSnapshot() == result.plan() ? latestPlan : null;
+    }
+    public GoalPlan previousGoalPlan() { return previousPlan; }
+    public GoalPlan historicalGoalPlan() { return goalPlan() == null ? latestPlan : null; }
 
     public CoreGoalSession editDeparture(String text) {
         if (goal == null || departure.equals(text) || !validDepartureInput(text)) return this;
@@ -66,15 +77,30 @@ public final class CoreGoalSession {
     }
 
     private CoreGoalSession revised(String departure, String minimum) {
-        return new CoreGoalSession(goal, departure, minimum, refreshRequired || hasPlan(), null, 0);
+        return new CoreGoalSession(goal, departure, minimum, refreshRequired || hasPlan(), null, 0,
+                latestPlan, previousPlan);
     }
 
     /** Only an explicit UI request may obtain a new battery/time snapshot. */
     CoreGoalSession requestPlan(SnapshotReader reader, long elapsedMs) {
+        return requestPlan(reader, elapsedMs, GoalDecompositionEngine.enabled());
+    }
+
+    CoreGoalSession requestPlan(SnapshotReader reader, long elapsedMs, boolean decompose) {
         if (question() != Question.NONE) return this;
         CorePhonePlanning.Result next = reader.read(departure, minimum);
+        GoalPlan plan = latestPlan;
+        GoalPlan previous = previousPlan;
+        if (decompose && next.plan() != null) {
+            try {
+                plan = GoalDecompositionEngine.decompose(goal, next.plan(), latestPlan);
+                previous = latestPlan;
+            } catch (IllegalArgumentException invalidGraph) {
+                next = new CorePhonePlanning.Result(null, DeparturePlanner.InputError.UNAVAILABLE);
+            }
+        }
         boolean needsRefresh = next.plan() == null && (refreshRequired || hasPlan());
-        return new CoreGoalSession(goal, departure, minimum, needsRefresh, next, elapsedMs);
+        return new CoreGoalSession(goal, departure, minimum, needsRefresh, next, elapsedMs, plan, previous);
     }
 
     public DeparturePlanner.Step nextStep() {
@@ -118,6 +144,19 @@ public final class CoreGoalSession {
                 refreshRequired || hasPlan() ? "1" : "0");
     }
 
+    String saveHistory() {
+        return latestPlan == null ? null : new GoalPlanHistory(latestPlan, previousPlan).encode(save());
+    }
+
+    static CoreGoalSession restore(String draft, String encodedHistory) {
+        var session = restore(draft);
+        if (!session.refreshRequired()) return session;
+        var history = GoalPlanHistory.decode(encodedHistory, draft, session.goal);
+        if (history == null) return session;
+        return new CoreGoalSession(session.goal, session.departure, session.minimum, true, null, 0,
+                history.latest(), history.previous());
+    }
+
     static CoreGoalSession restore(String encoded) {
         if (encoded == null || encoded.length() > 64) return empty();
         String[] fields = encoded.split("\\|", -1);
@@ -125,7 +164,8 @@ public final class CoreGoalSession {
                 || !Goal.PREPARE_PHONE.name().equals(fields[1])
                 || !validDepartureInput(fields[2]) || !validMinimumInput(fields[3])
                 || !("0".equals(fields[4]) || "1".equals(fields[4]))) return empty();
-        return new CoreGoalSession(Goal.PREPARE_PHONE, fields[2], fields[3], "1".equals(fields[4]), null, 0);
+        return new CoreGoalSession(Goal.PREPARE_PHONE, fields[2], fields[3], "1".equals(fields[4]), null, 0,
+                null, null);
     }
 
     private boolean hasPlan() {

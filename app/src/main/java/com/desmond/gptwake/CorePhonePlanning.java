@@ -17,6 +17,7 @@ import java.util.function.Supplier;
 public final class CorePhonePlanning {
     private static final String GOAL_STORE = "core_goal_session";
     private static final String GOAL_DRAFT = "draft";
+    private static final String GOAL_HISTORY = "plan_history_v1";
 
     public record Result(DeparturePlanner.Plan plan, DeparturePlanner.InputError error) {}
     public record Draft(String departure, String minimum, Result result) {
@@ -46,7 +47,15 @@ public final class CorePhonePlanning {
         if (!goalSessionAvailable(activity)) return CoreGoalSession.empty();
         try {
             var store = activity.getSharedPreferences(GOAL_STORE, Context.MODE_PRIVATE);
-            return CoreGoalSession.restore(store.getString(GOAL_DRAFT, null));
+            String draft = store.getString(GOAL_DRAFT, null);
+            if (GoalDecompositionEngine.enabled()) {
+                try {
+                    return CoreGoalSession.restore(draft, store.getString(GOAL_HISTORY, null));
+                } catch (ClassCastException invalidHistory) {
+                    return CoreGoalSession.restore(draft);
+                }
+            }
+            return CoreGoalSession.restore(draft);
         } catch (RuntimeException unavailable) {
             return CoreGoalSession.empty();
         }
@@ -59,6 +68,13 @@ public final class CorePhonePlanning {
             String encoded = session.save();
             if (encoded == null) edit.remove(GOAL_DRAFT);
             else edit.putString(GOAL_DRAFT, encoded);
+            if (GoalDecompositionEngine.enabled()) {
+                String history = session.saveHistory();
+                if (history == null) edit.remove(GOAL_HISTORY);
+                else edit.putString(GOAL_HISTORY, history);
+                // A successful explicit build or clear must survive process exit as one write.
+                if (session.goalPlan() != null || encoded == null) return edit.commit();
+            }
             edit.apply();
             return true;
         } catch (RuntimeException unavailable) {

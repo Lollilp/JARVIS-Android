@@ -239,6 +239,15 @@ internal fun planStepLabel(step: Step): Int = when (step) {
 
 @Composable
 internal fun PlanPreview(plan: DeparturePlanner.Plan) {
+    PlanFacts(plan)
+    for ((index, step) in plan.steps().withIndex()) {
+        if (step == null) continue
+        Text(stringResource(R.string.phone_plan_step_number, index + 1, stringResource(planStepLabel(step))))
+    }
+}
+
+@Composable
+internal fun PlanFacts(plan: DeparturePlanner.Plan) {
     Text(stringResource(R.string.phone_plan_proposal), style = MaterialTheme.typography.titleSmall)
     Text(stringResource(R.string.phone_plan_snapshot, snapshotFormat.format(plan.capturedAt())))
     Text(stringResource(R.string.phone_plan_departure_value, snapshotFormat.format(plan.departure())))
@@ -254,9 +263,5 @@ internal fun PlanPreview(plan: DeparturePlanner.Plan) {
             null -> continue
         }
         Text(message, color = MaterialTheme.colorScheme.error)
-    }
-    for ((index, step) in plan.steps().withIndex()) {
-        if (step == null) continue
-        Text(stringResource(R.string.phone_plan_step_number, index + 1, stringResource(planStepLabel(step))))
     }
 }

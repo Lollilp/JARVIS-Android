@@ -31,6 +31,7 @@ import com.desmond.gptwake.CoreGoalSession.Goal
 import com.desmond.gptwake.CoreGoalSession.Question
 import com.desmond.gptwake.CoreGoalMemory
 import com.desmond.gptwake.CorePhonePlanning
+import com.desmond.gptwake.GoalDecompositionEngine
 import com.desmond.gptwake.R
 import java.time.ZonedDateTime
 import java.util.concurrent.atomic.AtomicLong
@@ -45,6 +46,7 @@ internal fun GoalSessionCard(activity: Activity) {
     var storageUnavailable by remember(activity) { mutableStateOf(false) }
     val inputRevision = remember(activity) { AtomicLong() }
     val focused = LocalWindowInfo.current.isWindowFocused
+    val decompositionEnabled = GoalDecompositionEngine.enabled()
 
     fun update(next: CoreGoalSession) {
         if (next === session || !CorePhonePlanning.goalSessionAvailable(activity)) return
@@ -97,7 +99,12 @@ internal fun GoalSessionCard(activity: Activity) {
                 }
                 return@Column
             }
-            if (question == Question.DEPARTURE) Text(stringResource(R.string.goal_session_ask_departure))
+            if (question == Question.DEPARTURE) {
+                Text(stringResource(R.string.goal_session_ask_departure))
+                if (decompositionEnabled && Question.MINIMUM in GoalDecompositionEngine.missingParameters(session)) {
+                    Text(stringResource(R.string.goal_graph_minimum_also_required))
+                }
+            }
             OutlinedTextField(
                 value = session.departure(),
                 onValueChange = { update(session.editDeparture(it)) },
@@ -140,6 +147,10 @@ internal fun GoalSessionCard(activity: Activity) {
                 }
             }
             if (session.refreshRequired()) Text(stringResource(R.string.goal_session_stale))
+            if (decompositionEnabled) session.historicalGoalPlan()?.let { stored ->
+                GoalHistoricalSnapshot(stored, R.string.goal_graph_saved_version)
+                session.previousGoalPlan()?.let { GoalHistoricalSnapshot(it, R.string.goal_graph_previous) }
+            }
             session.result()?.let { result ->
                 val plan = result.plan()
                 if (plan == null) {
@@ -151,7 +162,9 @@ internal fun GoalSessionCard(activity: Activity) {
                             style = MaterialTheme.typography.titleSmall,
                         )
                     }
-                    PlanPreview(plan)
+                    val graph = session.goalPlan()
+                    if (decompositionEnabled && graph != null) GoalGraphPreview(graph, session.previousGoalPlan())
+                    else PlanPreview(plan)
                 }
             }
         }

@@ -45,6 +45,7 @@ val coreNaturalReadOnly = providers.gradleProperty("jarvisCoreNaturalReadOnly").
 val coreMemory = providers.gradleProperty("jarvisCoreMemory").orNull == "true"
 val corePlanning = providers.gradleProperty("jarvisCorePlanning").orNull == "true"
 val coreGoalSession = providers.gradleProperty("jarvisCoreGoalSession").orNull == "true"
+val coreGoalDecomposition = providers.gradleProperty("jarvisCoreGoalDecomposition").orNull == "true"
 val coreMemoryIntegration = providers.gradleProperty("jarvisCoreMemoryIntegration").orNull == "true"
 val coreConfirmedAction = providers.gradleProperty("jarvisCoreConfirmedAction").orNull == "true"
 // Diagnostic control reproduces the former strip pipeline only in the isolated Alpha2 build.
@@ -60,6 +61,7 @@ require(!coreNaturalReadOnly || coreAlpha) { "Natural read-only commands require
 require(!coreMemory || coreAlpha) { "Personalization memory requires the isolated Core profile" }
 require(!corePlanning || coreAlpha) { "Phone departure planning requires the isolated Core profile" }
 require(!coreGoalSession || (coreAlpha2 && corePlanning)) { "Goal Session requires Alpha2 and phone departure planning" }
+require(!coreGoalDecomposition || coreGoalSession) { "Goal decomposition requires Goal Session" }
 require(!coreMemoryIntegration || (coreGoalSession && coreMemory)) {
     "Goal memory integration requires Goal Session and personal memory"
 }
@@ -92,6 +94,7 @@ android {
         buildConfigField("boolean", "CORE_MEMORY", coreMemory.toString())
         buildConfigField("boolean", "CORE_PLANNING", corePlanning.toString())
         buildConfigField("boolean", "CORE_GOAL_SESSION", coreGoalSession.toString())
+        buildConfigField("boolean", "CORE_GOAL_DECOMPOSITION", coreGoalDecomposition.toString())
         buildConfigField("boolean", "CORE_MEMORY_INTEGRATION", coreMemoryIntegration.toString())
         buildConfigField("boolean", "CORE_CONFIRMED_ACTION", coreConfirmedAction.toString())
         applicationId = when {
