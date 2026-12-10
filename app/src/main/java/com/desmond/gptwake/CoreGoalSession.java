@@ -63,6 +63,7 @@ public final class CoreGoalSession {
     public GoalPlan goalPlan() {
         return hasPlan() && latestPlan != null && latestPlan.sourceSnapshot() == result.plan() ? latestPlan : null;
     }
+    GoalPlan latestPlan() { return latestPlan; }
     public GoalPlan previousGoalPlan() { return previousPlan; }
     public GoalPlan historicalGoalPlan() { return goalPlan() == null ? latestPlan : null; }
 
@@ -118,15 +119,20 @@ public final class CoreGoalSession {
     /** Invalidate the displayed snapshot without refreshing it. */
     public CoreGoalSession expire(long elapsedMs, ZonedDateTime now) {
         if (!hasPlan()) return this;
-        var plan = result.plan();
+        return snapshotFresh(result.plan(), capturedElapsedMs, elapsedMs, now) ? this : suspend();
+    }
+
+    static boolean snapshotFresh(DeparturePlanner.Plan plan, long capturedElapsedMs, long elapsedMs,
+                                 ZonedDateTime now) {
         var wallAge = Duration.between(plan.capturedAt(), now);
-        if (elapsedMs < capturedElapsedMs || elapsedMs - capturedElapsedMs >= MAX_AGE_MS
-                || wallAge.isNegative() || wallAge.compareTo(MAX_WALL_AGE) >= 0
-                || !plan.capturedAt().getZone().equals(now.getZone())
-                || crossedPlanningBoundary(plan, now)) {
-            return suspend();
-        }
-        return this;
+        return elapsedMs >= capturedElapsedMs && elapsedMs - capturedElapsedMs < MAX_AGE_MS
+                && !wallAge.isNegative() && wallAge.compareTo(MAX_WALL_AGE) < 0
+                && plan.capturedAt().getZone().equals(now.getZone()) && !crossedPlanningBoundary(plan, now);
+    }
+
+    CoreGoalSession acceptRevision(GoalPlan revision, long elapsedMs) {
+        return new CoreGoalSession(goal, departure, minimum, false,
+                new CorePhonePlanning.Result(revision.sourceSnapshot(), null), elapsedMs, revision, latestPlan);
     }
 
     private static boolean crossedPlanningBoundary(DeparturePlanner.Plan plan, ZonedDateTime now) {

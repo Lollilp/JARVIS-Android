@@ -120,4 +120,23 @@
     <string name="goal_analysis_hazard_confirmation">时限已过或电量未经核验时，可能过早确认。请依据最新读数手动确认。</string>
     <string name="goal_analysis_hazard_indicator">屏幕显示的电量可能与快照不同。手动对照可在确认前发现差异。</string>
     <string name="goal_analysis_condition_unmet">所选条件分支不满足此步骤的要求。</string>
+    <string name="goal_adaptive_preview_request">预览计划变更</string>
+    <string name="goal_adaptive_preview">计划草案</string>
+    <string name="goal_adaptive_base">本次审阅前的计划 · 版本 %1$d</string>
+    <string name="goal_adaptive_affected">受影响的步骤 · %1$s</string>
+    <string name="goal_adaptive_dependencies">依赖项或可行性发生变化 · %1$s</string>
+    <string name="goal_adaptive_risks">风险发生变化 · %1$s</string>
+    <string name="goal_adaptive_critical">关键链路已变化。下方显示新链路。</string>
+    <string name="goal_adaptive_alternatives">可用路线已变化。下方显示当前选项。</string>
+    <string name="goal_adaptive_same">最新观测未改变步骤和风险。</string>
+    <string name="goal_adaptive_accept">接受修订</string>
+    <string name="goal_adaptive_cancel">取消审阅</string>
+    <string name="goal_adaptive_accepted">修订已保存。</string>
+    <string name="goal_adaptive_unavailable">规划上下文不可用。请在屏幕活跃时重新审阅。</string>
+    <string name="goal_adaptive_invalid">此草案已关闭。请重新发起审阅。</string>
+    <string name="goal_adaptive_stale">快照已失效。请重新发起审阅。</string>
+    <string name="goal_adaptive_context_changed">电量或出发条件已变化。请重新审阅计划。</string>
+    <string name="goal_adaptive_conflict">已保存的版本或目标发生变化。请从当前计划重新发起审阅。</string>
+    <string name="goal_adaptive_needs_charge">接受修订前需要当前电量读数。</string>
+    <string name="goal_adaptive_needs_deadline">请将出发时间调整为能留出有效检查窗口，再重新审阅。</string>
 </resources>

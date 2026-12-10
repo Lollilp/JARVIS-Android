@@ -120,4 +120,23 @@
     <string name="goal_analysis_hazard_confirmation">An expired deadline or an unverified charge can lead to premature confirmation. Use current readings and confirm manually.</string>
     <string name="goal_analysis_hazard_indicator">The displayed and captured charge may differ. A manual comparison can catch a discrepancy before confirmation.</string>
     <string name="goal_analysis_condition_unmet">The selected observation does not satisfy this step’s condition.</string>
+    <string name="goal_adaptive_preview_request">Review changes</string>
+    <string name="goal_adaptive_preview">Proposed revision</string>
+    <string name="goal_adaptive_base">Plan before this review: version %1$d</string>
+    <string name="goal_adaptive_affected">Affected steps · %1$s</string>
+    <string name="goal_adaptive_dependencies">Changed prerequisites or availability · %1$s</string>
+    <string name="goal_adaptive_risks">Changed risks · %1$s</string>
+    <string name="goal_adaptive_critical">The critical chain changed. The proposed chain is shown below.</string>
+    <string name="goal_adaptive_alternatives">The available routes changed. The current options are shown below.</string>
+    <string name="goal_adaptive_same">The fresh observation leaves the steps and risks unchanged.</string>
+    <string name="goal_adaptive_accept">Accept revision</string>
+    <string name="goal_adaptive_cancel">Cancel review</string>
+    <string name="goal_adaptive_accepted">Revision saved.</string>
+    <string name="goal_adaptive_unavailable">The planning context is unavailable. Reopen the review when the screen is active.</string>
+    <string name="goal_adaptive_invalid">This proposal is no longer open. Request a new review.</string>
+    <string name="goal_adaptive_stale">The snapshot expired. Request a fresh review.</string>
+    <string name="goal_adaptive_context_changed">The charge or departure conditions changed. Review the plan again.</string>
+    <string name="goal_adaptive_conflict">The saved version or goal changed. Start a new review from the current plan.</string>
+    <string name="goal_adaptive_needs_charge">A current charge reading is required before accepting the revision.</string>
+    <string name="goal_adaptive_needs_deadline">The departure time must leave a valid review window. Adjust it and review again.</string>
 </resources>

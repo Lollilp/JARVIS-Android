@@ -120,4 +120,23 @@
     <string name="goal_analysis_hazard_confirmation">期限切れや残量未確認のままでは準備完了を早まって判断する可能性があります。最新の値を使い、手動で確認してください。</string>
     <string name="goal_analysis_hazard_indicator">表示された残量が記録と異なる場合があります。手動で比較すると確定前に食い違いを確認できます。</string>
     <string name="goal_analysis_condition_unmet">選択した条件ではこのステップの要件を満たせません。</string>
+    <string name="goal_adaptive_preview_request">変更内容を確認</string>
+    <string name="goal_adaptive_preview">変更案</string>
+    <string name="goal_adaptive_base">見直し前のプラン · バージョン %1$d</string>
+    <string name="goal_adaptive_affected">影響を受ける手順 · %1$s</string>
+    <string name="goal_adaptive_dependencies">依存関係または実行可否が変わった手順 · %1$s</string>
+    <string name="goal_adaptive_risks">リスクが変わった手順 · %1$s</string>
+    <string name="goal_adaptive_critical">クリティカルチェーンが変わりました。新しいチェーンを下に表示します。</string>
+    <string name="goal_adaptive_alternatives">利用可能な手順が変わりました。新しい選択肢を下に表示します。</string>
+    <string name="goal_adaptive_same">最新の状況でも手順とリスクは同じです。</string>
+    <string name="goal_adaptive_accept">変更案を承認</string>
+    <string name="goal_adaptive_cancel">見直しを取り消す</string>
+    <string name="goal_adaptive_accepted">変更案を保存しました。</string>
+    <string name="goal_adaptive_unavailable">計画に必要な情報を取得できません。画面がアクティブな状態で見直してください。</string>
+    <string name="goal_adaptive_invalid">この変更案は期限切れです。もう一度見直してください。</string>
+    <string name="goal_adaptive_stale">観測の有効期限が切れました。もう一度見直してください。</string>
+    <string name="goal_adaptive_context_changed">電池残量または出発条件が変わりました。プランを見直してください。</string>
+    <string name="goal_adaptive_conflict">保存されたバージョンまたは目標が変わりました。現在のプランから見直してください。</string>
+    <string name="goal_adaptive_needs_charge">変更案を承認するには最新の電池残量が必要です。</string>
+    <string name="goal_adaptive_needs_deadline">確認の時間を確保できる出発時刻に変更し、もう一度見直してください。</string>
 </resources>

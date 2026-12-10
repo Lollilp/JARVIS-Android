@@ -15,7 +15,7 @@ import com.desmond.gptwake.R
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun GoalGraphPreview(plan: GoalPlan, previous: GoalPlan?) {
+internal fun GoalGraphPreview(plan: GoalPlan, previous: GoalPlan?, proposed: Boolean = false) {
     PlanFacts(plan.sourceSnapshot())
     Text(stringResource(R.string.goal_graph_revision, plan.version()), style = MaterialTheme.typography.titleSmall)
     plan.steps().forEachIndexed { index, step ->
@@ -61,7 +61,7 @@ internal fun GoalGraphPreview(plan: GoalPlan, previous: GoalPlan?) {
             }
         }
     }
-    if (previous != null) GoalRevisionSummary(plan, previous)
+    if (previous != null) GoalRevisionSummary(plan, previous, proposed)
 }
 
 @Composable
@@ -76,8 +76,8 @@ internal fun GoalHistoricalSnapshot(plan: GoalPlan, heading: Int) {
 }
 
 @Composable
-private fun GoalRevisionSummary(plan: GoalPlan, previous: GoalPlan) {
-    GoalHistoricalSnapshot(previous, R.string.goal_graph_previous)
+private fun GoalRevisionSummary(plan: GoalPlan, previous: GoalPlan, proposed: Boolean) {
+    GoalHistoricalSnapshot(previous, if (proposed) R.string.goal_adaptive_base else R.string.goal_graph_previous)
     val changes = plan.changesFrom(previous)
     val changedInputs = buildList {
         if (changes.departure()) add(stringResource(R.string.phone_plan_departure_input))

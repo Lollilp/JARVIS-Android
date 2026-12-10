@@ -26,11 +26,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.desmond.gptwake.AdaptivePlanningEngine
+import com.desmond.gptwake.AdaptivePlanningEngine.Status
 import com.desmond.gptwake.CoreGoalSession
 import com.desmond.gptwake.CoreGoalSession.Goal
 import com.desmond.gptwake.CoreGoalSession.Question
 import com.desmond.gptwake.CoreGoalMemory
 import com.desmond.gptwake.CorePhonePlanning
+import com.desmond.gptwake.DeparturePlanner.InputError
 import com.desmond.gptwake.GoalDecompositionEngine
 import com.desmond.gptwake.GoalPlanAnalysis
 import com.desmond.gptwake.R
@@ -38,7 +41,7 @@ import java.time.ZonedDateTime
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.delay
 
-/** Local planning only. This card never creates a confirmation or an executor. */
+/** The review confirms local plan storage. Planning steps remain manual. */
 @Composable
 internal fun GoalSessionCard(activity: Activity) {
     var session by remember(activity) { mutableStateOf(CoreGoalSession.empty()) }
@@ -48,17 +51,56 @@ internal fun GoalSessionCard(activity: Activity) {
     val inputRevision = remember(activity) { AtomicLong() }
     val focused = LocalWindowInfo.current.isWindowFocused
     val decompositionEnabled = GoalDecompositionEngine.enabled()
+    val adaptive = AdaptivePlanningEngine.enabled()
+    val review = remember(activity) { AdaptivePlanningEngine.Review() }
+    var candidate by remember(activity) { mutableStateOf<AdaptivePlanningEngine.Candidate?>(null) }
+    var revisionStatus by remember(activity) { mutableStateOf<Status?>(null) }
+    var revisionError by remember(activity) { mutableStateOf<InputError?>(null) }
+
+    fun cancelRevision() {
+        review.cancel()
+        candidate = null
+        revisionStatus = null
+        revisionError = null
+    }
+
+    fun showRevision(outcome: AdaptivePlanningEngine.Outcome) {
+        candidate = review.candidate()
+        revisionStatus = outcome.status()
+        revisionError = outcome.error()
+        if (outcome.status() == Status.ACCEPTED) {
+            inputRevision.incrementAndGet()
+            storageUnavailable = false
+            session = outcome.session()
+        } else if (outcome.status() == Status.CONFLICT && CorePhonePlanning.goalSessionAvailable(activity)) {
+            inputRevision.incrementAndGet()
+            session = CorePhonePlanning.restoreGoalSession(activity)
+        }
+    }
 
     fun update(next: CoreGoalSession) {
         if (next === session || !CorePhonePlanning.goalSessionAvailable(activity)) return
         inputRevision.incrementAndGet()
-        storageUnavailable = !CorePhonePlanning.saveGoalSession(activity, next)
-        session = next
+        cancelRevision()
+        if (adaptive) {
+            val saved = CorePhonePlanning.saveAdaptiveDraft(activity, session, next)
+            storageUnavailable = saved == Status.STORAGE_UNAVAILABLE
+            if (saved == Status.ACCEPTED) {
+                session = next
+            } else {
+                revisionStatus = saved
+                if (saved == Status.CONFLICT) session = CorePhonePlanning.restoreGoalSession(activity)
+            }
+        } else {
+            storageUnavailable = !CorePhonePlanning.saveGoalSession(activity, next)
+            session = next
+        }
     }
 
     LifecycleResumeEffect(activity) {
         resumed = true
         onPauseOrDispose {
+            cancelRevision()
             inputRevision.incrementAndGet()
             resumed = false
             loaded = false
@@ -67,6 +109,7 @@ internal fun GoalSessionCard(activity: Activity) {
     }
     LaunchedEffect(activity, focused, resumed) {
         if (!focused || !resumed) {
+            cancelRevision()
             loaded = false
             session = session.suspend()
         } else if (!loaded && CorePhonePlanning.goalSessionAvailable(activity)) {
@@ -74,13 +117,20 @@ internal fun GoalSessionCard(activity: Activity) {
             loaded = true
         }
     }
-    LaunchedEffect(activity, focused, resumed, session) {
-        while (focused && resumed && session.result()?.plan() != null) {
+    LaunchedEffect(activity, focused, resumed, session, candidate) {
+        while (focused && resumed && (session.result()?.plan() != null || candidate != null)) {
             delay(1000)
-            session = if (CorePhonePlanning.goalSessionAvailable(activity)) {
-                session.expire(SystemClock.elapsedRealtime(), ZonedDateTime.now())
+            if (CorePhonePlanning.goalSessionAvailable(activity)) {
+                val tick = SystemClock.elapsedRealtime()
+                val now = ZonedDateTime.now()
+                if (candidate != null && review.expire(tick, now)) {
+                    candidate = null
+                    revisionStatus = Status.STALE
+                }
+                session = session.expire(tick, now)
             } else {
-                session.suspend()
+                cancelRevision()
+                session = session.suspend()
             }
         }
     }
@@ -134,13 +184,19 @@ internal fun GoalSessionCard(activity: Activity) {
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = { update(CorePhonePlanning.requestGoalPlan(activity, session)) },
-                    enabled = question == Question.NONE,
+                    onClick = {
+                        if (CorePhonePlanning.canPreviewRevision(session)) {
+                            showRevision(CorePhonePlanning.previewGoalRevision(activity, review, session))
+                        } else {
+                            update(CorePhonePlanning.requestGoalPlan(activity, session))
+                        }
+                    },
+                    enabled = question == Question.NONE && candidate == null,
                 ) {
-                    Text(stringResource(if (session.refreshRequired() || session.result()?.plan() != null) {
-                        R.string.goal_session_refresh
-                    } else {
-                        R.string.phone_plan_generate
+                    Text(stringResource(when {
+                        CorePhonePlanning.canPreviewRevision(session) -> R.string.goal_adaptive_preview_request
+                        session.refreshRequired() || session.result()?.plan() != null -> R.string.goal_session_refresh
+                        else -> R.string.phone_plan_generate
                     }))
                 }
                 OutlinedButton(onClick = { update(CoreGoalSession.empty()) }) {
@@ -171,6 +227,15 @@ internal fun GoalSessionCard(activity: Activity) {
                         PlanPreview(plan)
                     }
                 }
+            }
+            revisionError?.takeUnless { it == InputError.UNAVAILABLE }
+                ?.let { PlanError(it) }
+            revisionStatus?.let { status -> goalRevisionMessage(status)?.let { Text(stringResource(it)) } }
+            candidate?.let { reviewCandidate ->
+                GoalRevisionPreview(reviewCandidate,
+                    confirm = { showRevision(CorePhonePlanning.confirmGoalRevision(activity, review,
+                        reviewCandidate.id(), session)) },
+                    cancel = { cancelRevision() })
             }
         }
     }

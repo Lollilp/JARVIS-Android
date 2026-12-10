@@ -2,6 +2,7 @@ package com.desmond.gptwake;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
@@ -9,9 +10,13 @@ import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleOwner;
 import java.time.Clock;
 import java.time.ZonedDateTime;
+import java.util.Objects;
 import java.util.OptionalInt;
+import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+
+import com.desmond.gptwake.AdaptivePlanningEngine.Status;
 
 /** UI-only access to local planning snapshots and the optional saved goal draft. */
 public final class CorePhonePlanning {
@@ -80,6 +85,85 @@ public final class CorePhonePlanning {
         } catch (RuntimeException unavailable) {
             return false;
         }
+    }
+
+    public static boolean canPreviewRevision(CoreGoalSession session) {
+        return AdaptivePlanningEngine.enabled() && session.latestPlan() != null;
+    }
+
+    public static AdaptivePlanningEngine.Outcome previewGoalRevision(Activity activity,
+            AdaptivePlanningEngine.Review review, CoreGoalSession session) {
+        return review.preview(session, revisionContext(activity));
+    }
+
+    public static AdaptivePlanningEngine.Outcome confirmGoalRevision(Activity activity,
+            AdaptivePlanningEngine.Review review, UUID candidate, CoreGoalSession session) {
+        return review.confirm(candidate, session, revisionContext(activity));
+    }
+
+    public static Status saveAdaptiveDraft(Activity activity, CoreGoalSession expected, CoreGoalSession next) {
+        if (expected.latestPlan() != null && next.goal() != null
+                && !expected.latestPlan().equals(next.latestPlan())) return Status.CONFLICT;
+        return revisionContext(activity).store(expected, next);
+    }
+
+    private static AdaptivePlanningEngine.Context revisionContext(Activity activity) {
+        return new AdaptivePlanningEngine.Context() {
+            @Override public boolean permitted() {
+                return AdaptivePlanningEngine.enabled() && goalSessionAvailable(activity);
+            }
+            @Override public long elapsed() { return SystemClock.elapsedRealtime(); }
+            @Override public ZonedDateTime now() { return ZonedDateTime.now(); }
+            @Override public Result read(CoreGoalSession session) {
+                return generate(activity, session.departure(), session.minimum());
+            }
+            @Override public Status verifyStored(CoreGoalSession expected) {
+                if (!permitted()) return Status.UNAVAILABLE;
+                try {
+                    var store = activity.getSharedPreferences(GOAL_STORE, Context.MODE_PRIVATE);
+                    return matches(expected, store.getString(GOAL_DRAFT, null), store.getString(GOAL_HISTORY, null))
+                            ? Status.ACCEPTED : Status.CONFLICT;
+                } catch (RuntimeException unavailable) {
+                    return Status.STORAGE_UNAVAILABLE;
+                }
+            }
+            @Override public Status store(CoreGoalSession expected, CoreGoalSession next) {
+                if (!permitted()) return Status.UNAVAILABLE;
+                try {
+                    return replaceAdaptiveState(activity.getSharedPreferences(GOAL_STORE, Context.MODE_PRIVATE),
+                            expected, next, this::permitted);
+                } catch (RuntimeException unavailable) {
+                    return Status.STORAGE_UNAVAILABLE;
+                }
+            }
+        };
+    }
+
+    /** Only the foreground main-thread adapter can publish a new pair of revisions. */
+    static Status replaceAdaptiveState(SharedPreferences store, CoreGoalSession expected,
+                                       CoreGoalSession next, BooleanSupplier permitted) {
+        try {
+            var draft = store.getString(GOAL_DRAFT, null);
+            var history = store.getString(GOAL_HISTORY, null);
+            if (!matches(expected, draft, history)) return Status.CONFLICT;
+            if (!permitted.getAsBoolean()) return Status.UNAVAILABLE;
+            try {
+                if (store.edit().putString(GOAL_DRAFT, next.save()).putString(GOAL_HISTORY, next.saveHistory()).commit()) {
+                    return Status.ACCEPTED;
+                }
+            } catch (RuntimeException unavailable) {
+                // Attempt the same recovery as a reported commit failure.
+            }
+            // SharedPreferences can update memory before reporting a disk failure.
+            store.edit().putString(GOAL_DRAFT, draft).putString(GOAL_HISTORY, history).commit();
+        } catch (RuntimeException unavailable) {
+            return Status.STORAGE_UNAVAILABLE;
+        }
+        return Status.STORAGE_UNAVAILABLE;
+    }
+
+    private static boolean matches(CoreGoalSession expected, String draft, String history) {
+        return Objects.equals(expected.save(), draft) && Objects.equals(expected.saveHistory(), history);
     }
 
     public static CoreGoalSession requestGoalPlan(Activity activity, CoreGoalSession session) {

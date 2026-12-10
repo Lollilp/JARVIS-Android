@@ -120,4 +120,23 @@
     <string name="goal_analysis_hazard_confirmation">Просроченный срок или непроверенный заряд могут привести к преждевременному подтверждению. Используйте актуальные данные и подтвердите готовность вручную.</string>
     <string name="goal_analysis_hazard_indicator">Показание индикатора может отличаться от снимка. Ручная сверка позволяет выявить расхождение до подтверждения.</string>
     <string name="goal_analysis_condition_unmet">В выбранной условной ветви требование этого шага не выполнено.</string>
+    <string name="goal_adaptive_preview_request">Предварительный пересмотр</string>
+    <string name="goal_adaptive_preview">Предварительная версия</string>
+    <string name="goal_adaptive_base">План до пересмотра · версия %1$d</string>
+    <string name="goal_adaptive_affected">Затронутые шаги · %1$s</string>
+    <string name="goal_adaptive_dependencies">Изменились зависимости или доступность · %1$s</string>
+    <string name="goal_adaptive_risks">Изменились риски · %1$s</string>
+    <string name="goal_adaptive_critical">Критическая цепочка изменилась. Новая цепочка показана ниже.</string>
+    <string name="goal_adaptive_alternatives">Доступные варианты изменились. Актуальные варианты показаны ниже.</string>
+    <string name="goal_adaptive_same">Новый снимок не изменил шаги и риски.</string>
+    <string name="goal_adaptive_accept">Принять пересмотр</string>
+    <string name="goal_adaptive_cancel">Отменить пересмотр</string>
+    <string name="goal_adaptive_accepted">Новая версия сохранена.</string>
+    <string name="goal_adaptive_unavailable">Данные планирования недоступны. Повторите пересмотр на активном экране.</string>
+    <string name="goal_adaptive_invalid">Этот кандидат уже закрыт. Запросите новый пересмотр.</string>
+    <string name="goal_adaptive_stale">Снимок устарел. Запросите новый пересмотр.</string>
+    <string name="goal_adaptive_context_changed">Заряд или условия выхода изменились. Запросите новый пересмотр.</string>
+    <string name="goal_adaptive_conflict">Сохранённая версия или цель изменилась. Начните пересмотр от текущего плана.</string>
+    <string name="goal_adaptive_needs_charge">Для принятия пересмотра нужно актуальное показание заряда.</string>
+    <string name="goal_adaptive_needs_deadline">Укажите время выхода с действующим окном проверки и повторите пересмотр.</string>
 </resources>

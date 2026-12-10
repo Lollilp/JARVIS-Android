@@ -21,6 +21,10 @@ public record GoalPlanAnalysis(GoalPlan plan, List<GoalDependencyEngine.Scenario
         if (!enabled) return null;
         var plan = session.goalPlan();
         if (plan == null) return null;
+        return analyze(plan);
+    }
+
+    static GoalPlanAnalysis analyze(GoalPlan plan) {
         return new GoalPlanAnalysis(plan, GoalDependencyEngine.analyze(plan), GoalRiskEngine.assess(plan));
     }
 }
