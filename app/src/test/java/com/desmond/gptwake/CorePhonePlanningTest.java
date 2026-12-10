@@ -196,4 +196,33 @@ public class CorePhonePlanningTest {
         assertEquals(saved, store.getString("draft", null));
         verifyNoInteractions(battery);
     }
+
+    @Test public void historyPersistsWithoutAReadAndCancellationClearsBothEntries() {
+        assumeTrue(GoalDecompositionEngine.enabled());
+        var store = goalStore();
+        when(battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)).thenReturn(20, 75);
+        var draft = CoreGoalSession.start(CoreGoalSession.Goal.PREPARE_PHONE)
+                .editDeparture(tomorrow()).editMinimum("60");
+        var first = CorePhonePlanning.requestGoalPlan(activity, draft);
+        assertTrue(CorePhonePlanning.saveGoalSession(activity, first));
+        var reopened = CorePhonePlanning.restoreGoalSession(activity);
+        assertEquals(first.goalPlan(), reopened.historicalGoalPlan());
+        assertNull(reopened.goalPlan());
+        assertNull(reopened.result());
+        var second = CorePhonePlanning.requestGoalPlan(activity, reopened);
+        assertTrue(CorePhonePlanning.saveGoalSession(activity, second));
+        reopened = CorePhonePlanning.restoreGoalSession(activity);
+        assertEquals(second.goalPlan(), reopened.historicalGoalPlan());
+        assertEquals(first.goalPlan(), reopened.previousGoalPlan());
+
+        assertTrue(store.edit().putInt("plan_history_v1", 1).commit());
+        assertEquals(draft.minimum(), CorePhonePlanning.restoreGoalSession(activity).minimum());
+        assertNull(CorePhonePlanning.restoreGoalSession(activity).historicalGoalPlan());
+        assertTrue(CorePhonePlanning.saveGoalSession(activity, CoreGoalSession.empty()));
+        assertFalse(store.contains("draft"));
+        assertFalse(store.contains("plan_history_v1"));
+        verify(battery, times(2)).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+        verifyNoMoreInteractions(battery);
+        verify(activity, never()).startActivity(any(android.content.Intent.class));
+    }
 }
