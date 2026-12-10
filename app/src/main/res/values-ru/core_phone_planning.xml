@@ -153,4 +153,18 @@
     <string name="goal_selective_availability">Изменилась доступность шага</string>
     <string name="goal_selective_prerequisites">Изменились предпосылки</string>
     <string name="goal_selective_risk">Изменилась оценка риска</string>
+    <string name="goal_strategy_required">Обязательные шаги</string>
+    <string name="goal_strategy_extra">Обязательные шаги с дополнительной сверкой</string>
+    <string name="goal_strategy_window_unknown_duration">До выхода %1$d мин. Длительность шагов неизвестна.</string>
+    <string name="goal_strategy_tradeoff">Оба маршрута проходят текущие проверки. Выберите меньше действий или дополнительную сверку.</string>
+    <string name="goal_strategy_only">Только один маршрут проходит текущие проверки.</string>
+    <string name="goal_strategy_equivalent">Оба варианта дают одинаковый маршрут.</string>
+    <string name="goal_strategy_charging">Повысьте заряд до минимума и повторите замер. Время зарядки неизвестно.</string>
+    <string name="goal_strategy_ineligible">Нет маршрута, который проходит текущие проверки.</string>
+    <string name="goal_strategy_actions">Ручных действий: %1$d</string>
+    <string name="goal_strategy_extra_tradeoff">Дополнительное действие может выявить расхождение показаний.</string>
+    <string name="goal_strategy_required_tradeoff">Меньше действий. Дополнительная сверка в этот маршрут не входит.</string>
+    <string name="goal_strategy_confirm">Подтвердить выбранный маршрут</string>
+    <string name="goal_strategy_choose">Выберите маршрут перед подтверждением.</string>
+    <string name="goal_strategy_saved">Сохранённый маршрут · %1$s</string>
 </resources>

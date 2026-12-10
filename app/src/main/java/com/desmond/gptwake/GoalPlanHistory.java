@@ -20,7 +20,7 @@ record GoalPlanHistory(GoalPlan latest, GoalPlan previous) {
                 encodeRevision(latest), previous == null ? "" : encodeRevision(previous));
     }
 
-    private static String encodeRevision(GoalPlan revision) {
+    static String encodeRevision(GoalPlan revision) {
         var snapshot = revision.sourceSnapshot();
         return String.join("|", Long.toString(revision.version()), snapshot.capturedAt().toString(),
                 snapshot.departure().toString(), Integer.toString(snapshot.minimum()),

@@ -37,6 +37,8 @@ import com.desmond.gptwake.DeparturePlanner.InputError
 import com.desmond.gptwake.GoalDecompositionEngine
 import com.desmond.gptwake.GoalPlanAnalysis
 import com.desmond.gptwake.R
+import com.desmond.gptwake.StrategyEvaluationEngine
+import com.desmond.gptwake.GoalStep.Id
 import java.time.ZonedDateTime
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.delay
@@ -52,6 +54,7 @@ internal fun GoalSessionCard(activity: Activity) {
     val focused = LocalWindowInfo.current.isWindowFocused
     val decompositionEnabled = GoalDecompositionEngine.enabled()
     val adaptive = AdaptivePlanningEngine.enabled()
+    val showStrategies = StrategyEvaluationEngine.enabled()
     val review = remember(activity) { AdaptivePlanningEngine.Review() }
     var candidate by remember(activity) { mutableStateOf<AdaptivePlanningEngine.Candidate?>(null) }
     var revisionStatus by remember(activity) { mutableStateOf<Status?>(null) }
@@ -206,23 +209,37 @@ internal fun GoalSessionCard(activity: Activity) {
             if (session.refreshRequired()) Text(stringResource(R.string.goal_session_stale))
             if (decompositionEnabled) session.historicalGoalPlan()?.let { stored ->
                 GoalHistoricalSnapshot(stored, R.string.goal_graph_saved_version)
-                session.previousGoalPlan()?.let { GoalHistoricalSnapshot(it, R.string.goal_graph_previous) }
+                if (showStrategies) session.latestStrategy()?.let {
+                    Text(stringResource(R.string.goal_strategy_saved, stringResource(strategyTitle(it.route()))))
+                }
+                session.previousGoalPlan()?.let {
+                    GoalHistoricalSnapshot(it, R.string.goal_graph_previous)
+                    if (showStrategies) session.previousStrategy()?.let { strategy ->
+                        Text(stringResource(R.string.goal_strategy_saved, stringResource(strategyTitle(strategy.route()))))
+                    }
+                }
             }
             session.result()?.let { result ->
                 val plan = result.plan()
                 if (plan == null) {
                     PlanError(result.error())
                 } else {
-                    session.nextStep()?.let { step ->
-                        Text(
-                            stringResource(R.string.goal_session_next_step, stringResource(planStepLabel(step))),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
+                    val selected = if (showStrategies) session.latestStrategy() else null
+                    val nextStep = selected?.steps()?.firstOrNull { it != Id.REVIEW_DEADLINE }?.let(::goalStepTitle)
+                        ?: session.nextStep()?.let(::planStepLabel)
+                    nextStep?.let { step ->
+                        Text(stringResource(R.string.goal_session_next_step, stringResource(step)),
+                            style = MaterialTheme.typography.titleSmall)
                     }
                     val graph = session.goalPlan()
                     if (decompositionEnabled && graph != null) {
-                        GoalGraphPreview(graph, session.previousGoalPlan())
-                        remember(session) { GoalPlanAnalysis.forSession(session) }?.let { GoalPlanAnalysisPreview(it) }
+                        if (selected != null) {
+                            Text(stringResource(R.string.goal_strategy_saved, stringResource(strategyTitle(selected.route()))))
+                        }
+                        GoalGraphPreview(graph, session.previousGoalPlan(), strategy = selected)
+                        if (selected == null) {
+                            remember(session) { GoalPlanAnalysis.forSession(session) }?.let { GoalPlanAnalysisPreview(it) }
+                        }
                     } else {
                         PlanPreview(plan)
                     }
@@ -233,8 +250,9 @@ internal fun GoalSessionCard(activity: Activity) {
             revisionStatus?.let { status -> goalRevisionMessage(status)?.let { Text(stringResource(it)) } }
             candidate?.let { reviewCandidate ->
                 GoalRevisionPreview(reviewCandidate,
-                    confirm = { showRevision(CorePhonePlanning.confirmGoalRevision(activity, review,
-                        reviewCandidate.id(), session)) },
+                    select = { route -> CorePhonePlanning.selectGoalStrategy(activity, review, reviewCandidate.id(), route) },
+                    confirm = { choice -> showRevision(CorePhonePlanning.confirmGoalRevision(activity, review,
+                        reviewCandidate.id(), choice, session)) },
                     cancel = { cancelRevision() })
             }
         }

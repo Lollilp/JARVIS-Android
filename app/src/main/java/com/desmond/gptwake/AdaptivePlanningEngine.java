@@ -15,7 +15,8 @@ import java.util.UUID;
 public final class AdaptivePlanningEngine {
     public enum Status {
         PREVIEW, ACCEPTED, CANCELLED, UNAVAILABLE, INVALID_INPUT, INVALID_CANDIDATE,
-        STALE, CONTEXT_CHANGED, CONFLICT, NEEDS_CHARGE, NEEDS_DEADLINE, STORAGE_UNAVAILABLE
+        STALE, CONTEXT_CHANGED, CONFLICT, NEEDS_CHARGE, NEEDS_DEADLINE, STORAGE_UNAVAILABLE,
+        STRATEGY_UNAVAILABLE, STRATEGY_SELECTION_REQUIRED
     }
 
     public record Difference(GoalPlan.Changes changes, List<Id> affected, List<Id> dependenciesChanged,
@@ -38,8 +39,10 @@ public final class AdaptivePlanningEngine {
 
         private final SelectiveReplanning.Comparison selectiveComparison;
         private final GoalPlanAnalysis.Prepared prepared;
+        private final StrategyEvaluationEngine.Comparison strategies;
 
-        private Candidate(CoreGoalSession session, GoalPlan revision, long elapsedMs, GoalPlanAnalysis.Prepared baseline) {
+        private Candidate(CoreGoalSession session, GoalPlan revision, long elapsedMs,
+                          GoalPlanAnalysis.Prepared baseline, boolean compareStrategies) {
             base = session.latestPlan();
             departure = session.departure();
             minimum = session.minimum();
@@ -49,7 +52,10 @@ public final class AdaptivePlanningEngine {
             var before = baseline == null ? GoalPlanAnalysis.analyze(base) : baseline.analysis();
             difference = compare(before, analysis);
             selectiveComparison = baseline == null ? null : SelectiveReplanning.compare(before, analysis);
+            strategies = compareStrategies ? StrategyEvaluationEngine.evaluate(analysis) : null;
         }
+
+        public StrategyEvaluationEngine.Comparison strategies() { return strategies; }
 
         public SelectiveReplanning.Comparison selectiveComparison() { return selectiveComparison; }
 
@@ -63,6 +69,7 @@ public final class AdaptivePlanningEngine {
                     .noneMatch(scenario -> scenario.recommended().contains(Id.CONFIRM_MANUALLY))) {
                 return Status.UNAVAILABLE;
             }
+            if (blocker == null && strategies != null && strategies.options().isEmpty()) return Status.STRATEGY_UNAVAILABLE;
             return blocker;
         }
 
@@ -75,6 +82,8 @@ public final class AdaptivePlanningEngine {
             return CoreGoalSession.snapshotFresh(analysis.plan().sourceSnapshot(), capturedElapsedMs, tick, now);
         }
     }
+
+    public record Selection(UUID id, StrategyEvaluationEngine.Route route) {}
 
     public record Outcome(Status status, CoreGoalSession session, DeparturePlanner.InputError error,
                           SelectiveReplanning.Change contextChange) {
@@ -101,14 +110,26 @@ public final class AdaptivePlanningEngine {
     /** One candidate per visible card. Tokens never enter the persisted Goal Session. */
     public static final class Review {
         private final boolean selective;
+        private final boolean compareStrategies;
+        private Selection selection;
         private GoalPlanAnalysis.Prepared baseline;
         private Candidate pending;
         private boolean busy;
         private long generation;
 
-        public Review() { this(selectiveEnabled()); }
+        public Review() { this(selectiveEnabled(), StrategyEvaluationEngine.enabled()); }
 
-        Review(boolean selective) { this.selective = selective; }
+        Review(boolean selective, boolean compareStrategies) {
+            this.selective = selective;
+            this.compareStrategies = compareStrategies && selective;
+        }
+
+        synchronized Selection select(UUID candidate, StrategyEvaluationEngine.Route route) {
+            if (busy || pending == null || !pending.id().equals(candidate) || pending.strategies() == null
+                    || pending.blocker() != null || pending.strategies().option(route) == null) return null;
+            selection = new Selection(UUID.randomUUID(), route);
+            return selection;
+        }
 
         public synchronized void reset() {
             cancel();
@@ -119,6 +140,7 @@ public final class AdaptivePlanningEngine {
 
         public synchronized void cancel() {
             pending = null;
+            selection = null;
             generation++;
         }
 
@@ -154,7 +176,7 @@ public final class AdaptivePlanningEngine {
                 if (selective && (baseline == null || !baseline.analysis().plan().equals(base))) {
                     baseline = GoalPlanAnalysis.prepare(base, null, null, null);
                 }
-                var candidate = new Candidate(session, revision, start, baseline);
+                var candidate = new Candidate(session, revision, start, baseline, compareStrategies);
                 var now = context.now();
                 if (!candidate.fresh(context.elapsed(), now)) {
                     cancel();
@@ -170,9 +192,18 @@ public final class AdaptivePlanningEngine {
         }
 
         synchronized Outcome confirm(UUID id, CoreGoalSession session, Context context) {
+            return confirm(id, null, session, context);
+        }
+
+        synchronized Outcome confirm(UUID id, UUID selectionId, CoreGoalSession session, Context context) {
             if (busy) return outcome(Status.CONFLICT, session);
             var candidate = pending;
             if (candidate == null || !candidate.id.equals(id)) return outcome(Status.INVALID_CANDIDATE, session);
+            var chosen = selection;
+            if (candidate.strategies() != null && candidate.blocker() == null
+                    && (chosen == null || !chosen.id().equals(selectionId))) {
+                return outcome(Status.STRATEGY_SELECTION_REQUIRED, session);
+            }
             cancel();
             long attempt = generation;
             if (!context.permitted()) return outcome(Status.UNAVAILABLE, session);
@@ -202,7 +233,9 @@ public final class AdaptivePlanningEngine {
                         || (selective && (!checked.warnings().equals(shown.warnings()) || !checked.steps().equals(shown.steps())))) {
                     return outcome(Status.CONTEXT_CHANGED, session);
                 }
-                var next = session.acceptRevision(revision, candidate.capturedElapsedMs);
+                var strategy = candidate.strategies() == null ? null
+                        : StrategyDecision.from(candidate.strategies().option(chosen.route()));
+                var next = session.acceptRevision(revision, candidate.capturedElapsedMs, strategy);
                 stored = context.store(session, next);
                 if (stored != Status.ACCEPTED) return outcome(stored, session);
                 baseline = candidate.prepared;

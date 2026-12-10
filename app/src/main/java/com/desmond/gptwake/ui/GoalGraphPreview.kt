@@ -12,13 +12,19 @@ import com.desmond.gptwake.GoalPlan
 import com.desmond.gptwake.GoalStep
 import com.desmond.gptwake.GoalStep.Id
 import com.desmond.gptwake.R
+import com.desmond.gptwake.StrategyDecision
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun GoalGraphPreview(plan: GoalPlan, previous: GoalPlan?, proposed: Boolean = false) {
+internal fun GoalGraphPreview(plan: GoalPlan, previous: GoalPlan?, proposed: Boolean = false,
+                              strategy: StrategyDecision? = null) {
     PlanFacts(plan.sourceSnapshot())
     Text(stringResource(R.string.goal_graph_revision, plan.version()), style = MaterialTheme.typography.titleSmall)
-    plan.steps().forEachIndexed { index, step ->
+    val steps = strategy?.let { route ->
+        val byId = plan.steps().associateBy { it.stepId() }
+        route.steps().map { byId.getValue(it) }
+    } ?: plan.steps()
+    steps.forEachIndexed { index, step ->
         Column(Modifier.padding(vertical = 4.dp)) {
             val title = stringResource(goalStepTitle(step.title()))
             Text(stringResource(R.string.phone_plan_step_number, index + 1, title),

@@ -26,10 +26,11 @@ public final class CoreGoalSession {
     private final long capturedElapsedMs;
     private final GoalPlan latestPlan;
     private final GoalPlan previousPlan;
+    private final StrategyDecision.History decisions;
 
     private CoreGoalSession(Goal goal, String departure, String minimum, boolean refreshRequired,
                             CorePhonePlanning.Result result, long capturedElapsedMs,
-                            GoalPlan latestPlan, GoalPlan previousPlan) {
+                            GoalPlan latestPlan, GoalPlan previousPlan, StrategyDecision.History decisions) {
         this.goal = goal;
         this.departure = departure;
         this.minimum = minimum;
@@ -38,14 +39,15 @@ public final class CoreGoalSession {
         this.capturedElapsedMs = capturedElapsedMs;
         this.latestPlan = latestPlan;
         this.previousPlan = previousPlan;
+        this.decisions = decisions;
     }
 
     public static CoreGoalSession empty() {
-        return new CoreGoalSession(null, "", "", false, null, 0, null, null);
+        return new CoreGoalSession(null, "", "", false, null, 0, null, null, StrategyDecision.History.EMPTY);
     }
 
     public static CoreGoalSession start(Goal goal) {
-        return new CoreGoalSession(Objects.requireNonNull(goal), "", "", false, null, 0, null, null);
+        return new CoreGoalSession(Objects.requireNonNull(goal), "", "", false, null, 0, null, null, StrategyDecision.History.EMPTY);
     }
 
     public Question question() {
@@ -65,6 +67,8 @@ public final class CoreGoalSession {
     }
     GoalPlan latestPlan() { return latestPlan; }
     public GoalPlan previousGoalPlan() { return previousPlan; }
+    public StrategyDecision latestStrategy() { return decisions.latest(); }
+    public StrategyDecision previousStrategy() { return decisions.previous(); }
     public GoalPlan historicalGoalPlan() { return goalPlan() == null ? latestPlan : null; }
 
     public CoreGoalSession editDeparture(String text) {
@@ -79,7 +83,7 @@ public final class CoreGoalSession {
 
     private CoreGoalSession revised(String departure, String minimum) {
         return new CoreGoalSession(goal, departure, minimum, refreshRequired || hasPlan(), null, 0,
-                latestPlan, previousPlan);
+                latestPlan, previousPlan, decisions);
     }
 
     /** Only an explicit UI request may obtain a new battery/time snapshot. */
@@ -101,7 +105,8 @@ public final class CoreGoalSession {
             }
         }
         boolean needsRefresh = next.plan() == null && (refreshRequired || hasPlan());
-        return new CoreGoalSession(goal, departure, minimum, needsRefresh, next, elapsedMs, plan, previous);
+        var history = plan == latestPlan ? decisions : new StrategyDecision.History(null, decisions.latest());
+        return new CoreGoalSession(goal, departure, minimum, needsRefresh, next, elapsedMs, plan, previous, history);
     }
 
     public DeparturePlanner.Step nextStep() {
@@ -130,9 +135,10 @@ public final class CoreGoalSession {
                 && plan.capturedAt().getZone().equals(now.getZone()) && !crossedPlanningBoundary(plan, now);
     }
 
-    CoreGoalSession acceptRevision(GoalPlan revision, long elapsedMs) {
+    CoreGoalSession acceptRevision(GoalPlan revision, long elapsedMs, StrategyDecision decision) {
         return new CoreGoalSession(goal, departure, minimum, false,
-                new CorePhonePlanning.Result(revision.sourceSnapshot(), null), elapsedMs, revision, latestPlan);
+                new CorePhonePlanning.Result(revision.sourceSnapshot(), null), elapsedMs, revision, latestPlan,
+                new StrategyDecision.History(decision, decisions.latest()));
     }
 
     private static boolean crossedPlanningBoundary(DeparturePlanner.Plan plan, ZonedDateTime now) {
@@ -154,13 +160,22 @@ public final class CoreGoalSession {
         return latestPlan == null ? null : new GoalPlanHistory(latestPlan, previousPlan).encode(save());
     }
 
+    String saveStrategyHistory() { return decisions.encode(latestPlan, previousPlan); }
+
+    StrategyDecision.History strategyHistory() { return decisions; }
+
     static CoreGoalSession restore(String draft, String encodedHistory) {
+        return restore(draft, encodedHistory, null);
+    }
+
+    static CoreGoalSession restore(String draft, String encodedHistory, String encodedStrategies) {
         var session = restore(draft);
         if (!session.refreshRequired()) return session;
         var history = GoalPlanHistory.decode(encodedHistory, draft, session.goal);
         if (history == null) return session;
         return new CoreGoalSession(session.goal, session.departure, session.minimum, true, null, 0,
-                history.latest(), history.previous());
+                history.latest(), history.previous(),
+                StrategyDecision.History.restore(encodedStrategies, history.latest(), history.previous()));
     }
 
     static CoreGoalSession restore(String encoded) {
@@ -171,7 +186,7 @@ public final class CoreGoalSession {
                 || !validDepartureInput(fields[2]) || !validMinimumInput(fields[3])
                 || !("0".equals(fields[4]) || "1".equals(fields[4]))) return empty();
         return new CoreGoalSession(Goal.PREPARE_PHONE, fields[2], fields[3], "1".equals(fields[4]), null, 0,
-                null, null);
+                null, null, StrategyDecision.History.EMPTY);
     }
 
     private boolean hasPlan() {

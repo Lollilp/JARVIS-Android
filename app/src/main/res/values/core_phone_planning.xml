@@ -153,4 +153,18 @@
     <string name="goal_selective_availability">Step availability changed</string>
     <string name="goal_selective_prerequisites">Prerequisites changed</string>
     <string name="goal_selective_risk">Risk assessment changed</string>
+    <string name="goal_strategy_required">Required steps</string>
+    <string name="goal_strategy_extra">Required steps with a second reading</string>
+    <string name="goal_strategy_window_unknown_duration">Review window: %1$d min. Step duration is unknown.</string>
+    <string name="goal_strategy_tradeoff">Choose between fewer actions and a second reading. Both satisfy the current checks.</string>
+    <string name="goal_strategy_only">Only one route meets the current constraints.</string>
+    <string name="goal_strategy_equivalent">Both options produce the same route.</string>
+    <string name="goal_strategy_charging">Charge to the minimum and take another reading. Charging time is unknown.</string>
+    <string name="goal_strategy_ineligible">No route meets the current constraints.</string>
+    <string name="goal_strategy_actions">Manual actions: %1$d</string>
+    <string name="goal_strategy_extra_tradeoff">The extra action may reveal a disagreement between readings.</string>
+    <string name="goal_strategy_required_tradeoff">Fewer actions. A second reading is not part of this route.</string>
+    <string name="goal_strategy_confirm">Confirm selected route</string>
+    <string name="goal_strategy_choose">Choose a route before confirming.</string>
+    <string name="goal_strategy_saved">Saved route · %1$s</string>
 </resources>

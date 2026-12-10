@@ -153,4 +153,18 @@
     <string name="goal_selective_availability">步骤的可用性已改变</string>
     <string name="goal_selective_prerequisites">前置条件已改变</string>
     <string name="goal_selective_risk">风险评估已改变</string>
+    <string name="goal_strategy_required">必需步骤</string>
+    <string name="goal_strategy_extra">包含额外核对的必需步骤</string>
+    <string name="goal_strategy_window_unknown_duration">距出发还有 %1$d 分钟。各步骤用时未知。</string>
+    <string name="goal_strategy_tradeoff">两种方案都符合当前条件。请选择更少的操作或额外核对。</string>
+    <string name="goal_strategy_only">只有一种方案符合当前条件。</string>
+    <string name="goal_strategy_equivalent">两个选项的步骤相同。</string>
+    <string name="goal_strategy_charging">请充至最低电量后再次测量。充电需要的时间未知。</string>
+    <string name="goal_strategy_ineligible">没有方案符合当前条件。</string>
+    <string name="goal_strategy_actions">手动操作：%1$d 次</string>
+    <string name="goal_strategy_extra_tradeoff">额外核对有机会发现读数不一致。</string>
+    <string name="goal_strategy_required_tradeoff">操作更少。此方案不包含额外核对。</string>
+    <string name="goal_strategy_confirm">确认所选方案</string>
+    <string name="goal_strategy_choose">请先选择方案再确认。</string>
+    <string name="goal_strategy_saved">已保存的方案 · %1$s</string>
 </resources>

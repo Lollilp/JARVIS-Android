@@ -10,6 +10,7 @@ import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleOwner;
 import java.time.Clock;
 import java.time.ZonedDateTime;
+import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.WeakHashMap;
@@ -23,21 +24,38 @@ public final class CorePhonePlanning {
     private static final String GOAL_STORE = "core_goal_session";
     private static final String GOAL_DRAFT = "draft";
     private static final String GOAL_HISTORY = "plan_history_v1";
+    private static final String STRATEGY_HISTORY = "strategy_decisions_v1";
     private static final WeakHashMap<SharedPreferences, GoalPreferences> PENDING_RECOVERY = new WeakHashMap<>();
 
-    private record GoalPreferences(String draft, String history) {
+    private record GoalPreferences(String draft, String history, String strategies) {
         static GoalPreferences read(SharedPreferences store) {
             var pending = pendingRecovery(store);
             return pending != null ? pending : new GoalPreferences(store.getString(GOAL_DRAFT, null),
-                    store.getString(GOAL_HISTORY, null));
+                    store.getString(GOAL_HISTORY, null), readStrategies(store));
         }
 
         static GoalPreferences from(CoreGoalSession session) {
-            return new GoalPreferences(session.save(), session.saveHistory());
+            return new GoalPreferences(session.save(), session.saveHistory(), session.saveStrategyHistory());
+        }
+
+        boolean matches(CoreGoalSession expected) {
+            var encoded = from(expected);
+            return Objects.equals(draft, encoded.draft) && Objects.equals(history, encoded.history)
+                    && (Objects.equals(strategies, encoded.strategies) || expected.strategyHistory().equals(
+                    StrategyDecision.History.restore(strategies, expected.latestPlan(), expected.previousGoalPlan())));
         }
 
         boolean commit(SharedPreferences store) {
-            return store.edit().putString(GOAL_DRAFT, draft).putString(GOAL_HISTORY, history).commit();
+            return store.edit().putString(GOAL_DRAFT, draft).putString(GOAL_HISTORY, history)
+                    .putString(STRATEGY_HISTORY, strategies).commit();
+        }
+    }
+
+    private static String readStrategies(SharedPreferences store) {
+        try {
+            return store.getString(STRATEGY_HISTORY, null);
+        } catch (ClassCastException invalidStrategies) {
+            return null;
         }
     }
 
@@ -70,11 +88,11 @@ public final class CorePhonePlanning {
         try {
             var store = activity.getSharedPreferences(GOAL_STORE, Context.MODE_PRIVATE);
             var recovery = pendingRecovery(store);
-            if (recovery != null) return CoreGoalSession.restore(recovery.draft(), recovery.history());
+            if (recovery != null) return CoreGoalSession.restore(recovery.draft(), recovery.history(), recovery.strategies());
             String draft = store.getString(GOAL_DRAFT, null);
             if (GoalDecompositionEngine.enabled()) {
                 try {
-                    return CoreGoalSession.restore(draft, store.getString(GOAL_HISTORY, null));
+                    return CoreGoalSession.restore(draft, store.getString(GOAL_HISTORY, null), readStrategies(store));
                 } catch (ClassCastException invalidHistory) {
                     return CoreGoalSession.restore(draft);
                 }
@@ -96,6 +114,7 @@ public final class CorePhonePlanning {
                 String history = session.saveHistory();
                 if (history == null) edit.remove(GOAL_HISTORY);
                 else edit.putString(GOAL_HISTORY, history);
+                edit.putString(STRATEGY_HISTORY, session.saveStrategyHistory());
                 // A successful explicit build or clear must survive process exit as one write.
                 if (session.goalPlan() != null || encoded == null) return edit.commit();
             }
@@ -120,6 +139,17 @@ public final class CorePhonePlanning {
         return review.confirm(candidate, session, revisionContext(activity));
     }
 
+    public static AdaptivePlanningEngine.Selection selectGoalStrategy(Activity activity,
+            AdaptivePlanningEngine.Review review, UUID candidate, StrategyEvaluationEngine.Route route) {
+        if (!StrategyEvaluationEngine.enabled() || !goalSessionAvailable(activity)) return null;
+        return review.select(candidate, route);
+    }
+
+    public static AdaptivePlanningEngine.Outcome confirmGoalRevision(Activity activity,
+            AdaptivePlanningEngine.Review review, UUID candidate, UUID selection, CoreGoalSession session) {
+        return review.confirm(candidate, selection, session, revisionContext(activity));
+    }
+
     public static Status saveAdaptiveDraft(Activity activity, CoreGoalSession expected, CoreGoalSession next) {
         if (expected.latestPlan() != null && next.goal() != null
                 && !expected.latestPlan().equals(next.latestPlan())) return Status.CONFLICT;
@@ -140,7 +170,7 @@ public final class CorePhonePlanning {
                 if (!permitted()) return Status.UNAVAILABLE;
                 try {
                     var store = activity.getSharedPreferences(GOAL_STORE, Context.MODE_PRIVATE);
-                    return GoalPreferences.from(expected).equals(GoalPreferences.read(store))
+                    return GoalPreferences.read(store).matches(expected)
                             ? Status.ACCEPTED : Status.CONFLICT;
                 } catch (RuntimeException unavailable) {
                     return Status.STORAGE_UNAVAILABLE;
@@ -167,7 +197,7 @@ public final class CorePhonePlanning {
                                                      CoreGoalSession next, BooleanSupplier permitted) {
         try {
             var before = GoalPreferences.read(store);
-            if (!GoalPreferences.from(expected).equals(before)) return Status.CONFLICT;
+            if (!before.matches(expected)) return Status.CONFLICT;
             if (!permitted.getAsBoolean()) return Status.UNAVAILABLE;
             if (PENDING_RECOVERY.containsKey(store) && !recover(store, before)) return Status.STORAGE_UNAVAILABLE;
             if (!permitted.getAsBoolean()) return Status.UNAVAILABLE;

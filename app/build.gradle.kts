@@ -45,6 +45,7 @@ val coreNaturalReadOnly = providers.gradleProperty("jarvisCoreNaturalReadOnly").
 val coreMemory = providers.gradleProperty("jarvisCoreMemory").orNull == "true"
 val corePlanning = providers.gradleProperty("jarvisCorePlanning").orNull == "true"
 val coreGoalSession = providers.gradleProperty("jarvisCoreGoalSession").orNull == "true"
+val coreStrategyOptimization = providers.gradleProperty("jarvisCoreStrategyOptimization").orNull == "true"
 val coreSelectiveReplanning = providers.gradleProperty("jarvisCoreSelectiveReplanning").orNull == "true"
 val coreAdaptivePlanning = providers.gradleProperty("jarvisCoreAdaptivePlanning").orNull == "true"
 val coreGoalDependencyRisk = providers.gradleProperty("jarvisCoreGoalDependencyRisk").orNull == "true"
@@ -64,6 +65,7 @@ require(!coreNaturalReadOnly || coreAlpha) { "Natural read-only commands require
 require(!coreMemory || coreAlpha) { "Personalization memory requires the isolated Core profile" }
 require(!corePlanning || coreAlpha) { "Phone departure planning requires the isolated Core profile" }
 require(!coreGoalSession || (coreAlpha2 && corePlanning)) { "Goal Session requires Alpha2 and phone departure planning" }
+require(!coreStrategyOptimization || coreSelectiveReplanning) { "Strategy Optimization requires Selective Replanning" }
 require(!coreSelectiveReplanning || coreAdaptivePlanning) { "Selective Replanning requires Adaptive Planning" }
 require(!coreAdaptivePlanning || coreGoalDependencyRisk) { "Adaptive Planning requires goal dependency and risk analysis" }
 require(!coreGoalDependencyRisk || coreGoalDecomposition) { "Goal dependency and risk analysis requires Goal Decomposition" }
@@ -104,6 +106,7 @@ android {
         buildConfigField("boolean", "CORE_GOAL_DEPENDENCY_RISK", coreGoalDependencyRisk.toString())
         buildConfigField("boolean", "CORE_ADAPTIVE_PLANNING", coreAdaptivePlanning.toString())
         buildConfigField("boolean", "CORE_SELECTIVE_REPLANNING", coreSelectiveReplanning.toString())
+        buildConfigField("boolean", "CORE_STRATEGY_OPTIMIZATION", coreStrategyOptimization.toString())
         buildConfigField("boolean", "CORE_MEMORY_INTEGRATION", coreMemoryIntegration.toString())
         buildConfigField("boolean", "CORE_CONFIRMED_ACTION", coreConfirmedAction.toString())
         applicationId = when {

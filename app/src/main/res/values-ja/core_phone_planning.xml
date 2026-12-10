@@ -153,4 +153,18 @@
     <string name="goal_selective_availability">手順の実行可否が変わりました</string>
     <string name="goal_selective_prerequisites">前提条件が変わりました</string>
     <string name="goal_selective_risk">リスク評価が変わりました</string>
+    <string name="goal_strategy_required">必須の手順</string>
+    <string name="goal_strategy_extra">追加確認を含む必須の手順</string>
+    <string name="goal_strategy_window_unknown_duration">出発まで %1$d 分。各手順の所要時間は不明です。</string>
+    <string name="goal_strategy_tradeoff">どちらも現在の条件を満たします。手順の少なさと追加確認のどちらかを選んでください。</string>
+    <string name="goal_strategy_only">現在の条件を満たす進め方は一つです。</string>
+    <string name="goal_strategy_equivalent">どちらも同じ手順になります。</string>
+    <string name="goal_strategy_charging">最低残量まで充電し、もう一度確認してください。充電時間は不明です。</string>
+    <string name="goal_strategy_ineligible">現在の条件を満たす進め方がありません。</string>
+    <string name="goal_strategy_actions">手動操作: %1$d 回</string>
+    <string name="goal_strategy_extra_tradeoff">追加確認で測定値の食い違いを見つけられる場合があります。</string>
+    <string name="goal_strategy_required_tradeoff">操作が少なく、追加の測定は含まれません。</string>
+    <string name="goal_strategy_confirm">選んだ手順を確定</string>
+    <string name="goal_strategy_choose">確定する前に手順を選んでください。</string>
+    <string name="goal_strategy_saved">保存済みの手順 · %1$s</string>
 </resources>
