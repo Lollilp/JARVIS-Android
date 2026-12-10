@@ -20,6 +20,6 @@
     <string name="local_execution_history_close">Hide local check history</string>
     <string name="local_execution_history_empty">No local checks recorded.</string>
     <string name="local_execution_version">Plan version %1$d. %2$s</string>
-    <string name="local_execution_clock_receipt">Device clock: %1$d seconds to departure at %2$s</string>
+    <string name="local_execution_clock_receipt">Device clock at %2$s · time to departure (s): %1$d</string>
     <string name="local_execution_battery_receipt">Battery Manager: %1$d%% at %2$s</string>
 </resources>

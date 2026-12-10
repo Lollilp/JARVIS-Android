@@ -2,6 +2,7 @@ package com.desmond.gptwake;
 
 import static com.desmond.gptwake.LocalExecutionEngine.Status.*;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 import static org.mockito.Mockito.*;
 
 import android.app.KeyguardManager;
@@ -25,7 +26,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 32)
+@Config(sdk = {32, 34, 35, 36})
 public class LocalExecutionAndroidTest {
     @Rule public TemporaryFolder temp = new TemporaryFolder();
     private final ComponentActivity activity = mock(ComponentActivity.class);
@@ -73,7 +74,7 @@ public class LocalExecutionAndroidTest {
     }
 
     @Test public void realApprovedPlanRunsReadOnlyAndHistoryDoesNotRestoreGrant() throws Exception {
-        if (!LocalExecutionEngine.enabled()) return;
+        assumeTrue(LocalExecutionEngine.enabled());
         when(activity.getNoBackupFilesDir()).thenReturn(temp.newFolder());
         var approved = approved();
         var planning = prefs.getAll();
@@ -101,7 +102,7 @@ public class LocalExecutionAndroidTest {
     }
 
     @Test public void lockMissingAndroidStateAndPersistedDraftChangeBlockBeforeBattery() throws Exception {
-        if (!LocalExecutionEngine.enabled()) return;
+        assumeTrue(LocalExecutionEngine.enabled());
         when(activity.getNoBackupFilesDir()).thenReturn(temp.newFolder());
         var approved = approved();
         clearInvocations(battery);
