@@ -1,0 +1,399 @@
+name: Core 6.3 Alpha2.3.3.3 verification
+run-name: Alpha2.3.3.3 tests and Lint for debb1bd7eae7
+
+on:
+  push:
+    branches: [codex/beta63-alpha2333-ci]
+    paths: [.github/workflows/c63-alpha2333-ci.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  verification:
+    if: github.repository == 'Lollilp/JARVIS-Android' && github.ref == 'refs/heads/codex/beta63-alpha2333-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SOURCE_SHA: "debb1bd7eae713d989f56b726dc6722580eaf772"
+      SOURCE_BASE: b57194db9d7d8b6fe03d9eececcf5086d5c86cc0
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify pinned candidate and protected inputs
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/alpha2333"
+          mkdir -p "$evidence"
+          {
+            test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+            test "$(git rev-parse HEAD~2)" = "$SOURCE_BASE"
+            test "$(git rev-parse HEAD~1)" = 683f45297da336ee0812e4ae802606f00e4fe70d
+            test -z "$(git status --porcelain)"
+            git diff --check "$SOURCE_BASE" "$SOURCE_SHA"
+            test "$(git diff --binary "$SOURCE_BASE" "$SOURCE_SHA" | sha256sum | cut -d ' ' -f 1)" = \
+              c12ade3ae22fdd94621bd3b48fa735e85b511f7b0c2cfd962d44fa327ec8fa34
+            git diff --exit-code "$SOURCE_BASE" "$SOURCE_SHA" -- \
+              app/src/main/AndroidManifest.xml app/src/main/assets app/src/main/jniLibs app/libs hybrid-core \
+              app/src/main/java/com/desmond/gptwake/{CoreGoalMemory,CoreAddressMemory,DeparturePlanner,GoalStep,GoalPlan,GoalDependencyEngine,GoalRiskEngine,GoalDecompositionEngine,SelectiveReplanning,WakeFeedback,WakeController,CoreConfirmedAction,AudioProbe,CoreBatteryReader}.java .github
+            printf '%s\n' \
+              '82ee5cd099126d3b4b77c00f9cfa15cacc652cf300f89ad3c6bc783a84384ee5  hybrid-core/src/main/assets/hybrid-core/library-v7.jarlib' \
+              '994848008526a934dfb579ac773b00e5867929234852b061005d45aacaee9533  app/src/main/jniLibs/arm64-v8a/libonnxruntime.so' | sha256sum --check
+            printf 'source=%s\nworkflow=%s\nbase=%s\n' "$SOURCE_SHA" "$GITHUB_SHA" "$SOURCE_BASE"
+            free -m
+            df -h .
+          } 2>&1 | tee "$evidence/preflight.log"
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: platform-tools
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+
+      - name: Set up Gradle test-only entry point
+        run: |
+          set -euo pipefail
+          marker=org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/2.4.10/org.jetbrains.kotlin.plugin.compose.gradle.plugin-2.4.10.pom
+          mkdir -p "$RUNNER_TEMP/alpha2333-maven/$(dirname "$marker")"
+          curl --fail --silent --show-error --location --retry 4 --max-time 180 \
+            "https://maven-central.storage-download.googleapis.com/maven2/$marker" -o "$RUNNER_TEMP/alpha2333-maven/$marker"
+          printf '%s  %s\n' a34cd5d78df696fd0f9c29a37c2ff700df7c2095117afdfe0c47c41b215a2f4c \
+            "$RUNNER_TEMP/alpha2333-maven/$marker" | sha256sum --check | tee "$RUNNER_TEMP/alpha2333/compose-marker.txt"
+          cat > "$RUNNER_TEMP/alpha2333-guard.gradle" <<'GRADLE'
+          gradle.settingsEvaluated { settings ->
+              [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { repositories ->
+                  repositories.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository) { repository ->
+                      if (repository.url.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+                          repository.url = 'https://maven-central.storage-download.googleapis.com/maven2'
+                      }
+                  }
+              }
+              def repositories = settings.pluginManagement.repositories
+              def marker = repositories.maven {
+                  name = 'VerifiedComposeMarker'
+                  url = new File(System.getenv('RUNNER_TEMP'), 'alpha2333-maven').toURI()
+                  content {
+                      includeModule('org.jetbrains.kotlin.plugin.compose', 'org.jetbrains.kotlin.plugin.compose.gradle.plugin')
+                  }
+              }
+              repositories.remove(marker)
+              repositories.addFirst(marker)
+          }
+          allprojects {
+              tasks.withType(Test).configureEach {
+                  maxHeapSize = '768m'
+                  maxParallelForks = 1
+                  forkEvery = 16
+                  systemProperty 'robolectric.enabledSdks', System.getenv('ROBOLECTRIC_API') ?: ''
+                  systemProperty 'robolectric.dependency.dir', System.getenv('ROBOLECTRIC_SDK_DIR') ?: ''
+                  systemProperty 'robolectric.offline', 'true'
+                  systemProperty 'java.io.tmpdir', System.getenv('ALPHA2333_TEST_TMP') ?: System.getProperty('java.io.tmpdir')
+              }
+          }
+          gradle.taskGraph.whenReady { graph ->
+              graph.allTasks.each { task ->
+                  if (task.name.matches('(?i)(assemble.*|sign.*|validateSigning.*|install.*|.*Dex.*|package(Debug|Release)(AndroidTest)?|package.*Apk.*)')) {
+                      throw new GradleException('Forbidden binary distribution task: ' + task.path)
+                  }
+                  if (task.name.matches('package.*ForUnitTest') &&
+                      (!task.class.name.contains('PackageForHostTest') ||
+                       task.outputs.files.files.any { !it.name.endsWith('.ap_') })) {
+                      throw new GradleException('Invalid host resource fixture: ' + task.path)
+                  }
+              }
+          }
+          GRADLE
+          cat > "$RUNNER_TEMP/alpha2333-gradle.sh" <<'GRADLE'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec ./gradlew --no-daemon --no-build-cache --no-parallel --max-workers=2 \
+            -I "$RUNNER_TEMP/alpha2333-guard.gradle" \
+            '-Dorg.gradle.jvmargs=-Xmx1536m -XX:ActiveProcessorCount=2 -Dfile.encoding=UTF-8' \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            -PjarvisTelegramEnabled=false -PjarvisCoreAlpha=true -PjarvisCoreAlpha2=true \
+            -PjarvisCoreReadOnlyAliases=true -PjarvisCorePlanning=true -PjarvisCoreConfirmedAction=true \
+            -PjarvisCoreNaturalReadOnly=true -PjarvisCoreBatteryVoice=true -PjarvisCoreMemory=true \
+            -PjarvisCoreContextDialogue=true -PjarvisCoreGoalSession=true -PjarvisCoreMemoryIntegration=true "$@"
+          GRADLE
+
+      - name: Prepare pinned source input, SDKs and voice fixtures
+        id: inputs
+        run: |
+          set -euo pipefail
+          {
+            sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0" \
+              || sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0"
+            java -version
+            ./gradlew --version
+            sudo apt-get update -qq
+            sudo apt-get install -y espeak-ng ffmpeg
+            python -m pip install -r tools/requirements-voice-stability.txt
+            src=app/build/generated/tdlib/java/org/drinkless/tdlib/JsonClient.java
+            mkdir -p "$(dirname "$src")"
+            curl --fail --silent --show-error --location --retry 4 --max-time 180 \
+              https://raw.githubusercontent.com/tdlib/td/d18edaa2992e9caf2968d44b5fb8bec52ebd1e66/example/java/org/drinkless/tdlib/JsonClient.java -o "$src"
+            printf '%s  %s\n' e92666f288e599d1c55bf5d24774f5e3e890b0999b0629931a7cf627a4323510 "$src" | sha256sum --check
+            model="$RUNNER_TEMP/vosk-model-small-ru-0.22.zip"
+            mkdir -p "$RUNNER_TEMP/ru-model" app/src/main/assets/ru-vosk
+            curl --fail --silent --show-error --location --retry 4 --max-time 180 \
+              https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip -o "$model"
+            printf '%s  %s\n' 961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4 "$model" | sha256sum --check
+            unzip -q "$model" -d "$RUNNER_TEMP/ru-model"
+            cp -a "$RUNNER_TEMP/ru-model/vosk-model-small-ru-0.22/." app/src/main/assets/ru-vosk/
+            bash "$RUNNER_TEMP/alpha2333-gradle.sh" --info :app:prepareJapaneseModels
+            python tools/generate-jarvis-greeting.py
+            export CLOCK_VOICE_DIR="$RUNNER_TEMP/clock-voice"
+            mkdir -p "$CLOCK_VOICE_DIR"
+            revision=0e65c26a78e9a841beb05f417d0240aca74d38cb
+            for ext in onnx onnx.json; do
+              file="ru_RU-dmitri-medium.$ext"
+              curl --fail --silent --show-error --location --retry 4 --max-time 180 \
+                "https://huggingface.co/rhasspy/piper-voices/resolve/$revision/ru/ru_RU/dmitri/medium/$file" \
+                -o "$CLOCK_VOICE_DIR/$file"
+            done
+            python tools/generate-clock-voice.py
+            python tools/generate-inbox-voice.py
+            test -s app/src/main/res/raw/jarvis_greeting.wav
+            test -s app/build/generated/tdlib/assets/inbox-voice/arrival.pcm
+            test "$(find app/src/main/res/raw -name 'clock_*.wav' | wc -l)" -eq 84
+            while read -r api version sha256; do
+              dir="$RUNNER_TEMP/android-$api"
+              jar="android-all-instrumented-$version.jar"
+              mkdir -p "$dir"
+              curl --fail --silent --show-error --location --retry 4 --max-time 180 \
+                "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/$version/$jar" -o "$dir/$jar"
+              printf '%s  %s\n' "$sha256" "$dir/$jar" | sha256sum --check
+              printf '%s  %s\n' "$sha256" "$jar" >> "$RUNNER_TEMP/alpha2333/robolectric-inputs.txt"
+            done <<'SDKS'
+          32 12.1-robolectric-8229987-i7 4bcf8fde62de31d0c6d6b98bd667abc9da526d46848d31284b5238ca6192c3ca
+          34 14-robolectric-10818077-i7 3fdac2d463f431c6b8d83b9d0ca739e795de75fffedee648c6761bd4bd864701
+          35 15-robolectric-13954326-i7 06c4c8602d6db7486266a982bc55834ed6dfebd62a0b88daca204139ecf142cb
+          36 16-robolectric-13921718-i7 16f1f751643d1d3d5592008846bbdfc1e57cff15e6ec303d26584de3b6ac25ec
+          SDKS
+          } 2>&1 | tee "$RUNNER_TEMP/alpha2333/inputs.log"
+
+      - name: Gradle regression and flag checks
+        id: regression
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/alpha2333"
+          gradle="$RUNNER_TEMP/alpha2333-gradle.sh"
+          failed=0
+          run_profile() {
+            local profile=$1 api=$2 flag=$3
+            shift 3
+            local output="$evidence/$profile" rc=0
+            mkdir -p "$output/xml/app" "$output/xml/hybrid-core" "$RUNNER_TEMP/tmp-$profile"
+            export ROBOLECTRIC_API="$api" ROBOLECTRIC_SDK_DIR="$RUNNER_TEMP/android-$api" ALPHA2333_TEST_TMP="$RUNNER_TEMP/tmp-$profile"
+            rm -rf app/build/test-results/testDebugUnitTest hybrid-core/build/test-results/testDebugUnitTest
+            printf 'API=%s flag=%s source=%s\n' "$api" "$flag" "$SOURCE_SHA" | tee "$output/config.txt"
+            { time bash "$gradle" "$@"; } 2>&1 | tee "$output/gradle.log" || rc=$?
+            printf '%s\n' "$rc" > "$output/exit-code.txt"
+            shopt -s nullglob
+            local app=(app/build/test-results/testDebugUnitTest/TEST-*.xml)
+            local core=(hybrid-core/build/test-results/testDebugUnitTest/TEST-*.xml)
+            if ((${#app[@]})); then cp "${app[@]}" "$output/xml/app/"; else rc=1; fi
+            if ((${#core[@]})); then cp "${core[@]}" "$output/xml/hybrid-core/"; fi
+            local config=app/build/generated/source/buildConfig/debug/com/desmond/gptwake/BuildConfig.java
+            grep -F "CORE_STRATEGY_OPTIMIZATION = $flag;" "$config" | tee -a "$output/config.txt" || rc=1
+            grep -F 'CORE_SELECTIVE_REPLANNING = true;' "$config" | tee -a "$output/config.txt" || rc=1
+            grep -F 'CORE_ADAPTIVE_PLANNING = true;' "$config" | tee -a "$output/config.txt" || rc=1
+            grep -F 'CORE_GOAL_DEPENDENCY_RISK = true;' "$config" | tee -a "$output/config.txt" || rc=1
+            grep -F 'CORE_GOAL_DECOMPOSITION = true;' "$config" | tee -a "$output/config.txt" || rc=1
+            grep -F 'TELEGRAM_ENABLED = false;' "$config" | tee -a "$output/config.txt" || rc=1
+            if ((rc)); then failed=1; fi
+          }
+          mkdir -p "$evidence/invalid-flag"
+          base_flags=(-PjarvisCoreGoalDecomposition=true -PjarvisCoreGoalDependencyRisk=true)
+          if bash "$gradle" "${base_flags[@]}" -PjarvisCoreAdaptivePlanning=true -PjarvisCoreStrategyOptimization=true \
+              :app:generateDebugBuildConfig --dry-run \
+              > "$evidence/invalid-flag/gradle.log" 2>&1; then
+            echo 'Strategy Optimization without Selective Replanning was accepted'
+            exit 1
+          fi
+          grep -F 'Strategy Optimization requires Selective Replanning' "$evidence/invalid-flag/gradle.log"
+          off=("${base_flags[@]}" -PjarvisCoreAdaptivePlanning=true -PjarvisCoreSelectiveReplanning=true)
+          on=("${off[@]}" -PjarvisCoreStrategyOptimization=true)
+          selective=com.desmond.gptwake.SelectiveReplanningTest
+          strategy=com.desmond.gptwake.StrategyEvaluationEngineTest
+          run_profile focused-on 32 true "${on[@]}" :app:testDebugUnitTest \
+            --tests "$strategy" --tests "$selective" --tests com.desmond.gptwake.AdaptivePlanningEngineTest \
+            --tests com.desmond.gptwake.GoalPlanAnalysisTest --tests com.desmond.gptwake.GoalDecompositionEngineTest \
+            --tests com.desmond.gptwake.CoreGoalSessionTest --tests com.desmond.gptwake.CoreGoalMemoryTest \
+            --tests com.desmond.gptwake.DeparturePlannerTest
+          for api in 32 34 35 36; do
+            run_profile "on-api-$api" "$api" true "${on[@]}" :app:testDebugUnitTest :hybrid-core:testDebugUnitTest --continue
+          done
+          run_profile off-api-32 32 false "${off[@]}" :app:testDebugUnitTest --tests "$strategy" --tests "$selective" \
+            --tests com.desmond.gptwake.AdaptivePlanningAndroidTest --tests com.desmond.gptwake.AdaptivePlanningEngineTest \
+            --tests com.desmond.gptwake.CorePhonePlanningTest --tests com.desmond.gptwake.GoalDecompositionEngineTest \
+            --tests com.desmond.gptwake.GoalPlanAnalysisTest
+          exit "$failed"
+
+      - name: Java and Kotlin compile and Android Lint Debug and Release
+        if: ${{ !cancelled() && steps.inputs.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/alpha2333/lint"
+          mkdir -p "$out"
+          status=0
+          { time bash "$RUNNER_TEMP/alpha2333-gradle.sh" -PjarvisCoreGoalDecomposition=true -PjarvisCoreGoalDependencyRisk=true \
+            -PjarvisCoreAdaptivePlanning=true -PjarvisCoreSelectiveReplanning=true -PjarvisCoreStrategyOptimization=true \
+            :app:compileDebugJavaWithJavac :app:compileDebugKotlin :app:compileReleaseJavaWithJavac :app:compileReleaseKotlin \
+            :app:lintDebug :app:lintRelease :hybrid-core:lintDebug :hybrid-core:lintRelease --continue; } \
+            2>&1 | tee "$out/gradle.log" || status=$?
+          printf '%s\n' "$status" > "$out/exit-code.txt"
+          for module in app hybrid-core; do
+            for variant in debug release; do
+              src="$module/build/reports/lint-results-$variant.xml"
+              if [[ -s "$src" ]]; then cp "$src" "$out/$module-$variant.xml"; else status=1; fi
+            done
+          done
+          exit "$status"
+
+      - name: Validate reports and ensure no application package was built
+        if: ${{ !cancelled() && steps.inputs.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          python - "$RUNNER_TEMP/alpha2333" <<'PY' | tee "$RUNNER_TEMP/alpha2333/report-validation.log"
+          from collections import Counter
+          from pathlib import Path
+          from zipfile import ZipFile
+          from xml.etree import ElementTree as ET
+          import sys
+
+          evidence = Path(sys.argv[1])
+          history = 'historyPersistsWithoutAReadAndCancellationClearsBothEntries'
+          engine = 'com.desmond.gptwake.GoalDecompositionEngineTest'
+          analysis = 'com.desmond.gptwake.GoalPlanAnalysisTest'
+          adaptive = 'com.desmond.gptwake.AdaptivePlanningEngineTest'
+          android = 'com.desmond.gptwake.AdaptivePlanningAndroidTest'
+          expected_skip = {
+              'disabledDoesNotReadOrMutateEvenWithASavedPreference',
+              'naturalOffStillAllowsLegacyDate',
+              'offRejectsEvenAnInjectedTicket',
+              'disabledProductionEntryDoesNotTouchAndroidOrClock',
+              'offProfileIgnoresContextAndKeepsLegacyDate',
+              'flagOffCannotReadClockOrBatteryThroughTheUiEntry',
+              'disabledGoalSessionDoesNotReadStorageOrBattery',
+          }
+          off_skip = {'strategyRollbackAndReopenKeepThePreviousPlanAndChoice',
+                      'flagOffCannotReadClockOrBatteryThroughTheUiEntry',
+                      'disabledGoalSessionDoesNotReadStorageOrBattery'}
+          expected_pass = {'focused-on': 75, 'on-api-32': 230, 'on-api-34': 229, 'on-api-35': 166,
+                           'on-api-36': 142, 'off-api-32': 63}
+          selective = 'com.desmond.gptwake.SelectiveReplanningTest'
+          expected_selective = {
+              'chargeChangeWithinTheSameRangeSkipsAllLocalRulesAndKeepsTheScenario',
+              'changedThresholdAddsAnExplainedBranchAndKeepsTheDeadlineRule',
+              'changedAncestorReevaluatesOnlyItsDescendantsAndUpdatesGlobalRelationships',
+              'missingChargeChangesEvidenceAndDoesNotBorrowTheMeasuredScenario',
+              'selectiveAndFullAgreeOnEveryPairOfRepresentativePhoneSnapshots',
+              'incompatibleBaselineRecomputesEvenWhenRuleInputsMatch',
+          }
+          strategy = 'com.desmond.gptwake.StrategyEvaluationEngineTest'
+          expected_strategy = {
+              'alternativesExposeManualEffortAndRisksWithoutClaimingAFasterRoute',
+              'knownConstraintsAndMissingReadingsExcludeRoutesBeforeRanking',
+              'invalidOrOutOfOrderPrerequisitesDoNotCompeteWithAValidRoute',
+              'identicalRoutesAreDeduplicatedWithoutChoosingForTheUser',
+              'unknownEvidenceSurvivesComparisonAndMissingRiskBlocksTheRoute',
+          }
+          strategy_commit = {
+              'strategyCommitRequiresTheCurrentSelectionAndWritesItOnlyAfterConfirmation',
+              'strategyConfirmationRefusesCancellationExpiryAndCompetingVersions',
+              'strategyConfirmationRefusesChangedReadingsAndUnavailableChargingRoutes',
+          }
+          flag_history = 'realStrategyFlagControlsPreviewAndTwoExplicitChoicesSurviveRestore'
+          rollback_choice = 'strategyRollbackAndReopenKeepThePreviousPlanAndChoice'
+          for profile, total in expected_pass.items():
+              results = evidence / profile
+              assert (results/'exit-code.txt').read_text().strip() == '0', profile
+              cases = [test for path in (results/'xml/app').glob('TEST-*.xml') for test in ET.parse(path).iter('testcase')]
+              assert cases, profile
+              assert all(test.find('failure') is None and test.find('error') is None for test in cases), profile
+              skipped = Counter(test.get('name') for test in cases if test.find('skipped') is not None)
+              expected = expected_skip if profile == 'on-api-32' else off_skip if profile == 'off-api-32' else set()
+              assert skipped == Counter(expected), (profile, skipped)
+              assert sum(test.get('classname') == engine and test.find('skipped') is None for test in cases) == 11, profile
+              assert sum(test.get('classname') == analysis and test.find('skipped') is None for test in cases) == 10, profile
+              assert sum(test.get('classname') == adaptive and test.find('skipped') is None for test in cases) == 16, profile
+              assert Counter(test.get('name') for test in cases
+                             if test.get('classname') == selective and test.find('skipped') is None) == Counter(expected_selective), profile
+              assert Counter(test.get('name') for test in cases
+                             if test.get('classname') == strategy and test.find('skipped') is None) == Counter(expected_strategy), profile
+              assert strategy_commit <= {test.get('name') for test in cases
+                                        if test.get('classname') == adaptive and test.find('skipped') is None}, profile
+              if profile in ('on-api-32', 'off-api-32'):
+                  android_pass = {test.get('name') for test in cases
+                                  if test.get('classname') == android and test.find('skipped') is None}
+                  assert len(android_pass) == (8 if profile == 'on-api-32' else 7), profile
+                  assert flag_history in android_pass, profile
+                  assert (rollback_choice in android_pass) == (profile == 'on-api-32'), profile
+                  assert sum(test.get('name') == history and test.find('skipped') is None for test in cases) == 1
+              if profile.startswith('on-api-'):
+                  assert '> Task :hybrid-core:testDebugUnitTest NO-SOURCE' in (results/'gradle.log').read_text(), profile
+              named = [test for test in cases if test.get('classname') != 'Gradle Test Run :app:testDebugUnitTest']
+              assert len(named) - sum(skipped.values()) == total, profile
+              print(profile, 'pass', total, 'skip', sum(skipped.values()))
+          print('Selective parity (1,024 snapshot pairs), branch counters and Adaptive Planning regressions passed.')
+          print('Strategy eligibility, risk and duration evidence, selection, cancellation and history passed.')
+          for module in ('app','hybrid-core'):
+              for variant in ('debug','release'):
+                  issues = Counter(x.get('severity') for x in ET.parse(evidence/'lint'/f'{module}-{variant}.xml').iter('issue'))
+                  assert not issues['Error'] and not issues['Fatal'], issues
+                  print(module, variant, dict(issues))
+          for path in (Path('app/build'), Path('hybrid-core/build')):
+              assert not list(path.rglob('*.apk')), 'Unexpected application APK'
+          fixtures = list(Path('app/build').rglob('apk-for-local-test.ap_'))
+          assert fixtures, 'Expected a host-test resource fixture'
+          for path in fixtures:
+              with ZipFile(path) as archive, path.open('rb') as file:
+                  names = archive.namelist()
+                  assert 'AndroidManifest.xml' in names and 'resources.arsc' in names
+                  assert not any(name.endswith(('.dex','.so','.apk','.DSA','.RSA','.EC')) for name in names)
+                  file.seek(archive.start_dir - 16)
+                  assert file.read(16) != b'APK Sig Block 42'
+          print('Only host-test fixture present. No APK produced.')
+          PY
+
+      - name: Hash report contents
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/alpha2333"
+          find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+
+      - name: Upload logs, XML and checksums
+        if: always()
+        id: evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: c63-alpha2333-ci-evidence
+          path: ${{ runner.temp }}/alpha2333/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Record archive SHA-256 in run summary
+        if: ${{ always() && steps.evidence.outcome == 'success' }}
+        env:
+          EVIDENCE_DIGEST: ${{ steps.evidence.outputs.artifact-digest }}
+          EVIDENCE_URL: ${{ steps.evidence.outputs.artifact-url }}
+        run: |
+          printf 'Source SHA `%s`\n\nWorkflow SHA `%s`\n\nArtifact SHA-256 `%s`\n\n%s\n' \
+            "$SOURCE_SHA" "$GITHUB_SHA" "$EVIDENCE_DIGEST" "$EVIDENCE_URL" >> "$GITHUB_STEP_SUMMARY"
