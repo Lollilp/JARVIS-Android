@@ -67,7 +67,34 @@ jobs:
       - name: Set up Gradle test-only entry point
         run: |
           set -euo pipefail
+          marker=org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/2.4.10/org.jetbrains.kotlin.plugin.compose.gradle.plugin-2.4.10.pom
+          mkdir -p "$RUNNER_TEMP/alpha231-maven/$(dirname "$marker")"
+          curl --fail --silent --show-error --location --retry 4 --max-time 180 \
+            "https://maven-central.storage-download.googleapis.com/maven2/$marker" -o "$RUNNER_TEMP/alpha231-maven/$marker"
+          printf '%s  %s\n' a34cd5d78df696fd0f9c29a37c2ff700df7c2095117afdfe0c47c41b215a2f4c \
+            "$RUNNER_TEMP/alpha231-maven/$marker" | sha256sum --check | tee "$RUNNER_TEMP/alpha231/compose-marker.txt"
           cat > "$RUNNER_TEMP/alpha231-guard.gradle" <<'GRADLE'
+          gradle.settingsEvaluated { settings ->
+              [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { repositories ->
+                  def mirror = repositories.maven {
+                      name = 'KotlinMavenCentralMirror'
+                      url = 'https://maven-central.storage-download.googleapis.com/maven2'
+                      content { includeGroupByRegex('org\\.jetbrains\\.kotlin(\\..*)?') }
+                  }
+                  repositories.remove(mirror)
+                  repositories.addFirst(mirror)
+              }
+              def repositories = settings.pluginManagement.repositories
+              def marker = repositories.maven {
+                  name = 'VerifiedComposeMarker'
+                  url = new File(System.getenv('RUNNER_TEMP'), 'alpha231-maven').toURI()
+                  content {
+                      includeModule('org.jetbrains.kotlin.plugin.compose', 'org.jetbrains.kotlin.plugin.compose.gradle.plugin')
+                  }
+              }
+              repositories.remove(marker)
+              repositories.addFirst(marker)
+          }
           allprojects {
               tasks.withType(Test).configureEach {
                   maxHeapSize = '768m'
@@ -129,7 +156,7 @@ jobs:
             printf '%s  %s\n' 961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4 "$model" | sha256sum --check
             unzip -q "$model" -d "$RUNNER_TEMP/ru-model"
             cp -a "$RUNNER_TEMP/ru-model/vosk-model-small-ru-0.22/." app/src/main/assets/ru-vosk/
-            bash "$RUNNER_TEMP/alpha231-gradle.sh" :app:prepareJapaneseModels
+            bash "$RUNNER_TEMP/alpha231-gradle.sh" --info :app:prepareJapaneseModels
             python tools/generate-jarvis-greeting.py
             export CLOCK_VOICE_DIR="$RUNNER_TEMP/clock-voice"
             mkdir -p "$CLOCK_VOICE_DIR"
