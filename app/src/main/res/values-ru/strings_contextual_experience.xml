@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="contextual_experience_context_unavailable">Для сравнения нужен свежий утверждённый план с показанием заряда и стратегией обязательных ручных шагов.</string>
+    <string name="contextual_experience_no_match">Для этих условий нет сопоставимого сохранённого случая.</string>
+    <string name="contextual_experience_manage">Управление опытом</string>
+    <string name="contextual_experience_managed_case">Изменение записи от %1$s.</string>
+    <string name="contextual_experience_only_match">Только этот случай подходит для сравнения по текущим условиям.</string>
+    <string name="contextual_experience_closest_time">Запас времени был ближе всего к снимку текущего плана.</string>
+    <string name="contextual_experience_closest_charge">Разница в запасе времени совпала. Показание заряда в этом случае было ближе.</string>
+    <string name="contextual_experience_most_recent">Ближайшие случаи совпали по разнице времени и заряда. Этот случай сохранён позже.</string>
+    <string name="contextual_experience_session_order">Разницы времени и заряда и время сохранения совпали. Выбор определил идентификатор сеанса.</string>
+    <string name="contextual_experience_difference">Разница запаса времени: %1$d с. Разница заряда: %2$d п.п.</string>
+    <string name="contextual_experience_current_sample">Снимок текущего плана: заряд %1$d%% в %2$s.</string>
+    <string name="contextual_experience_unknown_reason">Причина пользовательской оценки не записана.</string>
+</resources>

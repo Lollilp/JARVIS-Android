@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="contextual_experience_context_unavailable">需要包含电量读数和必需手动步骤策略的最新已批准计划才能比较。</string>
+    <string name="contextual_experience_no_match">没有与这些条件相近的已保存记录。</string>
+    <string name="contextual_experience_manage">管理已保存的经验</string>
+    <string name="contextual_experience_managed_case">正在编辑 %1$s 的已保存记录。</string>
+    <string name="contextual_experience_only_match">只有这条已保存记录符合比较条件。</string>
+    <string name="contextual_experience_closest_time">剩余时间与当前计划快照最接近。</string>
+    <string name="contextual_experience_closest_charge">剩余时间的差值相同，这条记录的电量读数最接近。</string>
+    <string name="contextual_experience_most_recent">最相近的记录在时间和电量差值上相同，此记录保存得更晚。</string>
+    <string name="contextual_experience_session_order">时间差、电量差及保存时间相同，按会话标识确定结果。</string>
+    <string name="contextual_experience_difference">差值：剩余时间 %1$d 秒，电量 %2$d 个百分点。</string>
+    <string name="contextual_experience_current_sample">当前计划快照：%2$s 的电量为 %1$d%%。</string>
+    <string name="contextual_experience_unknown_reason">未记录用户自评的原因。</string>
+</resources>

@@ -24,7 +24,11 @@ public record GoalExperience(long revision, long savedAtMs, OutcomeEvaluation.Ev
         }
     }
 
-    boolean current(long now) {
+    public boolean current(long now) {
         return now >= savedAtMs && now - savedAtMs < CoreGoalMemory.MAX_AGE_MS;
+    }
+
+    public long visibleUntilMs() {
+        return Math.min(savedAtMs, Long.MAX_VALUE - CoreGoalMemory.MAX_AGE_MS) + CoreGoalMemory.MAX_AGE_MS;
     }
 }

@@ -1,6 +1,7 @@
 package com.desmond.gptwake.ui
 
 import android.app.Activity
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -8,19 +9,25 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.desmond.gptwake.BuildConfig
 import com.desmond.gptwake.CoreGoalMemory
 import com.desmond.gptwake.CoreGoalSession
 import com.desmond.gptwake.CorePhonePlanning
+import com.desmond.gptwake.ExperienceCaseSelector
 import com.desmond.gptwake.GoalExperience
 import com.desmond.gptwake.GoalExperience.Rating
 import com.desmond.gptwake.GoalExperience.Result
+import com.desmond.gptwake.GoalPlan
+import com.desmond.gptwake.LocalExecutionEngine
 import com.desmond.gptwake.OutcomeEvaluation
 import com.desmond.gptwake.OutcomeEvaluation.Evaluation
 import com.desmond.gptwake.OutcomeEvaluation.Finding
@@ -28,10 +35,13 @@ import com.desmond.gptwake.R
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -44,13 +54,16 @@ internal fun OutcomeExperienceCard(
     saveEvidence: () -> Evaluation?,
     inScope: () -> Boolean,
 ) {
+    val contextual = BuildConfig.CORE_CONTEXTUAL_EXPERIENCE && CoreGoalMemory.experienceEnabled()
     val scope = rememberCoroutineScope()
     val mounted = remember { AtomicBoolean(true) }
     DisposableEffect(mounted) { onDispose { mounted.set(false) } }
     val accessible = { mounted.get() && inScope() }
     var open by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var ratings by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<GoalExperience?>(null) }
+    var managing by remember { mutableStateOf(false) }
+    var comparedPlan by remember { mutableStateOf<GoalPlan?>(null) }
     var draft by remember { mutableStateOf(Rating.NONE) }
     var history by remember { mutableStateOf<GoalExperience.History?>(null) }
     var feedback by remember { mutableStateOf<Result?>(null) }
@@ -61,11 +74,19 @@ internal fun OutcomeExperienceCard(
         DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
     }
 
+    fun freshComparisonPlan(): GoalPlan? {
+        if (!contextual || !accessible() || !LocalExecutionEngine.eligible(session)
+            || session.expire(SystemClock.elapsedRealtime(), ZonedDateTime.now()) !== session) return null
+        return session.goalPlan()
+    }
+
     fun read() {
         if (busy) return
         val store = CoreGoalMemory.open(activity, accessible)
+        val planAtRequest = freshComparisonPlan()
         open = true
-        ratings = false
+        editing = null
+        managing = false
         delete = null
         clear = false
         history = null
@@ -74,6 +95,7 @@ internal fun OutcomeExperienceCard(
         scope.launch {
             val found = withContext(Dispatchers.IO) { store?.readExperiences() }
             if (!accessible()) return@launch
+            comparedPlan = planAtRequest?.takeIf { freshComparisonPlan() === it }
             history = found
             feedback = if (found == null) Result.UNAVAILABLE else null
             busy = false
@@ -88,12 +110,13 @@ internal fun OutcomeExperienceCard(
             feedback = Result.UNAVAILABLE
             return
         }
+        val planAtRequest = freshComparisonPlan()
         val approval = AtomicBoolean(true)
         pending = approval
         busy = true
         history = null
         feedback = null
-        ratings = false
+        editing = null
         delete = null
         clear = false
         scope.launch {
@@ -103,6 +126,7 @@ internal fun OutcomeExperienceCard(
             }
             if (!accessible()) return@launch
             feedback = result
+            comparedPlan = planAtRequest?.takeIf { freshComparisonPlan() === it }
             history = found
             pending = null
             busy = false
@@ -131,11 +155,10 @@ internal fun OutcomeExperienceCard(
     }
 
     val snapshot = history ?: return
-    val saved = snapshot.entries().lastOrNull { it.evaluation().criteria().sessionId() == live?.criteria()?.sessionId() }
-    val earlier = snapshot.entries().lastOrNull {
-        it.evaluation().criteria().goal() == session.goal() &&
-            it.evaluation().criteria().sessionId() != live?.criteria()?.sessionId()
-    }
+    val now = if (contextual) experienceVisibilityTime(snapshot, accessible) else 0L
+    val entries = if (contextual) snapshot.entries().filter { it.current(now) } else snapshot.entries()
+    val currentRun = live?.criteria()?.sessionId()
+    val saved = entries.lastOrNull { it.evaluation().criteria().sessionId() == currentRun }
     if (live != null && live.saveable() && saved == null) {
         Text(stringResource(R.string.outcome_experience_assessment_draft, stringResource(ratingLabel(draft))))
         RatingButtons { draft = it }
@@ -150,63 +173,50 @@ internal fun OutcomeExperienceCard(
         }) { Text(stringResource(R.string.outcome_experience_save)) }
     }
 
-    if (earlier == null) {
-        Text(stringResource(R.string.outcome_experience_no_prior))
-    } else {
-        val past = earlier.evaluation()
-        Text(stringResource(R.string.outcome_experience_prior, formatter.format(Instant.ofEpochMilli(earlier.savedAtMs()))))
-        Text(stringResource(executionStatus(past.status())))
-        OutcomeFindings(past, formatter)
-        val current = session.goalPlan()?.sourceSnapshot()
-        if (current == null) {
-            Text(stringResource(R.string.outcome_experience_compare_unknown))
-        } else {
-            val prior = past.criteria()
-            Text(stringResource(R.string.outcome_experience_compare_min, prior.minimum(), current.minimum(),
-                stringResource(if (prior.minimum() == current.minimum()) R.string.outcome_experience_equal
-                    else R.string.outcome_experience_different)))
-            Text(stringResource(R.string.outcome_experience_compare_deadline,
-                prior.departure().format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)),
-                current.departure().format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)),
-                stringResource(if (prior.departure() == current.departure()) R.string.outcome_experience_equal
-                    else R.string.outcome_experience_different)))
-            val route = session.latestStrategy()?.route()
-            Text(stringResource(when (route) {
-                prior.route() -> R.string.outcome_experience_route_equal
-                null -> R.string.outcome_experience_route_unknown
-                else -> R.string.outcome_experience_route_different
-            }))
-            past.time()?.let { time ->
-                val nowWindow = Duration.between(current.capturedAt(), current.departure()).seconds
-                Text(stringResource(R.string.outcome_experience_compare_window, time.value(), nowWindow))
-            } ?: Text(stringResource(R.string.outcome_experience_window_unknown))
-        }
+    val comparisonPlan = comparedPlan?.takeIf { freshComparisonPlan() === it }
+    val reference = previousExperience(entries, session, currentRun, contextual, comparisonPlan, now)
+    val earlier = reference.entry
+    PreviousExperience(reference, session, contextual, comparisonPlan, formatter)
+    val manageTarget = if (contextual && earlier == null && saved == null) {
+        latestPriorExperience(entries, session.goal(), currentRun)
+    } else null
+    if (manageTarget != null) {
+        OutlinedButton(onClick = {
+            managing = !managing
+            editing = null
+            delete = null
+            clear = false
+        }) { Text(stringResource(R.string.contextual_experience_manage)) }
     }
-
-    val shown = saved ?: earlier
-    if (earlier != null) ExperienceAssessment(earlier, formatter)
+    val managed = if (managing) manageTarget else null
+    val shown = saved ?: earlier ?: managed
+    if (managed != null) {
+        Text(stringResource(R.string.contextual_experience_managed_case,
+            formatter.format(Instant.ofEpochMilli(managed.savedAtMs()))))
+        ExperienceAssessment(managed, formatter)
+    }
     if (shown != null) {
         if (saved != null && earlier != null) {
             Text(stringResource(R.string.outcome_experience_current_saved))
         }
         if (saved != null) ExperienceAssessment(saved, formatter)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { ratings = !ratings }) {
+            OutlinedButton(onClick = { editing = if (editing == shown) null else shown }) {
                 Text(stringResource(R.string.outcome_experience_edit))
             }
             OutlinedButton(onClick = { delete = shown }) {
                 Text(stringResource(R.string.outcome_experience_delete))
             }
-            if (snapshot.entries().size > 1) {
+            if (entries.size > 1) {
                 OutlinedButton(onClick = { clear = true }) {
                     Text(stringResource(R.string.outcome_experience_clear))
                 }
             }
         }
-        if (ratings) RatingButtons { rating ->
+        if (editing == shown) RatingButtons { rating ->
             change { store, allowed -> store.editExperience(shown, rating, allowed) }
         }
-        delete?.let { expected ->
+        delete?.takeIf { it == shown }?.let { expected ->
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { change { store, allowed -> store.deleteExperience(expected, allowed) } }) {
                     Text(stringResource(R.string.outcome_experience_delete_confirm))
@@ -234,6 +244,112 @@ internal fun OutcomeExperienceCard(
             OutlinedButton(onClick = { clear = false }) { Text(stringResource(android.R.string.cancel)) }
         }
     }
+}
+
+private fun latestPriorExperience(entries: List<GoalExperience>, goal: CoreGoalSession.Goal?, run: UUID?) =
+    entries.lastOrNull { it.evaluation().criteria().goal() == goal && it.evaluation().criteria().sessionId() != run }
+
+@Composable
+private fun experienceVisibilityTime(snapshot: GoalExperience.History, accessible: () -> Boolean): Long {
+    var visibleAt by remember(snapshot) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(snapshot) {
+        while (accessible()) {
+            val now = System.currentTimeMillis()
+            visibleAt = now
+            val next = snapshot.entries().filter { it.current(now) }.minOfOrNull { it.visibleUntilMs() } ?: break
+            delay((next - now).coerceAtLeast(1L))
+        }
+    }
+    return maxOf(visibleAt, System.currentTimeMillis())
+}
+
+internal data class ExperienceReference(val entry: GoalExperience?, val match: ExperienceCaseSelector.Match?)
+
+internal fun previousExperience(
+    entries: List<GoalExperience>,
+    session: CoreGoalSession,
+    currentRun: UUID?,
+    contextual: Boolean,
+    comparisonPlan: GoalPlan?,
+    nowMs: Long,
+): ExperienceReference {
+    if (!contextual) return ExperienceReference(latestPriorExperience(entries, session.goal(), currentRun), null)
+    val match = ExperienceCaseSelector.select(comparisonPlan, session.latestStrategy()?.route(), entries, currentRun, nowMs)
+    return ExperienceReference(match?.entry(), match)
+}
+
+@Composable
+private fun PreviousExperience(
+    reference: ExperienceReference,
+    session: CoreGoalSession,
+    contextual: Boolean,
+    comparisonPlan: GoalPlan?,
+    formatter: DateTimeFormatter,
+) {
+    val earlier = reference.entry
+    val match = reference.match
+    val route = session.latestStrategy()?.route()
+    if (earlier == null) {
+        Text(stringResource(when {
+            !contextual -> R.string.outcome_experience_no_prior
+            comparisonPlan == null || comparisonPlan.sourceSnapshot().observedCharge().isEmpty ->
+                R.string.contextual_experience_context_unavailable
+            else -> R.string.contextual_experience_no_match
+        }))
+        return
+    }
+    val past = earlier.evaluation()
+    Text(stringResource(R.string.outcome_experience_prior, formatter.format(Instant.ofEpochMilli(earlier.savedAtMs()))))
+    Text(stringResource(executionStatus(past.status())))
+    OutcomeFindings(past, formatter)
+    val current = (if (contextual) comparisonPlan else session.goalPlan())?.sourceSnapshot()
+    if (current == null) {
+        Text(stringResource(R.string.outcome_experience_compare_unknown))
+    } else {
+        val prior = past.criteria()
+        Text(stringResource(R.string.outcome_experience_compare_min, prior.minimum(), current.minimum(),
+            stringResource(if (prior.minimum() == current.minimum()) R.string.outcome_experience_equal
+                else R.string.outcome_experience_different)))
+        Text(stringResource(R.string.outcome_experience_compare_deadline,
+            summaryDeparture(prior.departure(), contextual),
+            summaryDeparture(current.departure(), contextual),
+            stringResource(if (prior.departure() == current.departure()) R.string.outcome_experience_equal
+                else R.string.outcome_experience_different)))
+        Text(stringResource(when (route) {
+            prior.route() -> R.string.outcome_experience_route_equal
+            null -> R.string.outcome_experience_route_unknown
+            else -> R.string.outcome_experience_route_different
+        }))
+        past.time()?.let { time ->
+            val nowWindow = match?.currentWindowSeconds()
+                ?: Duration.between(current.capturedAt(), current.departure()).seconds
+            Text(stringResource(R.string.outcome_experience_compare_window, time.value(), nowWindow))
+        } ?: Text(stringResource(R.string.outcome_experience_window_unknown))
+    }
+    if (match != null) {
+        Text(stringResource(contextualReason(match.reason())))
+        Text(stringResource(R.string.contextual_experience_difference, match.timeDifferenceSeconds(),
+            match.chargeDifference()))
+        Text(stringResource(R.string.contextual_experience_current_sample, match.currentCharge(),
+            formatter.format(requireNotNull(current).capturedAt().toInstant())))
+        if (earlier.rating() == Rating.NOT_READY) {
+            Text(stringResource(R.string.contextual_experience_unknown_reason))
+        }
+    }
+    ExperienceAssessment(earlier, formatter)
+}
+
+private fun summaryDeparture(date: ZonedDateTime, includeZone: Boolean): String {
+    val label = date.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT))
+    return if (includeZone) "$label (${date.zone.id})" else label
+}
+
+private fun contextualReason(reason: ExperienceCaseSelector.Reason): Int = when (reason) {
+    ExperienceCaseSelector.Reason.ONLY_MATCH -> R.string.contextual_experience_only_match
+    ExperienceCaseSelector.Reason.TIME -> R.string.contextual_experience_closest_time
+    ExperienceCaseSelector.Reason.CHARGE -> R.string.contextual_experience_closest_charge
+    ExperienceCaseSelector.Reason.SAVED_AT -> R.string.contextual_experience_most_recent
+    ExperienceCaseSelector.Reason.SESSION_ID -> R.string.contextual_experience_session_order
 }
 
 @Composable

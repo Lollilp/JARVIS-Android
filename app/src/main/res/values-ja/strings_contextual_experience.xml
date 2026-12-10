@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="contextual_experience_context_unavailable">比較には充電率を含む最新の承認済み計画と、必須の手動手順の戦略が必要です。</string>
+    <string name="contextual_experience_no_match">この条件に合う保存済みの記録はありません。</string>
+    <string name="contextual_experience_manage">保存済み記録の管理</string>
+    <string name="contextual_experience_managed_case">%1$s の保存済み記録を編集します。</string>
+    <string name="contextual_experience_only_match">この保存済み記録だけが比較条件を満たしています。</string>
+    <string name="contextual_experience_closest_time">残り時間が現在の計画作成時の値に最も近い記録です。</string>
+    <string name="contextual_experience_closest_charge">残り時間の差は同じで、この記録の充電率が最も近い値でした。</string>
+    <string name="contextual_experience_most_recent">残り時間と充電率の差が同じため、後に保存された記録を表示しています。</string>
+    <string name="contextual_experience_session_order">時間差、充電率の差、保存時刻が同じため、セッションIDで選びました。</string>
+    <string name="contextual_experience_difference">差：残り時間 %1$d 秒、充電率 %2$d パーセントポイント。</string>
+    <string name="contextual_experience_current_sample">現在の計画作成時の充電率：%2$s に %1$d%%。</string>
+    <string name="contextual_experience_unknown_reason">自己評価の理由は記録されていません。</string>
+</resources>

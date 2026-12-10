@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="contextual_experience_context_unavailable">A fresh approved plan with a charge reading and the required manual strategy is needed for comparison.</string>
+    <string name="contextual_experience_no_match">No comparable saved case for these conditions.</string>
+    <string name="contextual_experience_manage">Manage saved experience</string>
+    <string name="contextual_experience_managed_case">Editing saved case from %1$s.</string>
+    <string name="contextual_experience_only_match">Only this saved case meets the comparison conditions.</string>
+    <string name="contextual_experience_closest_time">The time remaining was closest to the current plan snapshot.</string>
+    <string name="contextual_experience_closest_charge">The time differences were equal. This case had the closest battery reading.</string>
+    <string name="contextual_experience_most_recent">The closest cases tied on time and charge. This one was saved later.</string>
+    <string name="contextual_experience_session_order">Time difference, charge difference and save time were equal. Session ID broke the tie.</string>
+    <string name="contextual_experience_difference">Remaining time differs by %1$d s. The charge difference in percentage points is %2$d.</string>
+    <string name="contextual_experience_current_sample">Current plan snapshot: %1$d%% charge at %2$s.</string>
+    <string name="contextual_experience_unknown_reason">The reason for the assessment was not recorded.</string>
+</resources>
