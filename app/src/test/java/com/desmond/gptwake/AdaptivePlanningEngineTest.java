@@ -31,6 +31,7 @@ public class AdaptivePlanningEngineTest {
         assertTrue(candidate.difference().risksChanged().contains(CHARGE));
         assertTrue(candidate.difference().criticalPathChanged());
         assertTrue(candidate.difference().alternativesChanged());
+        assertEquals(BuildConfig.CORE_SELECTIVE_REPLANNING, candidate.selectiveComparison() != null);
         assertEquals(1, context.reads);
         assertEquals(0, context.writes);
         assertSame(base, context.stored);
@@ -129,7 +130,17 @@ public class AdaptivePlanningEngineTest {
     @Test public void expiredCandidateAndClockRollbackFailBeforeReadingBattery() {
         preview();
         context.tick += 60_000;
-        assertEquals(STALE, review.confirm(review.candidate().id(), base, context).status());
+        var stale = review.confirm(review.candidate().id(), base, context);
+        assertEquals(STALE, stale.status());
+        assertSame(base, stale.session());
+        if (BuildConfig.CORE_SELECTIVE_REPLANNING) {
+            assertEquals(SelectiveReplanning.Kind.SNAPSHOT_STALE, stale.contextChange().kind());
+            assertEquals(SelectiveReplanning.Freshness.STALE, stale.contextChange().freshness());
+            assertEquals(SelectiveReplanning.Source.DEVICE_CLOCK, stale.contextChange().source());
+            assertEquals(context.now, stale.contextChange().observedAt());
+        } else {
+            assertNull(stale.contextChange());
+        }
         preview();
         context.now = NOW.minusSeconds(1);
         assertEquals(STALE, review.confirm(review.candidate().id(), base, context).status());
