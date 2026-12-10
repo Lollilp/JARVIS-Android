@@ -139,4 +139,18 @@
     <string name="goal_adaptive_conflict">保存されたバージョンまたは目標が変わりました。現在のプランから見直してください。</string>
     <string name="goal_adaptive_needs_charge">変更案を承認するには最新の電池残量が必要です。</string>
     <string name="goal_adaptive_needs_deadline">確認の時間を確保できる出発時刻に変更し、もう一度見直してください。</string>
+    <string name="goal_selective_retained">維持された手順 · %1$s</string>
+    <string name="goal_selective_detail">%1$s · %2$s</string>
+    <string name="goal_selective_departure">出発時刻が変わりました</string>
+    <string name="goal_selective_minimum">最低充電残量が変わりました</string>
+    <string name="goal_selective_charge">バッテリー測定値が変わりました</string>
+    <string name="goal_selective_deadline">出発までの時間枠またはタイムゾーンが変わりました</string>
+    <string name="goal_selective_threshold">残量が最低値をまたいだか、測定の可否が変わりました</string>
+    <string name="goal_selective_added">計画ルールにより手順が追加されました</string>
+    <string name="goal_selective_removed">計画ルールにより手順が削除されました</string>
+    <string name="goal_selective_changed">手順の案内が変わりました</string>
+    <string name="goal_selective_activation">開始条件または準備条件が変わりました</string>
+    <string name="goal_selective_availability">手順の実行可否が変わりました</string>
+    <string name="goal_selective_prerequisites">前提条件が変わりました</string>
+    <string name="goal_selective_risk">リスク評価が変わりました</string>
 </resources>

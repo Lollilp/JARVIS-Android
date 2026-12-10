@@ -9,6 +9,7 @@ import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 
 import static com.desmond.gptwake.GoalStep.Type.CONDITIONAL;
@@ -66,71 +67,122 @@ public final class GoalDependencyEngine {
         return List.copyOf(topological(edges).stream().map(byId::get).collect(Collectors.toList()));
     }
 
-    public static List<Scenario> analyze(GoalPlan plan) {
-        boolean conditional = plan.steps().stream().anyMatch(step -> step.type() == CONDITIONAL);
-        if (conditional && plan.sourceSnapshot().observedCharge().isEmpty()) {
-            return List.of(scenario(plan, Observation.MANUAL_AT_LEAST_MINIMUM),
-                    scenario(plan, Observation.MANUAL_BELOW_MINIMUM));
+    private record Parent(Id id, State state, List<Id> ancestors) {}
+    private record Inputs(GoalStep step, boolean active, boolean conditionUnmet,
+                          boolean deadline, boolean unknown, boolean below, List<Parent> parents) {}
+    private record Local(State state, Block block, List<Id> prerequisites, List<Id> ancestors) {}
+    private record Evaluation(Inputs inputs, Local result) {}
+
+    static final class Analysis {
+        private final Map<Observation, Map<Id, Evaluation>> evaluations = new EnumMap<>(Observation.class);
+        final List<Scenario> scenarios;
+
+        private Analysis(GoalPlan plan, Analysis previous, BiConsumer<Observation, Id> evaluated) {
+            boolean conditional = plan.steps().stream().anyMatch(step -> step.type() == CONDITIONAL);
+            var observations = conditional && plan.sourceSnapshot().observedCharge().isEmpty()
+                    ? List.of(Observation.MANUAL_AT_LEAST_MINIMUM, Observation.MANUAL_BELOW_MINIMUM)
+                    : List.of(Observation.CAPTURED);
+            scenarios = observations.stream().map(observation -> {
+                var prior = previous == null ? null : previous.evaluations.get(observation);
+                var current = new LinkedHashMap<Id, Evaluation>();
+                evaluations.put(observation, current);
+                var snapshot = plan.sourceSnapshot();
+                boolean below = switch (observation) {
+                    case CAPTURED -> snapshot.observedCharge().orElse(snapshot.minimum()) < snapshot.minimum();
+                    case MANUAL_AT_LEAST_MINIMUM -> false;
+                    case MANUAL_BELOW_MINIMUM -> true;
+                };
+                boolean deadline = snapshot.warnings().contains(DeparturePlanner.Warning.EXPIRED)
+                        || snapshot.warnings().contains(DeparturePlanner.Warning.SHORT_REVIEW_WINDOW);
+                for (var step : plan.steps()) {
+                    var id = step.stepId();
+                    var inputs = inputs(step, current, below, deadline, snapshot.observedCharge().isEmpty());
+                    var cached = prior == null ? null : prior.get(id);
+                    if (cached == null || !cached.inputs().equals(inputs)) {
+                        if (evaluated != null) evaluated.accept(observation, id);
+                        cached = new Evaluation(inputs, evaluate(inputs));
+                    }
+                    current.put(id, cached);
+                }
+                if (prior != null && List.copyOf(prior.keySet()).equals(List.copyOf(current.keySet()))
+                        && current.entrySet().stream().allMatch(entry ->
+                            entry.getValue().result().equals(prior.get(entry.getKey()).result())
+                            && entry.getValue().inputs().step().type() == prior.get(entry.getKey()).inputs().step().type())) {
+                    for (var old : previous.scenarios) {
+                        if (old.observation() == observation && old.deadlineRevisionRequired() == deadline) return old;
+                    }
+                }
+                return summarize(plan, observation, deadline, current);
+            }).collect(Collectors.toUnmodifiableList());
         }
-        return List.of(scenario(plan, Observation.CAPTURED));
     }
 
-    private static Scenario scenario(GoalPlan plan, Observation observation) {
-        var snapshot = plan.sourceSnapshot();
-        boolean belowMinimum = switch (observation) {
-            case CAPTURED -> snapshot.observedCharge().isPresent()
-                    && snapshot.observedCharge().getAsInt() < snapshot.minimum();
-            case MANUAL_AT_LEAST_MINIMUM -> false;
-            case MANUAL_BELOW_MINIMUM -> true;
-        };
-        boolean deadline = snapshot.warnings().contains(DeparturePlanner.Warning.EXPIRED)
-                || snapshot.warnings().contains(DeparturePlanner.Warning.SHORT_REVIEW_WINDOW);
+    public static List<Scenario> analyze(GoalPlan plan) {
+        return analyze(plan, null, null).scenarios;
+    }
+
+    static Analysis analyze(GoalPlan plan, Analysis previous, BiConsumer<Observation, Id> evaluated) {
+        return new Analysis(plan, previous, evaluated);
+    }
+
+    private static Inputs inputs(GoalStep step, Map<Id, Evaluation> completed, boolean below,
+                                 boolean deadline, boolean unknown) {
+        boolean active = step.type() != CONDITIONAL || below;
+        boolean readyGate = step.readinessCondition() == GoalStep.Condition.VALID_DEADLINE_AND_FRESH_SUFFICIENT_CHARGE;
+        var parents = new ArrayList<Parent>();
+        if (active) {
+            for (var dependency : step.dependencies()) {
+                var parent = completed.get(dependency.stepId()).result();
+                if (!dependency.onlyIfActive() || parent.state() != State.INACTIVE) {
+                    parents.add(new Parent(dependency.stepId(), parent.state(), parent.ancestors()));
+                }
+            }
+        }
+        return new Inputs(step, active,
+                step.readinessCondition() == GoalStep.Condition.MANUAL_CHECK_BELOW_MINIMUM && !below,
+                readyGate && deadline, readyGate && unknown, readyGate && below, List.copyOf(parents));
+    }
+
+    private static Local evaluate(Inputs inputs) {
+        if (!inputs.active()) return new Local(State.INACTIVE, Block.NONE, List.of(), List.of());
+        var prerequisites = new ArrayList<Id>();
+        var ancestors = EnumSet.noneOf(Id.class);
+        var block = Block.NONE;
+        for (var parent : inputs.parents()) {
+            prerequisites.add(parent.id());
+            if (parent.state() == State.INACTIVE) block = Block.INACTIVE_PREREQUISITE;
+            else if (parent.state() == State.UNREACHABLE && block == Block.NONE) block = Block.UNREACHABLE_PREREQUISITE;
+            else if (parent.state() == State.REACHABLE) {
+                ancestors.add(parent.id());
+                ancestors.addAll(parent.ancestors());
+            }
+        }
+        if (block == Block.NONE) {
+            if (inputs.conditionUnmet()) block = Block.CONDITION_NOT_MET;
+            else if (inputs.deadline()) block = Block.DEADLINE;
+            else if (inputs.unknown() && !ancestors.contains(Id.CHECK_CHARGE)) block = Block.CHARGE_WITHOUT_MEASUREMENT;
+            else if (inputs.below() && !ancestors.contains(Id.RECHECK_CHARGE)) block = Block.CHARGE_WITHOUT_RECHECK;
+        }
+        return new Local(block == Block.NONE ? State.REACHABLE : State.UNREACHABLE, block,
+                List.copyOf(prerequisites), block == Block.NONE ? List.copyOf(ancestors) : List.of());
+    }
+
+    private static Scenario summarize(GoalPlan plan, Observation observation, boolean deadline,
+                                      Map<Id, Evaluation> evaluations) {
         Map<Id, StepAnalysis> analyses = new LinkedHashMap<>();
         Map<Id, List<Id>> reachable = new LinkedHashMap<>();
-        Map<Id, EnumSet<Id>> ancestors = new EnumMap<>(Id.class);
+        Map<Id, List<Id>> ancestors = new EnumMap<>(Id.class);
         boolean requiredUnavailable = false;
         for (var step : plan.steps()) {
             var id = step.stepId();
-            if (step.type() == CONDITIONAL && !belowMinimum) {
-                analyses.put(id, new StepAnalysis(State.INACTIVE, Block.NONE, List.of(), List.of(), List.of()));
-                continue;
-            }
-            var prerequisites = new ArrayList<Id>();
-            for (var dependency : step.dependencies()) {
-                if (!dependency.onlyIfActive() || analyses.get(dependency.stepId()).state() != State.INACTIVE) {
-                    prerequisites.add(dependency.stepId());
-                }
-            }
-            var parents = EnumSet.noneOf(Id.class);
-            var block = Block.NONE;
-            for (var parent : prerequisites) {
-                var state = analyses.get(parent).state();
-                if (state == State.INACTIVE) block = Block.INACTIVE_PREREQUISITE;
-                else if (state == State.UNREACHABLE && block == Block.NONE) block = Block.UNREACHABLE_PREREQUISITE;
-                else if (state == State.REACHABLE) {
-                    parents.add(parent);
-                    parents.addAll(ancestors.get(parent));
-                }
-            }
-            if (block == Block.NONE && step.readinessCondition() == GoalStep.Condition.MANUAL_CHECK_BELOW_MINIMUM
-                    && !belowMinimum) {
-                block = Block.CONDITION_NOT_MET;
-            }
-            if (block == Block.NONE && step.readinessCondition()
-                    == GoalStep.Condition.VALID_DEADLINE_AND_FRESH_SUFFICIENT_CHARGE) {
-                if (deadline) block = Block.DEADLINE;
-                else if (snapshot.observedCharge().isEmpty() && !parents.contains(Id.CHECK_CHARGE)) {
-                    block = Block.CHARGE_WITHOUT_MEASUREMENT;
-                } else if (belowMinimum && !parents.contains(Id.RECHECK_CHARGE)) block = Block.CHARGE_WITHOUT_RECHECK;
-            }
-            if (block == Block.NONE) {
-                reachable.put(id, prerequisites);
-                ancestors.put(id, parents);
-            } else if (step.type() != OPTIONAL) {
+            var local = evaluations.get(id).result();
+            if (local.state() == State.REACHABLE) {
+                reachable.put(id, local.prerequisites());
+                ancestors.put(id, local.ancestors());
+            } else if (local.state() == State.UNREACHABLE && step.type() != OPTIONAL) {
                 requiredUnavailable = true;
             }
-            analyses.put(id, new StepAnalysis(block == Block.NONE ? State.REACHABLE : State.UNREACHABLE,
-                    block, prerequisites, List.of(), List.of()));
+            analyses.put(id, new StepAnalysis(local.state(), local.block(), local.prerequisites(), List.of(), List.of()));
         }
         for (var id : reachable.keySet()) {
             var blocked = reachable.keySet().stream().filter(other -> ancestors.get(other).contains(id)).collect(Collectors.toList());

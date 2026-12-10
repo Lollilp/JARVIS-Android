@@ -139,4 +139,18 @@
     <string name="goal_adaptive_conflict">Сохранённая версия или цель изменилась. Начните пересмотр от текущего плана.</string>
     <string name="goal_adaptive_needs_charge">Для принятия пересмотра нужно актуальное показание заряда.</string>
     <string name="goal_adaptive_needs_deadline">Укажите время выхода с действующим окном проверки и повторите пересмотр.</string>
+    <string name="goal_selective_retained">Сохранённые шаги · %1$s</string>
+    <string name="goal_selective_detail">%1$s · %2$s</string>
+    <string name="goal_selective_departure">Изменилось время выхода</string>
+    <string name="goal_selective_minimum">Изменился минимальный заряд</string>
+    <string name="goal_selective_charge">Изменилось показание батареи</string>
+    <string name="goal_selective_deadline">Изменилось окно до выхода или часовой пояс</string>
+    <string name="goal_selective_threshold">Заряд пересёк порог или изменилась доступность измерения</string>
+    <string name="goal_selective_added">Шаг добавлен по правилам плана</string>
+    <string name="goal_selective_removed">Шаг исключён по правилам плана</string>
+    <string name="goal_selective_changed">Изменилось указание к шагу</string>
+    <string name="goal_selective_activation">Изменились условия активации или готовности</string>
+    <string name="goal_selective_availability">Изменилась доступность шага</string>
+    <string name="goal_selective_prerequisites">Изменились предпосылки</string>
+    <string name="goal_selective_risk">Изменилась оценка риска</string>
 </resources>

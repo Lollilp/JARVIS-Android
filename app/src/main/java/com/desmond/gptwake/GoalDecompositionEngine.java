@@ -43,7 +43,25 @@ public final class GoalDecompositionEngine {
                 previous == null ? snapshot.capturedAt().toInstant() : previous.createdAt());
     }
 
+    /** Reuse immutable steps when DeparturePlanner selected the same structural template. */
+    static GoalPlan replan(Goal goal, DeparturePlanner.Plan snapshot, GoalPlan previous) {
+        if (previous == null || goal != previous.goalId() || goal != Goal.PREPARE_PHONE
+                || !previous.sourceSnapshot().steps().equals(snapshot.steps())) {
+            if (previous == null || goal != previous.goalId() || goal != Goal.PREPARE_PHONE) {
+                return decompose(goal, snapshot, previous);
+            }
+            return revision(goal, snapshot, previous.planId(), previous.version() + 1, previous.createdAt(), previous);
+        }
+        return new GoalPlan(previous.planId(), goal, previous.version() + 1, previous.createdAt(),
+                snapshot.capturedAt().toInstant(), snapshot, previous.steps(), previous.overallStatus());
+    }
+
     static GoalPlan revision(Goal goal, DeparturePlanner.Plan snapshot, UUID planId, long version, Instant createdAt) {
+        return revision(goal, snapshot, planId, version, createdAt, null);
+    }
+
+    private static GoalPlan revision(Goal goal, DeparturePlanner.Plan snapshot, UUID planId, long version,
+                                     Instant createdAt, GoalPlan previous) {
         if (goal != Goal.PREPARE_PHONE) throw new IllegalArgumentException("Unsupported goal");
         var baseSteps = snapshot.steps();
         if (!baseSteps.contains(DeparturePlanner.Step.REVIEW_DEADLINE)
@@ -89,6 +107,8 @@ public final class GoalDecompositionEngine {
             steps.add(new GoalStep(goal, Id.VERIFY_INDICATOR, OPTIONAL, List.of(),
                     List.of(Input.OBSERVED_CHARGE), ALWAYS, ALWAYS, Rationale.SECOND_OPINION));
         }
+        if (previous != null) steps.replaceAll(step -> previous.steps().stream()
+                .filter(step::equals).findFirst().orElse(step));
         return new GoalPlan(planId, goal, version, createdAt, snapshot.capturedAt().toInstant(),
                 snapshot, steps, status);
     }

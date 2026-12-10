@@ -139,4 +139,18 @@
     <string name="goal_adaptive_conflict">The saved version or goal changed. Start a new review from the current plan.</string>
     <string name="goal_adaptive_needs_charge">A current charge reading is required before accepting the revision.</string>
     <string name="goal_adaptive_needs_deadline">The departure time must leave a valid review window. Adjust it and review again.</string>
+    <string name="goal_selective_retained">Retained steps · %1$s</string>
+    <string name="goal_selective_detail">%1$s · %2$s</string>
+    <string name="goal_selective_departure">Departure time changed</string>
+    <string name="goal_selective_minimum">Minimum charge changed</string>
+    <string name="goal_selective_charge">Battery reading changed</string>
+    <string name="goal_selective_deadline">Departure window or time zone changed</string>
+    <string name="goal_selective_threshold">Battery crossed the minimum or became available or unavailable</string>
+    <string name="goal_selective_added">Step added by the planning rules</string>
+    <string name="goal_selective_removed">Step removed by the planning rules</string>
+    <string name="goal_selective_changed">Step instructions changed</string>
+    <string name="goal_selective_activation">Activation or readiness condition changed</string>
+    <string name="goal_selective_availability">Step availability changed</string>
+    <string name="goal_selective_prerequisites">Prerequisites changed</string>
+    <string name="goal_selective_risk">Risk assessment changed</string>
 </resources>

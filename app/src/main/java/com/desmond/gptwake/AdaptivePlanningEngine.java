@@ -36,14 +36,22 @@ public final class AdaptivePlanningEngine {
         private final GoalPlanAnalysis analysis;
         private final Difference difference;
 
-        private Candidate(CoreGoalSession session, GoalPlan revision, long elapsedMs) {
+        private final SelectiveReplanning.Comparison selectiveComparison;
+        private final GoalPlanAnalysis.Prepared prepared;
+
+        private Candidate(CoreGoalSession session, GoalPlan revision, long elapsedMs, GoalPlanAnalysis.Prepared baseline) {
             base = session.latestPlan();
             departure = session.departure();
             minimum = session.minimum();
             capturedElapsedMs = elapsedMs;
-            analysis = GoalPlanAnalysis.analyze(revision);
-            difference = compare(GoalPlanAnalysis.analyze(base), analysis);
+            prepared = baseline == null ? null : GoalPlanAnalysis.prepare(revision, baseline, null, null);
+            analysis = prepared == null ? GoalPlanAnalysis.analyze(revision) : prepared.analysis();
+            var before = baseline == null ? GoalPlanAnalysis.analyze(base) : baseline.analysis();
+            difference = compare(before, analysis);
+            selectiveComparison = baseline == null ? null : SelectiveReplanning.compare(before, analysis);
         }
+
+        public SelectiveReplanning.Comparison selectiveComparison() { return selectiveComparison; }
 
         public UUID id() { return id; }
         public GoalPlan base() { return base; }
@@ -61,7 +69,12 @@ public final class AdaptivePlanningEngine {
         }
     }
 
-    public record Outcome(Status status, CoreGoalSession session, DeparturePlanner.InputError error) {}
+    public record Outcome(Status status, CoreGoalSession session, DeparturePlanner.InputError error,
+                          SelectiveReplanning.Change contextChange) {
+        public Outcome(Status status, CoreGoalSession session, DeparturePlanner.InputError error) {
+            this(status, session, error, null);
+        }
+    }
 
     interface Context {
         boolean permitted();
@@ -76,11 +89,24 @@ public final class AdaptivePlanningEngine {
 
     public static boolean enabled() { return BuildConfig.CORE_ADAPTIVE_PLANNING; }
 
+    public static boolean selectiveEnabled() { return BuildConfig.CORE_SELECTIVE_REPLANNING && enabled(); }
+
     /** One candidate per visible card. Tokens never enter the persisted Goal Session. */
     public static final class Review {
+        private final boolean selective;
+        private GoalPlanAnalysis.Prepared baseline;
         private Candidate pending;
         private boolean busy;
         private long generation;
+
+        public Review() { this(selectiveEnabled()); }
+
+        Review(boolean selective) { this.selective = selective; }
+
+        public synchronized void reset() {
+            cancel();
+            baseline = null;
+        }
 
         public synchronized Candidate candidate() { return pending; }
 
@@ -115,9 +141,18 @@ public final class AdaptivePlanningEngine {
                 if (snapshot.plan() == null) return new Outcome(
                         snapshot.error() == DeparturePlanner.InputError.UNAVAILABLE ? Status.UNAVAILABLE : Status.INVALID_INPUT,
                         session, snapshot.error());
-                var revision = GoalDecompositionEngine.decompose(session.goal(), snapshot.plan(), session.latestPlan());
-                var candidate = new Candidate(session, revision, start);
-                if (!candidate.fresh(context.elapsed(), context.now())) return fail(Status.STALE, session);
+                var base = session.latestPlan();
+                var revision = selective ? GoalDecompositionEngine.replan(session.goal(), snapshot.plan(), base)
+                        : GoalDecompositionEngine.decompose(session.goal(), snapshot.plan(), base);
+                if (selective && (baseline == null || !baseline.analysis().plan().equals(base))) {
+                    baseline = GoalPlanAnalysis.prepare(base, null, null, null);
+                }
+                var candidate = new Candidate(session, revision, start, baseline);
+                var now = context.now();
+                if (!candidate.fresh(context.elapsed(), now)) {
+                    cancel();
+                    return stale(session, now);
+                }
                 pending = candidate;
                 return outcome(Status.PREVIEW, session);
             } catch (IllegalArgumentException invalid) {
@@ -140,7 +175,8 @@ public final class AdaptivePlanningEngine {
                     || revision.version() != candidate.base.version() + 1) {
                 return outcome(Status.INVALID_CANDIDATE, session);
             }
-            if (!candidate.fresh(context.elapsed(), context.now())) return outcome(Status.STALE, session);
+            var now = context.now();
+            if (!candidate.fresh(context.elapsed(), now)) return stale(session, now);
             if (candidate.blocker() != null) return outcome(candidate.blocker(), session);
             var stored = context.verifyStored(session);
             if (stored != Status.ACCEPTED) return outcome(stored, session);
@@ -149,22 +185,29 @@ public final class AdaptivePlanningEngine {
                 var checked = context.read(session).plan();
                 if (generation != attempt) return outcome(Status.CANCELLED, session);
                 if (!context.permitted() || checked == null) return outcome(Status.UNAVAILABLE, session);
-                if (!candidate.fresh(context.elapsed(), context.now())) return outcome(Status.STALE, session);
+                now = context.now();
+                if (!candidate.fresh(context.elapsed(), now)) return stale(session, now);
                 var blocker = blocker(checked);
                 if (blocker != null) return outcome(blocker, session);
                 var shown = revision.sourceSnapshot();
                 if (!checked.departure().equals(shown.departure()) || checked.minimum() != shown.minimum()
-                        || !checked.observedCharge().equals(shown.observedCharge())) {
+                        || !checked.observedCharge().equals(shown.observedCharge())
+                        || (selective && (!checked.warnings().equals(shown.warnings()) || !checked.steps().equals(shown.steps())))) {
                     return outcome(Status.CONTEXT_CHANGED, session);
                 }
                 var next = session.acceptRevision(revision, candidate.capturedElapsedMs);
                 stored = context.store(session, next);
                 if (stored != Status.ACCEPTED) return outcome(stored, session);
+                baseline = candidate.prepared;
                 var visible = context.permitted() ? next.expire(context.elapsed(), context.now()) : next.suspend();
                 return outcome(Status.ACCEPTED, visible);
             } finally {
                 busy = false;
             }
+        }
+
+        private Outcome stale(CoreGoalSession session, ZonedDateTime now) {
+            return new Outcome(Status.STALE, session, null, selective ? SelectiveReplanning.stale(now) : null);
         }
 
         private Outcome fail(Status status, CoreGoalSession session) {

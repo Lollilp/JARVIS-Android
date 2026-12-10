@@ -57,8 +57,8 @@ internal fun GoalSessionCard(activity: Activity) {
     var revisionStatus by remember(activity) { mutableStateOf<Status?>(null) }
     var revisionError by remember(activity) { mutableStateOf<InputError?>(null) }
 
-    fun cancelRevision() {
-        review.cancel()
+    fun cancelRevision(leavingCard: Boolean = false) {
+        if (leavingCard) review.reset() else review.cancel()
         candidate = null
         revisionStatus = null
         revisionError = null
@@ -100,7 +100,7 @@ internal fun GoalSessionCard(activity: Activity) {
     LifecycleResumeEffect(activity) {
         resumed = true
         onPauseOrDispose {
-            cancelRevision()
+            cancelRevision(leavingCard = true)
             inputRevision.incrementAndGet()
             resumed = false
             loaded = false
@@ -109,7 +109,7 @@ internal fun GoalSessionCard(activity: Activity) {
     }
     LaunchedEffect(activity, focused, resumed) {
         if (!focused || !resumed) {
-            cancelRevision()
+            cancelRevision(leavingCard = true)
             loaded = false
             session = session.suspend()
         } else if (!loaded && CorePhonePlanning.goalSessionAvailable(activity)) {
@@ -129,7 +129,7 @@ internal fun GoalSessionCard(activity: Activity) {
                 }
                 session = session.expire(tick, now)
             } else {
-                cancelRevision()
+                cancelRevision(leavingCard = true)
                 session = session.suspend()
             }
         }

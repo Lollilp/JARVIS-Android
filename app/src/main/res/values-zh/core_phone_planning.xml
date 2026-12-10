@@ -139,4 +139,18 @@
     <string name="goal_adaptive_conflict">已保存的版本或目标发生变化。请从当前计划重新发起审阅。</string>
     <string name="goal_adaptive_needs_charge">接受修订前需要当前电量读数。</string>
     <string name="goal_adaptive_needs_deadline">请将出发时间调整为能留出有效检查窗口，再重新审阅。</string>
+    <string name="goal_selective_retained">保留的步骤 · %1$s</string>
+    <string name="goal_selective_detail">%1$s · %2$s</string>
+    <string name="goal_selective_departure">出发时间已改变</string>
+    <string name="goal_selective_minimum">最低电量已改变</string>
+    <string name="goal_selective_charge">电量读数已改变</string>
+    <string name="goal_selective_deadline">出发时间窗口或时区已改变</string>
+    <string name="goal_selective_threshold">电量跨过最低阈值或读数的可用性发生变化</string>
+    <string name="goal_selective_added">规划规则新增了此步骤</string>
+    <string name="goal_selective_removed">规划规则移除了此步骤</string>
+    <string name="goal_selective_changed">步骤说明已改变</string>
+    <string name="goal_selective_activation">启用条件或就绪条件已改变</string>
+    <string name="goal_selective_availability">步骤的可用性已改变</string>
+    <string name="goal_selective_prerequisites">前置条件已改变</string>
+    <string name="goal_selective_risk">风险评估已改变</string>
 </resources>

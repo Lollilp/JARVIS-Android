@@ -11,7 +11,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.desmond.gptwake.AdaptivePlanningEngine.Candidate
 import com.desmond.gptwake.AdaptivePlanningEngine.Status
+import com.desmond.gptwake.GoalDependencyEngine.Observation
 import com.desmond.gptwake.GoalStep.Id
+import com.desmond.gptwake.SelectiveReplanning.Kind
 import com.desmond.gptwake.R
 
 @Composable
@@ -19,12 +21,47 @@ internal fun GoalRevisionPreview(candidate: Candidate, confirm: () -> Unit, canc
     Text(stringResource(R.string.goal_adaptive_preview), style = MaterialTheme.typography.titleMedium)
     val diff = candidate.difference()
     GoalGraphPreview(candidate.analysis().plan(), candidate.base(), proposed = true)
-    if (diff.affected().isNotEmpty()) RevisionSteps(R.string.goal_adaptive_affected, diff.affected())
-    if (diff.dependenciesChanged().isNotEmpty()) RevisionSteps(R.string.goal_adaptive_dependencies, diff.dependenciesChanged())
-    if (diff.risksChanged().isNotEmpty()) RevisionSteps(R.string.goal_adaptive_risks, diff.risksChanged())
+    val selective = candidate.selectiveComparison()
+    if (selective == null) {
+        if (diff.affected().isNotEmpty()) RevisionSteps(R.string.goal_adaptive_affected, diff.affected())
+        if (diff.dependenciesChanged().isNotEmpty()) RevisionSteps(R.string.goal_adaptive_dependencies, diff.dependenciesChanged())
+        if (diff.risksChanged().isNotEmpty()) RevisionSteps(R.string.goal_adaptive_risks, diff.risksChanged())
+    } else {
+        if (selective.retained().isNotEmpty()) RevisionSteps(R.string.goal_selective_retained, selective.retained())
+        if (selective.modified().isNotEmpty()) RevisionSteps(R.string.goal_graph_steps_changed, selective.modified())
+        val events = selective.changes()
+        val triggers = events.filter { it.step() == null }
+        events.forEach { change ->
+            val label = stringResource(selectiveReason(change.kind()))
+            val id = change.step()
+            if (id == null) {
+                Text(label)
+            } else {
+                val title = stringResource(goalStepTitle(id))
+                val scenario = when (change.observation()) {
+                    Observation.MANUAL_AT_LEAST_MINIMUM -> R.string.goal_analysis_if_enough
+                    Observation.MANUAL_BELOW_MINIMUM -> R.string.goal_analysis_if_low
+                    else -> null
+                }
+                val relevant = triggers.filter { trigger ->
+                    when (id) {
+                        Id.REVIEW_DEADLINE, Id.REVISE_DEADLINE ->
+                            trigger.kind() == Kind.DEPARTURE || trigger.kind() == Kind.DEADLINE_CONSTRAINT
+                        else -> trigger.kind() != Kind.DEPARTURE || id == Id.CONFIRM_MANUALLY
+                    }
+                }.map { stringResource(selectiveReason(it.kind())) }
+                val reason = when {
+                    scenario != null -> stringResource(R.string.goal_selective_detail, label, stringResource(scenario))
+                    relevant.isNotEmpty() -> stringResource(R.string.goal_selective_detail, label, relevant.joinToString())
+                    else -> label
+                }
+                Text(stringResource(R.string.goal_selective_detail, title, reason))
+            }
+        }
+    }
     if (diff.criticalPathChanged()) Text(stringResource(R.string.goal_adaptive_critical))
     if (diff.alternativesChanged()) Text(stringResource(R.string.goal_adaptive_alternatives))
-    if (diff.affected().isEmpty() && !diff.changes().warnings()) Text(stringResource(R.string.goal_adaptive_same))
+    if ((selective?.changes()?.isEmpty() ?: diff.affected().isEmpty()) && !diff.changes().warnings()) Text(stringResource(R.string.goal_adaptive_same))
     GoalPlanAnalysisPreview(candidate.analysis())
     val blocker = candidate.blocker()
     blocker?.let { goalRevisionMessage(it)?.let { message -> Text(stringResource(message)) } }
@@ -38,6 +75,22 @@ internal fun GoalRevisionPreview(candidate: Candidate, confirm: () -> Unit, canc
 private fun RevisionSteps(label: Int, ids: List<Id>) {
     val titles = ids.map { stringResource(goalStepTitle(it)) }.joinToString()
     Text(stringResource(label, titles))
+}
+
+private fun selectiveReason(kind: Kind): Int = when (kind) {
+    Kind.DEPARTURE -> R.string.goal_selective_departure
+    Kind.MINIMUM -> R.string.goal_selective_minimum
+    Kind.CHARGE -> R.string.goal_selective_charge
+    Kind.DEADLINE_CONSTRAINT -> R.string.goal_selective_deadline
+    Kind.CHARGE_CONSTRAINT -> R.string.goal_selective_threshold
+    Kind.SNAPSHOT_STALE -> R.string.goal_adaptive_stale
+    Kind.STEP_ADDED -> R.string.goal_selective_added
+    Kind.STEP_REMOVED -> R.string.goal_selective_removed
+    Kind.STEP_CHANGED -> R.string.goal_selective_changed
+    Kind.ACTIVATION -> R.string.goal_selective_activation
+    Kind.AVAILABILITY -> R.string.goal_selective_availability
+    Kind.DEPENDENCY -> R.string.goal_selective_prerequisites
+    Kind.RISK -> R.string.goal_selective_risk
 }
 
 internal fun goalRevisionMessage(status: Status): Int? = when (status) {
