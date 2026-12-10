@@ -33,4 +33,19 @@
     <string name="local_execution_operation_failed">Unconfirmed</string>
     <string name="local_execution_operation_blocked">Blocked</string>
     <string name="local_execution_evidence_receipt">Local log verified at %1$s</string>
+    <string name="local_execution_stopped_at">Checks stopped at: %1$s</string>
+    <string name="local_execution_unknown_result">The result of that step is unconfirmed. Confirmed results are kept.</string>
+    <string name="local_execution_verify_history">Verify the local log</string>
+    <string name="local_execution_verified_history">The log is readable. Start a new check when the plan is current.</string>
+    <string name="local_execution_verify_history_failed">Verify the local log before starting a new check.</string>
+    <string name="local_execution_legacy_history_unavailable">Older check history could not be read.</string>
+    <string name="local_execution_recovery_new">To check again, start a new check and approve each step.</string>
+    <string name="local_execution_recovery_access">Open JARVIS and unlock the phone before starting a new check.</string>
+    <string name="local_execution_recovery_plan">Review and approve the updated plan before starting a new check.</string>
+    <string name="local_execution_recovery_stop">The remaining steps were stopped. Review the plan and the local log.</string>
+    <string name="local_execution_journal_stage_failed">The local log could not be staged.</string>
+    <string name="local_execution_journal_unreadable">The active check log could not be read.</string>
+    <string name="local_execution_journal_conflict">The local log no longer matches the confirmed steps.</string>
+    <string name="local_execution_evidence_invalid">The recorded check results could not be reconciled.</string>
+    <string name="local_execution_recovery_unknown">The cause of the stop could not be verified.</string>
 </resources>

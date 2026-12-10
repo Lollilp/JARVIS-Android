@@ -25,6 +25,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.desmond.gptwake.CoreGoalSession
 import com.desmond.gptwake.CorePhonePlanning
+import com.desmond.gptwake.ExecutionErrorClassifier.Advice
+import com.desmond.gptwake.ExecutionErrorClassifier.Failure
+import com.desmond.gptwake.ExecutionErrorClassifier.Reason
 import com.desmond.gptwake.LocalExecutionEngine
 import com.desmond.gptwake.LocalExecutionEngine.Check
 import com.desmond.gptwake.LocalExecutionEngine.Offer
@@ -46,6 +49,7 @@ import java.util.concurrent.atomic.AtomicLong
 internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession, reviewing: Boolean,
                                     inputRevision: AtomicLong) {
     val orchestrated = LocalExecutionEngine.orchestrationEnabled()
+    val recovery = LocalExecutionEngine.recoveryEnabled()
     val engine = remember(activity, inputRevision) {
         try {
             CorePhonePlanning.localExecution(activity, inputRevision::get)
@@ -62,11 +66,29 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
     var nextApproval by remember { mutableStateOf<StepOffer?>(null) }
     var visibleSession by remember { mutableStateOf<UUID?>(null) }
     var status by remember { mutableStateOf<Status?>(null) }
+    var failure by remember { mutableStateOf<Failure?>(null) }
+    var legacyUnavailable by remember { mutableStateOf(false) }
+    var journalVerified by remember { mutableStateOf<Boolean?>(null) }
     var history by remember { mutableStateOf<List<Receipt>>(emptyList()) }
     var monitored by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
 
     fun refresh() {
+        if (recovery) {
+            val result = CorePhonePlanning.localRecoveryHistory(activity)
+            history = result.entries()
+            legacyUnavailable = result.legacyUnavailable()
+            if (result.activeUnavailable()) {
+                val stopped = engine.historyUnavailable()
+                failure = stopped.failure()
+                status = stopped.status()
+                offer = null
+                run = null
+                nextApproval = null
+                journalVerified = null
+            }
+            return
+        }
         try {
             history = CorePhonePlanning.localExecutionHistory(activity)
         } catch (_: IOException) {
@@ -80,6 +102,8 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
 
     fun showOutcome(outcome: Outcome) {
         status = outcome.status()
+        failure = outcome.failure()
+        journalVerified = null
         run = when (outcome.status()) {
             Status.RUNNING, Status.AWAITING_APPROVAL -> outcome.sessionId()
             else -> null
@@ -93,12 +117,19 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
 
     fun stop(hideHistory: Boolean = false) {
         val stopping = offer != null || run != null
-        val outcome = engine.cancel()
+        val outcome = if (hideHistory && recovery) engine.revokePermission() else engine.cancel()
         offer = null
         run = null
         nextApproval = null
-        if (stopping) status = outcome.status()
+        if (stopping) {
+            status = outcome.status()
+            failure = outcome.failure()
+            journalVerified = null
+        }
         if (hideHistory) {
+            failure = null
+            legacyUnavailable = false
+            journalVerified = null
             showHistory = false
             history = emptyList()
             visibleSession = null
@@ -155,7 +186,7 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
     }
 
     if (!reviewing && monitored && LocalExecutionEngine.eligible(session)) {
-        if (offer == null && run == null) {
+        if (offer == null && run == null && !engine.journalBlocked()) {
             OutlinedButton(onClick = { offer = engine.propose(session) }) {
                 Text(stringResource(R.string.local_execution_open))
             }
@@ -186,7 +217,21 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
     if (run != null) {
         OutlinedButton(onClick = { stop() }) { Text(stringResource(R.string.local_execution_cancel)) }
     }
-    status?.let { Text(stringResource(executionStatus(it))) }
+    val diagnostic = failure
+    if (diagnostic == null) {
+        status?.let { Text(stringResource(executionStatus(it))) }
+    } else if (monitored) {
+        ExecutionFailure(diagnostic, journalVerified)
+        if (engine.journalBlocked()) {
+            OutlinedButton(onClick = {
+                journalVerified = engine.verifyRecoveryJournal()
+                if (journalVerified == true) refresh()
+            }) { Text(stringResource(R.string.local_execution_verify_history)) }
+        }
+    }
+    if (legacyUnavailable && monitored) {
+        Text(stringResource(R.string.local_execution_legacy_history_unavailable))
+    }
     if (monitored) {
         OutlinedButton(onClick = {
             showHistory = !showHistory
@@ -202,21 +247,33 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
         val formatter = remember {
             DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
         }
+        val checkpoint = diagnostic?.lastConfirmed()
         val receipts = if (showHistory) history.asReversed() else history.filter { it.sessionId() == visibleSession }
-        for (receipt in receipts) ExecutionReceipt(receipt, formatter)
+        if (!showHistory && checkpoint != null) {
+            ExecutionReceipt(checkpoint, formatter, stopped = true)
+        } else {
+            for (receipt in receipts) ExecutionReceipt(receipt, formatter)
+        }
     }
 }
 
 @Composable
-private fun ExecutionReceipt(receipt: Receipt, formatter: DateTimeFormatter) {
+private fun ExecutionReceipt(receipt: Receipt, formatter: DateTimeFormatter, stopped: Boolean = false) {
     val status = if (receipt.orchestrated() && receipt.status() == Status.RUNNING) {
         Status.AWAITING_APPROVAL
     } else receipt.status()
-    Text(stringResource(R.string.local_execution_version, receipt.version(), stringResource(executionStatus(status))))
+    if (!stopped) {
+        Text(stringResource(R.string.local_execution_version, receipt.version(), stringResource(executionStatus(status))))
+    }
     if (receipt.orchestrated()) {
         for (operation in receipt.operations()) {
+            val state = if (stopped && operation.state() == OperationState.RUNNING) {
+                OperationState.FAILED
+            } else if (stopped && operation.state() == OperationState.READY) {
+                OperationState.PENDING
+            } else operation.state()
             Text(stringResource(R.string.local_execution_operation_status, stringResource(executionCheck(operation.check())),
-                stringResource(operationState(operation.state()))))
+                stringResource(operationState(state))))
         }
         val evidence = receipt.operations().last().observation()
         if (evidence.source() != null) {
@@ -234,6 +291,43 @@ private fun ExecutionReceipt(receipt: Receipt, formatter: DateTimeFormatter) {
         Text(stringResource(R.string.local_execution_battery_receipt, battery.value(),
             formatter.format(Instant.ofEpochMilli(battery.receivedAtMs()))))
     }
+}
+
+@Composable
+private fun ExecutionFailure(failure: Failure, journalVerified: Boolean?) {
+    Text(stringResource(recoveryReason(failure.reason())))
+    failure.precedingReason()?.let { Text(stringResource(recoveryReason(it))) }
+    failure.operation()?.let { check ->
+        Text(stringResource(R.string.local_execution_stopped_at, stringResource(executionCheck(check))))
+    }
+    if (failure.outcomeUnknown()) Text(stringResource(R.string.local_execution_unknown_result))
+    if (journalVerified == true) {
+        Text(stringResource(R.string.local_execution_verified_history))
+        return
+    }
+    Text(stringResource(when (failure.advice()) {
+        Advice.START_NEW -> R.string.local_execution_recovery_new
+        Advice.RESTORE_ACCESS -> R.string.local_execution_recovery_access
+        Advice.REVIEW_PLAN -> R.string.local_execution_recovery_plan
+        Advice.VERIFY_JOURNAL -> R.string.local_execution_verify_history_failed
+        Advice.STOP -> R.string.local_execution_recovery_stop
+    }))
+}
+
+private fun recoveryReason(reason: Reason): Int = when (reason) {
+    Reason.CLOCK_UNAVAILABLE -> R.string.local_execution_clock_unavailable
+    Reason.BATTERY_UNAVAILABLE -> R.string.local_execution_battery_unavailable
+    Reason.ANDROID_ACCESS_LOST -> R.string.local_execution_no_access
+    Reason.USER_CANCELLED -> R.string.local_execution_cancelled
+    Reason.PLAN_CHANGED, Reason.SNAPSHOT_STALE -> R.string.local_execution_stale
+    Reason.DEADLINE_CHANGED -> R.string.local_execution_deadline_blocked
+    Reason.BATTERY_CHANGED -> R.string.local_execution_charge_blocked
+    Reason.JOURNAL_STAGE_FAILED -> R.string.local_execution_journal_stage_failed
+    Reason.JOURNAL_REPLACEMENT_UNCERTAIN, Reason.JOURNAL_READBACK_FAILED -> R.string.local_execution_journal_unavailable
+    Reason.JOURNAL_UNREADABLE -> R.string.local_execution_journal_unreadable
+    Reason.JOURNAL_CONFLICT -> R.string.local_execution_journal_conflict
+    Reason.EVIDENCE_INVALID -> R.string.local_execution_evidence_invalid
+    Reason.VALIDATION_UNAVAILABLE, Reason.UNSPECIFIED -> R.string.local_execution_recovery_unknown
 }
 
 private fun executionCheck(check: Check): Int = when (check) {

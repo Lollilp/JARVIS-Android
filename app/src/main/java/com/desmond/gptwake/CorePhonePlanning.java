@@ -261,7 +261,8 @@ public final class CorePhonePlanning {
     public static LocalExecutionEngine localExecution(Activity activity, LongSupplier revision) {
         boolean enabled = LocalExecutionEngine.enabled();
         boolean orchestrated = LocalExecutionEngine.orchestrationEnabled();
-        return new LocalExecutionEngine(enabled, orchestrated, new LocalExecutionEngine.Context() {
+        return new LocalExecutionEngine(enabled, orchestrated, LocalExecutionEngine.recoveryEnabled(),
+                new LocalExecutionEngine.Context() {
             @Override public boolean androidAvailable() { return mayCapture(activity); }
 
             @Override public boolean isCurrent(CoreGoalSession expected) {
@@ -284,6 +285,30 @@ public final class CorePhonePlanning {
         var history = new ArrayList<>(executionJournal(activity, false).readHistory());
         if (orchestrated) history.addAll(executionJournal(activity, true).readHistory());
         return mayCapture(activity) ? List.copyOf(history) : List.of();
+    }
+
+    public record RecoveryHistory(List<LocalExecutionEngine.Receipt> entries, boolean activeUnavailable,
+                                  boolean legacyUnavailable) {}
+
+    public static RecoveryHistory localRecoveryHistory(Activity activity) {
+        if (!LocalExecutionEngine.recoveryEnabled() || !mayCapture(activity)) {
+            return new RecoveryHistory(List.of(), false, false);
+        }
+        var legacy = readHistory(activity, false);
+        var active = readHistory(activity, true);
+        if (!mayCapture(activity)) return new RecoveryHistory(List.of(), false, false);
+        var entries = new ArrayList<LocalExecutionEngine.Receipt>();
+        if (legacy != null) entries.addAll(legacy);
+        if (active != null) entries.addAll(active);
+        return new RecoveryHistory(List.copyOf(entries), active == null, legacy == null);
+    }
+
+    private static List<LocalExecutionEngine.Receipt> readHistory(Activity activity, boolean orchestrated) {
+        try {
+            return executionJournal(activity, orchestrated).readHistory();
+        } catch (IOException | RuntimeException unavailable) {
+            return null;
+        }
     }
 
     private static LocalExecutionJournal executionJournal(Activity activity, boolean orchestrated) {

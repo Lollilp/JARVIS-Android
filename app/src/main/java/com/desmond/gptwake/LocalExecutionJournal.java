@@ -35,12 +35,46 @@ final class LocalExecutionJournal implements Journal {
     private final Path path;
     private final Path lease;
     private final boolean orchestrated;
+    private final FileCommit fileCommit;
+
+    enum Fault { READ, CONFLICT, STAGE, REPLACEMENT, READBACK }
+
+    static final class JournalFailure extends IOException {
+        final Fault fault;
+
+        JournalFailure(Fault fault, Throwable cause) {
+            super("Execution journal " + fault, cause);
+            this.fault = fault;
+        }
+    }
+
+    /** Staging and publication are separate so a failed write never truncates the canonical file. */
+    static class FileCommit {
+        void stage(Path temp, ByteBuffer data) throws IOException {
+            try (var file = FileChannel.open(temp, StandardOpenOption.WRITE)) {
+                while (data.hasRemaining()) file.write(data);
+                file.force(true);
+            }
+        }
+
+        void replace(Path temp, Path target) throws IOException {
+            try (var directory = FileChannel.open(target.getParent(), StandardOpenOption.READ)) {
+                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                directory.force(true);
+            }
+        }
+    }
 
     LocalExecutionJournal(Path path) {
         this(path, false);
     }
 
     LocalExecutionJournal(Path path, boolean orchestrated) {
+        this(path, orchestrated, new FileCommit());
+    }
+
+    LocalExecutionJournal(Path path, boolean orchestrated, FileCommit fileCommit) {
+        this.fileCommit = fileCommit;
         this.path = path.toAbsolutePath().normalize();
         this.orchestrated = orchestrated;
         // Both versions represent the same local execution scope.
@@ -50,7 +84,12 @@ final class LocalExecutionJournal implements Journal {
     @Override public boolean begin(Receipt receipt) throws IOException {
         synchronized (ACTIVE) {
             if (ACTIVE.containsKey(lease)) return false;
-            var history = new ArrayList<>(readHistory());
+            List<Receipt> history;
+            try {
+                history = new ArrayList<>(readHistory());
+            } catch (IOException | RuntimeException failure) {
+                throw new JournalFailure(Fault.READ, failure);
+            }
             history.add(receipt);
             write(history);
             ACTIVE.put(lease, receipt.sessionId());
@@ -60,10 +99,15 @@ final class LocalExecutionJournal implements Journal {
 
     @Override public void replace(Receipt expected, Receipt next) throws IOException {
         synchronized (ACTIVE) {
-            var history = new ArrayList<>(read());
+            List<Receipt> history;
+            try {
+                history = new ArrayList<>(read());
+            } catch (IOException | RuntimeException failure) {
+                throw new JournalFailure(Fault.READ, failure);
+            }
             if (!expected.sessionId().equals(ACTIVE.get(lease)) || history.isEmpty()
                     || !Objects.equals(history.get(history.size() - 1), expected)) {
-                throw new IOException("Execution journal conflict");
+                throw new JournalFailure(Fault.CONFLICT, null);
             }
             history.set(history.size() - 1, next);
             write(history);
@@ -74,6 +118,29 @@ final class LocalExecutionJournal implements Journal {
         synchronized (ACTIVE) {
             ACTIVE.remove(lease, id);
         }
+    }
+
+    @Override public void verify(Receipt acknowledged) throws IOException {
+        synchronized (ACTIVE) {
+            if (ACTIVE.containsKey(lease)) throw new JournalFailure(Fault.CONFLICT, null);
+            var history = read();
+            if (acknowledged == null) return;
+            for (var row : history) {
+                if (row.sessionId().equals(acknowledged.sessionId()) && row.planId().equals(acknowledged.planId())
+                        && row.version() == acknowledged.version() && keepsCompleted(row, acknowledged)) return;
+            }
+            throw new JournalFailure(Fault.CONFLICT, null);
+        }
+    }
+
+    private static boolean keepsCompleted(Receipt row, Receipt acknowledged) {
+        for (int i = 0; i < acknowledged.operations().size(); i++) {
+            var operation = acknowledged.operations().get(i);
+            if (operation.state() == OperationState.COMPLETED && !Objects.equals(row.operations().get(i), operation)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     List<Receipt> readHistory() throws IOException {
@@ -88,8 +155,34 @@ final class LocalExecutionJournal implements Journal {
     }
 
     private void write(List<Receipt> history) throws IOException {
-        int limit = history.get(history.size() - 1).status() == Status.RUNNING ? MAX_COMPLETED + 1 : MAX_COMPLETED;
-        var retained = history.subList(Math.max(0, history.size() - limit), history.size());
+        var fault = Fault.STAGE;
+        Path temp = null;
+        try {
+            int limit = history.get(history.size() - 1).status() == Status.RUNNING ? MAX_COMPLETED + 1 : MAX_COMPLETED;
+            var retained = history.subList(Math.max(0, history.size() - limit), history.size());
+            byte[] data = encode(retained);
+            temp = Files.createTempFile(path.getParent(), "predeparture-", ".pending");
+            var encoded = ByteBuffer.allocate(data.length + DIGEST_BYTES).put(data).put(digest(data));
+            encoded.flip();
+            fileCommit.stage(temp, encoded);
+            fault = Fault.REPLACEMENT;
+            fileCommit.replace(temp, path);
+            fault = Fault.READBACK;
+            if (!read().equals(retained)) throw new IOException("Execution journal readback changed");
+        } catch (IOException | RuntimeException failure) {
+            throw new JournalFailure(fault, failure);
+        } finally {
+            if (temp != null) {
+                try {
+                    Files.deleteIfExists(temp);
+                } catch (IOException | SecurityException unavailable) {
+                    // Temporary files never supply data to the canonical reader.
+                }
+            }
+        }
+    }
+
+    private byte[] encode(List<Receipt> retained) throws IOException {
         var bytes = new ByteArrayOutputStream();
         try (var output = new DataOutputStream(bytes)) {
             output.writeByte(orchestrated ? ORCHESTRATION_FORMAT : LEGACY_FORMAT);
@@ -118,22 +211,7 @@ final class LocalExecutionJournal implements Journal {
         }
         byte[] data = bytes.toByteArray();
         if (data.length + DIGEST_BYTES > maxBytes()) throw new IOException("Journal size");
-        var temp = Files.createTempFile(path.getParent(), "predeparture-", ".pending");
-        try {
-            try (var file = FileChannel.open(temp, StandardOpenOption.WRITE)) {
-                var encoded = ByteBuffer.allocate(data.length + DIGEST_BYTES).put(data).put(digest(data));
-                encoded.flip();
-                while (encoded.hasRemaining()) file.write(encoded);
-                file.force(true);
-            }
-            try (var directory = FileChannel.open(path.getParent(), StandardOpenOption.READ)) {
-                Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                directory.force(true);
-            }
-            if (!read().equals(retained)) throw new IOException("Execution journal readback changed");
-        } finally {
-            Files.deleteIfExists(temp);
-        }
+        return data;
     }
 
     private List<Receipt> read() throws IOException {

@@ -1,5 +1,8 @@
 package com.desmond.gptwake;
 
+import com.desmond.gptwake.ExecutionErrorClassifier.Failure;
+import com.desmond.gptwake.ExecutionErrorClassifier.Phase;
+import com.desmond.gptwake.ExecutionErrorClassifier.Reason;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.ZonedDateTime;
@@ -152,7 +155,9 @@ public final class LocalExecutionEngine {
         public Check check() { return check; }
     }
 
-    public record Outcome(Status status, UUID sessionId) {}
+    public record Outcome(Status status, UUID sessionId, Failure failure) {
+        public Outcome(Status status, UUID sessionId) { this(status, sessionId, null); }
+    }
 
     interface Context {
         boolean androidAvailable();
@@ -167,6 +172,9 @@ public final class LocalExecutionEngine {
         boolean begin(Receipt receipt) throws IOException;
         void replace(Receipt expected, Receipt next) throws IOException;
         void release(UUID id);
+        default void verify(Receipt acknowledged) throws IOException {
+            throw new IOException("Journal verification unavailable");
+        }
     }
 
     private static final class Run {
@@ -187,6 +195,9 @@ public final class LocalExecutionEngine {
 
     private final boolean enabled;
     private final boolean orchestrated;
+    private final boolean recovery;
+    private boolean journalBlocked;
+    private Receipt recoveryCheckpoint;
     private final Context context;
     private final Journal journal;
     private Offer offer;
@@ -197,6 +208,11 @@ public final class LocalExecutionEngine {
     }
 
     LocalExecutionEngine(boolean enabled, boolean orchestrated, Context context, Journal journal) {
+        this(enabled, orchestrated, false, context, journal);
+    }
+
+    LocalExecutionEngine(boolean enabled, boolean orchestrated, boolean recovery, Context context, Journal journal) {
+        this.recovery = enabled && orchestrated && recovery;
         this.enabled = enabled;
         this.orchestrated = orchestrated;
         this.context = context;
@@ -212,6 +228,10 @@ public final class LocalExecutionEngine {
         return BuildConfig.CORE_EXECUTION_ORCHESTRATION && enabled();
     }
 
+    public static boolean recoveryEnabled() {
+        return BuildConfig.CORE_EXECUTION_RECOVERY && orchestrationEnabled();
+    }
+
     public static boolean eligible(CoreGoalSession session) {
         var plan = session.goalPlan();
         var decision = session.latestStrategy();
@@ -221,25 +241,29 @@ public final class LocalExecutionEngine {
     }
 
     public synchronized Offer propose(CoreGoalSession session) {
-        if (!enabled || run != null || !eligible(session)) return null;
+        if (!enabled || run != null || journalBlocked || !eligible(session)) return null;
         offer = new Offer(session, orchestrated ? context.revision() : 0);
         return offer;
     }
 
     public synchronized Outcome confirm(Offer confirmation) {
         if (!enabled) return outcome(Status.DISABLED, null);
+        if (journalBlocked) return outcome(Status.JOURNAL_UNAVAILABLE, null);
         if (run != null) return outcome(Status.BUSY, null);
         if (confirmation == null || confirmation != offer) return outcome(Status.NO_GRANT, null);
         offer = null;
         var session = confirmation.session;
         var snapshot = inspect(session, confirmation.revision);
-        if (snapshot.error() != null) return outcome(snapshot.error(), null);
+        if (snapshot.error() != null) {
+            return failure(snapshot.error(), null, snapshot.reason(), Check.DEPARTURE_TIME, Phase.BEFORE_OPERATION, null, null);
+        }
         var plan = session.goalPlan();
         if (orchestrated) {
             var option = StrategyEvaluationEngine.evaluate(GoalPlanAnalysis.analyze(plan))
                     .option(StrategyEvaluationEngine.Route.REQUIRED);
             if (option == null || !StrategyDecision.from(option).equals(session.latestStrategy())) {
-                return outcome(Status.PLAN_CHANGED, null);
+                return failure(Status.PLAN_CHANGED, null, Reason.PLAN_CHANGED, Check.DEPARTURE_TIME,
+                        Phase.BEFORE_OPERATION, null, null);
             }
         }
         var receipt = orchestrated ? Receipt.orchestrated(plan) : new Receipt(UUID.randomUUID(), plan.planId(),
@@ -247,13 +271,13 @@ public final class LocalExecutionEngine {
         try {
             if (!journal.begin(receipt)) return outcome(Status.BUSY, null);
         } catch (IOException | RuntimeException unavailable) {
-            return outcome(Status.JOURNAL_UNAVAILABLE, null);
+            return journalFailure(null, Check.DEPARTURE_TIME, Phase.BEFORE_OPERATION, unavailable, null);
         }
         var active = new Run(session, confirmation.revision, receipt, snapshot);
         run = active;
         var after = inspect(active);
         if (run != active) return outcome(Status.NO_GRANT, receipt.sessionId());
-        if (after.error() != null) return stop(after.error());
+        if (after.error() != null) return stop(after.error(), after.reason(), Check.DEPARTURE_TIME, Phase.BEFORE_OPERATION);
         return orchestrated ? execute(active, Check.DEPARTURE_TIME) : outcome(Status.RUNNING, receipt.sessionId());
     }
 
@@ -298,17 +322,19 @@ public final class LocalExecutionEngine {
         var id = active.receipt.sessionId();
         var before = inspect(active);
         if (run != active) return outcome(Status.NO_GRANT, id);
-        if (before.error() != null) return stop(before.error());
-        if (orchestrated && !ready(active.receipt, check)) return stop(Status.PLAN_CHANGED);
+        if (before.error() != null) return stop(before.error(), before.reason(), check, Phase.BEFORE_OPERATION);
+        if (orchestrated && !ready(active.receipt, check)) {
+            return stop(Status.PLAN_CHANGED, Reason.EVIDENCE_INVALID, check, Phase.BEFORE_OPERATION);
+        }
         try {
             persist(active, active.receipt.start(check, before.now()));
         } catch (IOException | RuntimeException unavailable) {
-            return journalUnavailable(active);
+            return journalFailure(active, check, Phase.BEFORE_OPERATION, unavailable, null);
         }
 
         var start = inspect(active);
         if (run != active) return outcome(Status.NO_GRANT, id);
-        if (start.error() != null) return stop(start.error());
+        if (start.error() != null) return stop(start.error(), start.reason(), check, Phase.BEFORE_OPERATION);
 
         OptionalInt reading = OptionalInt.empty();
         if (check == Check.BATTERY) {
@@ -321,7 +347,7 @@ public final class LocalExecutionEngine {
         if (run != active) return outcome(Status.NO_GRANT, id);
         var after = inspect(active);
         if (run != active) return outcome(Status.NO_GRANT, id);
-        if (after.error() != null) return stop(after.error());
+        if (after.error() != null) return stop(after.error(), after.reason(), check, Phase.AFTER_OBSERVATION);
         var plan = active.session.goalPlan().sourceSnapshot();
         Observation observation;
         Status next;
@@ -332,14 +358,19 @@ public final class LocalExecutionEngine {
             next = passed ? Status.RUNNING : Status.DEADLINE_BLOCKED;
         } else if (check == Check.BATTERY) {
             if (reading == null || CoreBatteryStatus.capacity(reading.orElse(-1)).isEmpty()) {
-                return stop(Status.CHARGE_UNAVAILABLE);
+                return stop(Status.CHARGE_UNAVAILABLE, Reason.BATTERY_UNAVAILABLE, check, Phase.AFTER_OBSERVATION);
             }
             int charge = reading.getAsInt();
             boolean passed = charge >= plan.minimum() && charge == plan.observedCharge().orElse(-1);
             observation = Observation.measured(Source.BATTERY_MANAGER, after.now(), charge, passed);
             next = passed ? (orchestrated ? Status.RUNNING : Status.CHECKS_PASSED) : Status.CHARGE_BLOCKED;
         } else {
-            if (!verifiedEvidence(active.receipt, plan, after.now())) return stop(Status.STALE);
+            if (!verifiedEvidence(active.receipt, plan, after.now())) {
+                var elapsedWindow = Duration.between(after.now(), plan.departure());
+                var reason = elapsedWindow.compareTo(Duration.ofMinutes(DeparturePlanner.REVIEW_MINUTES)) < 0
+                        ? Reason.DEADLINE_CHANGED : Reason.EVIDENCE_INVALID;
+                return stop(Status.STALE, reason, check, Phase.AFTER_OBSERVATION);
+            }
             observation = Observation.measured(Source.LOCAL_JOURNAL, after.now(), 0, true);
             next = Status.CHECKS_PASSED;
         }
@@ -347,9 +378,14 @@ public final class LocalExecutionEngine {
         try {
             persist(active, active.receipt.with(check, observation, next));
         } catch (IOException | RuntimeException unavailable) {
-            return journalUnavailable(active);
+            return journalFailure(active, check, Phase.SAVE_RESULT, unavailable, null);
         }
+        if (run != active) return outcome(Status.NO_GRANT, id);
         if (next != Status.RUNNING) release(active);
+        if (next == Status.DEADLINE_BLOCKED || next == Status.CHARGE_BLOCKED) {
+            var reason = next == Status.DEADLINE_BLOCKED ? Reason.DEADLINE_CHANGED : Reason.BATTERY_CHANGED;
+            return failure(next, id, reason, check, Phase.AFTER_OBSERVATION, active.receipt, null);
+        }
         return outcome(orchestrated && next == Status.RUNNING ? Status.AWAITING_APPROVAL : next, id);
     }
 
@@ -376,19 +412,38 @@ public final class LocalExecutionEngine {
     }
 
     public synchronized Outcome cancel() {
-        offer = null;
-        return run == null ? outcome(Status.CANCELLED, null) : stop(Status.CANCELLED);
+        return revoke(Status.CANCELLED, Reason.USER_CANCELLED);
     }
 
-    private Outcome stop(Status reason) {
+    public synchronized Outcome revokePermission() {
+        return recovery ? revoke(Status.ANDROID_UNAVAILABLE, Reason.ANDROID_ACCESS_LOST) : cancel();
+    }
+
+    private Outcome revoke(Status status, Reason reason) {
+        offer = null;
+        if (run == null) return outcome(status, null);
+        var check = frontier(run.receipt);
+        var phase = run.advancing ? Phase.AFTER_OBSERVATION : Phase.BEFORE_OPERATION;
+        return stop(status, reason, check, phase);
+    }
+
+    private static Check frontier(Receipt receipt) {
+        for (var op : receipt.operations()) {
+            if (op.state() == OperationState.PENDING || op.state() == OperationState.READY
+                    || op.state() == OperationState.RUNNING) return op.check();
+        }
+        return null;
+    }
+
+    private Outcome stop(Status status, Reason reason, Check check, Phase phase) {
         var active = run;
         run = null; // Revoke before any terminal journal write.
         var id = active.receipt.sessionId();
         try {
-            persist(active, active.receipt.stop(reason));
-            return outcome(reason, id);
+            persist(active, active.receipt.stop(status));
+            return failure(status, id, reason, check, phase, active.receipt, null);
         } catch (IOException | RuntimeException unavailable) {
-            return outcome(Status.JOURNAL_UNAVAILABLE, id);
+            return journalFailure(active, check, Phase.SAVE_STOP, unavailable, reason);
         } finally {
             journal.release(id);
         }
@@ -399,25 +454,73 @@ public final class LocalExecutionEngine {
         active.receipt = next;
     }
 
-    private Outcome journalUnavailable(Run active) {
-        release(active);
-        return outcome(Status.JOURNAL_UNAVAILABLE, active.receipt.sessionId());
+    private Outcome journalFailure(Run active, Check check, Phase phase, Exception unavailable, Reason preceding) {
+        UUID id = active == null ? null : active.receipt.sessionId();
+        if (active != null && run == active) release(active);
+        if (recovery) {
+            journalBlocked = true;
+            if (active != null) recoveryCheckpoint = active.receipt;
+        }
+        var reason = unavailable instanceof LocalExecutionJournal.JournalFailure fault ? switch (fault.fault) {
+            case READ -> Reason.JOURNAL_UNREADABLE;
+            case CONFLICT -> Reason.JOURNAL_CONFLICT;
+            case STAGE -> Reason.JOURNAL_STAGE_FAILED;
+            case REPLACEMENT -> Reason.JOURNAL_REPLACEMENT_UNCERTAIN;
+            case READBACK -> Reason.JOURNAL_READBACK_FAILED;
+        } : Reason.UNSPECIFIED;
+        return failure(Status.JOURNAL_UNAVAILABLE, id, reason, check, phase, recoveryCheckpoint, preceding);
+    }
+
+    public synchronized Outcome historyUnavailable() {
+        if (!recovery) return outcome(Status.JOURNAL_UNAVAILABLE, null);
+        offer = null;
+        if (run != null) {
+            recoveryCheckpoint = run.receipt;
+            release(run);
+        }
+        journalBlocked = true;
+        return failure(Status.JOURNAL_UNAVAILABLE, recoveryCheckpoint == null ? null : recoveryCheckpoint.sessionId(),
+                Reason.JOURNAL_UNREADABLE, recoveryCheckpoint == null ? null : frontier(recoveryCheckpoint),
+                Phase.READ_HISTORY, recoveryCheckpoint, null);
+    }
+
+    public synchronized boolean journalBlocked() { return journalBlocked; }
+
+    /** A read-only check. Clearing the storage block creates neither a session nor a confirmation. */
+    public synchronized boolean verifyRecoveryJournal() {
+        if (!recovery || !journalBlocked || run != null || !androidAvailable()) return false;
+        try {
+            journal.verify(recoveryCheckpoint);
+            if (!androidAvailable()) return false;
+            journalBlocked = false;
+            recoveryCheckpoint = null;
+            return true;
+        } catch (IOException | RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    private Outcome failure(Status status, UUID id, Reason reason, Check check, Phase phase,
+                            Receipt lastConfirmed, Reason preceding) {
+        return recovery ? new Outcome(status, id,
+                ExecutionErrorClassifier.classify(status, reason, check, phase, lastConfirmed, preceding))
+                : outcome(status, id);
     }
 
     private void release(Run active) {
-        run = null;
+        if (run == active) run = null;
         journal.release(active.receipt.sessionId());
     }
 
-    private record Snapshot(Status error, long elapsed, ZonedDateTime now) {
-        static Snapshot error(Status error) { return new Snapshot(error, 0, null); }
+    private record Snapshot(Status error, Reason reason, long elapsed, ZonedDateTime now) {
+        static Snapshot error(Status error, Reason reason) { return new Snapshot(error, reason, 0, null); }
     }
 
     private Snapshot inspect(Run active) {
         var current = inspect(active.session, active.revision);
         if (current.error() != null) return current;
         if (current.elapsed() < active.last.elapsed() || current.now().isBefore(active.last.now())) {
-            return Snapshot.error(Status.STALE);
+            return Snapshot.error(Status.STALE, Reason.SNAPSHOT_STALE);
         }
         active.last = current;
         return current;
@@ -425,24 +528,39 @@ public final class LocalExecutionEngine {
 
     private Snapshot inspect(CoreGoalSession expected, long revision) {
         try {
-            if (!context.androidAvailable()) return Snapshot.error(Status.ANDROID_UNAVAILABLE);
-            if ((orchestrated && revision != context.revision()) || !eligible(expected) || !context.isCurrent(expected)) {
-                return Snapshot.error(Status.PLAN_CHANGED);
+            if (!context.androidAvailable()) {
+                return Snapshot.error(Status.ANDROID_UNAVAILABLE, Reason.ANDROID_ACCESS_LOST);
             }
+            if (!current(expected, revision)) return Snapshot.error(Status.PLAN_CHANGED, Reason.PLAN_CHANGED);
         } catch (RuntimeException unavailable) {
-            return Snapshot.error(Status.ANDROID_UNAVAILABLE);
+            return Snapshot.error(Status.ANDROID_UNAVAILABLE, Reason.VALIDATION_UNAVAILABLE);
         }
+        long elapsed;
+        ZonedDateTime now;
         try {
-            long elapsed = context.elapsed();
-            var now = context.now();
-            if (now == null) return Snapshot.error(Status.CLOCK_UNAVAILABLE);
-            if (!androidAvailable()) return Snapshot.error(Status.ANDROID_UNAVAILABLE);
-            if (orchestrated && revision != context.revision()) return Snapshot.error(Status.PLAN_CHANGED);
-            return expected.expire(elapsed, now) == expected
-                    ? new Snapshot(null, elapsed, now) : Snapshot.error(Status.STALE);
+            elapsed = context.elapsed();
+            now = context.now();
         } catch (RuntimeException unavailable) {
-            return Snapshot.error(Status.CLOCK_UNAVAILABLE);
+            return Snapshot.error(Status.CLOCK_UNAVAILABLE, Reason.CLOCK_UNAVAILABLE);
         }
+        if (now == null) return Snapshot.error(Status.CLOCK_UNAVAILABLE, Reason.CLOCK_UNAVAILABLE);
+        try {
+            if (!context.androidAvailable()) {
+                return Snapshot.error(Status.ANDROID_UNAVAILABLE, Reason.ANDROID_ACCESS_LOST);
+            }
+            if (orchestrated && revision != context.revision()) {
+                return Snapshot.error(Status.PLAN_CHANGED, Reason.PLAN_CHANGED);
+            }
+            return expected.expire(elapsed, now) == expected
+                    ? new Snapshot(null, null, elapsed, now) : Snapshot.error(Status.STALE, Reason.SNAPSHOT_STALE);
+        } catch (RuntimeException unavailable) {
+            return Snapshot.error(recovery ? Status.ANDROID_UNAVAILABLE : Status.CLOCK_UNAVAILABLE,
+                    Reason.VALIDATION_UNAVAILABLE);
+        }
+    }
+
+    private boolean current(CoreGoalSession expected, long revision) {
+        return (!orchestrated || revision == context.revision()) && eligible(expected) && context.isCurrent(expected);
     }
 
     private boolean androidAvailable() {

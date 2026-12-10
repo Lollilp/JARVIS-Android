@@ -33,4 +33,19 @@
     <string name="local_execution_operation_failed">Не подтверждено</string>
     <string name="local_execution_operation_blocked">Заблокировано</string>
     <string name="local_execution_evidence_receipt">Локальный журнал сверен в %1$s</string>
+    <string name="local_execution_stopped_at">Проверки остановлены на шаге «%1$s».</string>
+    <string name="local_execution_unknown_result">Результат шага не подтверждён. Подтверждённые результаты сохранены.</string>
+    <string name="local_execution_verify_history">Проверить локальный журнал</string>
+    <string name="local_execution_verified_history">Журнал читается. При актуальном плане можно явно начать новую проверку.</string>
+    <string name="local_execution_verify_history_failed">Перед новым запуском проверьте локальный журнал.</string>
+    <string name="local_execution_legacy_history_unavailable">Архив прежних проверок не удалось прочитать.</string>
+    <string name="local_execution_recovery_new">Для повтора начните новую проверку и подтвердите каждый шаг.</string>
+    <string name="local_execution_recovery_access">Откройте JARVIS и разблокируйте телефон перед новой проверкой.</string>
+    <string name="local_execution_recovery_plan">Пересмотрите и утвердите обновлённый план перед новой проверкой.</string>
+    <string name="local_execution_recovery_stop">Оставшиеся шаги остановлены. Проверьте план и локальный журнал.</string>
+    <string name="local_execution_journal_stage_failed">Не удалось подготовить запись локального журнала.</string>
+    <string name="local_execution_journal_unreadable">Не удалось прочитать активный журнал проверок.</string>
+    <string name="local_execution_journal_conflict">Локальный журнал не совпадает с подтверждёнными шагами.</string>
+    <string name="local_execution_evidence_invalid">Не удалось согласовать сохранённые результаты проверок.</string>
+    <string name="local_execution_recovery_unknown">Причину остановки не удалось достоверно определить.</string>
 </resources>

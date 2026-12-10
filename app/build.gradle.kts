@@ -46,6 +46,7 @@ val coreMemory = providers.gradleProperty("jarvisCoreMemory").orNull == "true"
 val corePlanning = providers.gradleProperty("jarvisCorePlanning").orNull == "true"
 val coreGoalSession = providers.gradleProperty("jarvisCoreGoalSession").orNull == "true"
 val coreControlledExecution = providers.gradleProperty("jarvisCoreControlledExecution").orNull == "true"
+val coreExecutionRecovery = providers.gradleProperty("jarvisCoreExecutionRecovery").orNull == "true"
 val coreExecutionOrchestration = providers.gradleProperty("jarvisCoreExecutionOrchestration").orNull == "true"
 val coreStrategyOptimization = providers.gradleProperty("jarvisCoreStrategyOptimization").orNull == "true"
 val coreSelectiveReplanning = providers.gradleProperty("jarvisCoreSelectiveReplanning").orNull == "true"
@@ -67,6 +68,7 @@ require(!coreNaturalReadOnly || coreAlpha) { "Natural read-only commands require
 require(!coreMemory || coreAlpha) { "Personalization memory requires the isolated Core profile" }
 require(!corePlanning || coreAlpha) { "Phone departure planning requires the isolated Core profile" }
 require(!coreGoalSession || (coreAlpha2 && corePlanning)) { "Goal Session requires Alpha2 and phone departure planning" }
+require(!coreExecutionRecovery || coreExecutionOrchestration) { "Execution Recovery requires Execution Orchestration" }
 require(!coreExecutionOrchestration || coreControlledExecution) { "Execution Orchestration requires Controlled Execution" }
 require(!coreControlledExecution || coreStrategyOptimization) { "Controlled Execution requires Strategy Optimization" }
 require(!coreStrategyOptimization || coreSelectiveReplanning) { "Strategy Optimization requires Selective Replanning" }
@@ -111,6 +113,7 @@ android {
         buildConfigField("boolean", "CORE_ADAPTIVE_PLANNING", coreAdaptivePlanning.toString())
         buildConfigField("boolean", "CORE_SELECTIVE_REPLANNING", coreSelectiveReplanning.toString())
         buildConfigField("boolean", "CORE_CONTROLLED_EXECUTION", coreControlledExecution.toString())
+        buildConfigField("boolean", "CORE_EXECUTION_RECOVERY", coreExecutionRecovery.toString())
         buildConfigField("boolean", "CORE_EXECUTION_ORCHESTRATION", coreExecutionOrchestration.toString())
         buildConfigField("boolean", "CORE_STRATEGY_OPTIMIZATION", coreStrategyOptimization.toString())
         buildConfigField("boolean", "CORE_MEMORY_INTEGRATION", coreMemoryIntegration.toString())

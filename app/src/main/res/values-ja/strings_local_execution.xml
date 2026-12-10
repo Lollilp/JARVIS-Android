@@ -33,4 +33,19 @@
     <string name="local_execution_operation_failed">未確認</string>
     <string name="local_execution_operation_blocked">ブロック済み</string>
     <string name="local_execution_evidence_receipt">端末内の記録を照合しました（%1$s）</string>
+    <string name="local_execution_stopped_at">「%1$s」で確認を停止しました。</string>
+    <string name="local_execution_unknown_result">この手順の結果は未確認です。確認済みの結果は保持されます。</string>
+    <string name="local_execution_verify_history">端末内のログを検証</string>
+    <string name="local_execution_verified_history">ログを読み取れます。計画が最新なら、新しい確認を開始できます。</string>
+    <string name="local_execution_verify_history_failed">再開する前に端末内のログを検証してください。</string>
+    <string name="local_execution_legacy_history_unavailable">以前の確認履歴を読み取れませんでした。</string>
+    <string name="local_execution_recovery_new">再確認するには新しい確認を開始し、各手順を承認してください。</string>
+    <string name="local_execution_recovery_access">新しい確認の前に JARVIS を開き、端末のロックを解除してください。</string>
+    <string name="local_execution_recovery_plan">新しい確認の前に計画を見直して承認してください。</string>
+    <string name="local_execution_recovery_stop">残りの手順を停止しました。計画と端末内のログを確認してください。</string>
+    <string name="local_execution_journal_stage_failed">端末内のログの書き込み準備に失敗しました。</string>
+    <string name="local_execution_journal_unreadable">現在の確認ログを読み取れませんでした。</string>
+    <string name="local_execution_journal_conflict">端末内のログが確認済みの手順と一致しません。</string>
+    <string name="local_execution_evidence_invalid">保存された確認結果を照合できませんでした。</string>
+    <string name="local_execution_recovery_unknown">停止の原因を確認できませんでした。</string>
 </resources>
