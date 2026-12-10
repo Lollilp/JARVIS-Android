@@ -76,13 +76,11 @@ jobs:
           cat > "$RUNNER_TEMP/alpha231-guard.gradle" <<'GRADLE'
           gradle.settingsEvaluated { settings ->
               [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { repositories ->
-                  def mirror = repositories.maven {
-                      name = 'KotlinMavenCentralMirror'
-                      url = 'https://maven-central.storage-download.googleapis.com/maven2'
-                      content { includeGroupByRegex('org\\.jetbrains\\.kotlin(\\..*)?') }
+                  repositories.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository) { repository ->
+                      if (repository.url.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+                          repository.url = 'https://maven-central.storage-download.googleapis.com/maven2'
+                      }
                   }
-                  repositories.remove(mirror)
-                  repositories.addFirst(mirror)
               }
               def repositories = settings.pluginManagement.repositories
               def marker = repositories.maven {
@@ -177,7 +175,7 @@ jobs:
               jar="android-all-instrumented-$version.jar"
               mkdir -p "$dir"
               curl --fail --silent --show-error --location --retry 4 --max-time 180 \
-                "https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/$version/$jar" -o "$dir/$jar"
+                "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/$version/$jar" -o "$dir/$jar"
               printf '%s  %s\n' "$sha256" "$dir/$jar" | sha256sum --check
               printf '%s  %s\n' "$sha256" "$jar" >> "$RUNNER_TEMP/alpha231/robolectric-inputs.txt"
             done <<'SDKS'
