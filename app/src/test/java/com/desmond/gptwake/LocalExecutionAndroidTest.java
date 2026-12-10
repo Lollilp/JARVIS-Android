@@ -16,6 +16,8 @@ import androidx.lifecycle.LifecycleRegistry;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -54,6 +56,7 @@ public class LocalExecutionAndroidTest {
         boolean actual = BuildConfig.CORE_CONTROLLED_EXECUTION && StrategyEvaluationEngine.enabled()
                 && CorePhonePlanning.goalSessionEnabled();
         assertEquals(actual, LocalExecutionEngine.enabled());
+        assertEquals(actual && BuildConfig.CORE_EXECUTION_ORCHESTRATION, LocalExecutionEngine.orchestrationEnabled());
         var planless = CoreGoalSession.empty();
         if (actual) {
             var dir = temp.newFolder();
@@ -83,11 +86,16 @@ public class LocalExecutionAndroidTest {
         var offer = engine.propose(approved);
         assertNotNull(offer);
         verifyNoInteractions(battery);
-        var id = engine.confirm(offer).sessionId();
-        assertNotNull(id);
-        assertEquals(RUNNING, engine.advance(id).status());
+        var id = completeTime(engine, offer);
         verifyNoInteractions(battery);
-        assertEquals(CHECKS_PASSED, engine.advance(id).status());
+        if (LocalExecutionEngine.orchestrationEnabled()) {
+            assertEquals(NO_GRANT, engine.advance(id).status());
+            assertEquals(AWAITING_APPROVAL, advanceApproved(engine, id));
+            assertEquals(RUNNING, CorePhonePlanning.localExecutionHistory(activity).get(0).status());
+            assertEquals(CHECKS_PASSED, advanceApproved(engine, id));
+        } else {
+            assertEquals(CHECKS_PASSED, advanceApproved(engine, id));
+        }
         verify(battery).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
         assertEquals(planning, prefs.getAll());
         var latest = CorePhonePlanning.localExecutionHistory(activity).get(0);
@@ -107,22 +115,59 @@ public class LocalExecutionAndroidTest {
         var approved = approved();
         clearInvocations(battery);
         var engine = CorePhonePlanning.localExecution(activity);
-        var first = engine.confirm(engine.propose(approved)).sessionId();
-        assertEquals(RUNNING, engine.advance(first).status());
+        var first = completeTime(engine, engine.propose(approved));
         when(keyguard.isDeviceLocked()).thenReturn(true);
-        assertEquals(ANDROID_UNAVAILABLE, engine.advance(first).status());
+        assertEquals(ANDROID_UNAVAILABLE, advanceApproved(engine, first));
         assertTrue(CorePhonePlanning.localExecutionHistory(activity).isEmpty());
         when(keyguard.isDeviceLocked()).thenReturn(false);
         when(activity.getSystemService(KeyguardManager.class)).thenReturn(null);
         assertEquals(ANDROID_UNAVAILABLE, engine.confirm(engine.propose(approved)).status());
         when(activity.getSystemService(KeyguardManager.class)).thenReturn(keyguard);
-        var second = engine.confirm(engine.propose(approved)).sessionId();
-        assertEquals(RUNNING, engine.advance(second).status());
+        var second = completeTime(engine, engine.propose(approved));
         var edited = approved.editMinimum("61");
         assertEquals(AdaptivePlanningEngine.Status.ACCEPTED, CorePhonePlanning.saveAdaptiveDraft(activity, approved, edited));
-        assertEquals(PLAN_CHANGED, engine.advance(second).status());
+        assertEquals(PLAN_CHANGED, advanceApproved(engine, second));
         assertEquals(2, CorePhonePlanning.localExecutionHistory(activity).size());
         verifyNoInteractions(battery);
+    }
+
+    @Test public void orchestrationModeSelectsItsJournalAndHonorsForegroundPlanGeneration() throws Exception {
+        assumeTrue(LocalExecutionEngine.enabled());
+        var dir = temp.newFolder();
+        when(activity.getNoBackupFilesDir()).thenReturn(dir);
+        var approved = approved();
+        var revision = new AtomicLong();
+        var engine = CorePhonePlanning.localExecution(activity, revision::get);
+        clearInvocations(battery);
+        var id = completeTime(engine, engine.propose(approved));
+        boolean orchestrated = LocalExecutionEngine.orchestrationEnabled();
+        assertEquals(orchestrated, new java.io.File(dir, "predeparture-v2.bin").isFile());
+        assertEquals(!orchestrated, new java.io.File(dir, "predeparture-v1.bin").isFile());
+        revision.incrementAndGet();
+        if (orchestrated) {
+            assertEquals(PLAN_CHANGED, advanceApproved(engine, id));
+            assertEquals(PLAN_CHANGED, CorePhonePlanning.localExecutionHistory(activity).get(0).status());
+        } else {
+            assertEquals(CANCELLED, engine.cancel().status());
+        }
+        verifyNoInteractions(battery);
+    }
+
+    private static UUID completeTime(LocalExecutionEngine engine, LocalExecutionEngine.Offer offer) {
+        var first = engine.confirm(offer);
+        assertNotNull(first.sessionId());
+        if (LocalExecutionEngine.orchestrationEnabled()) {
+            assertEquals(AWAITING_APPROVAL, first.status());
+        } else {
+            assertEquals(RUNNING, first.status());
+            assertEquals(RUNNING, engine.advance(first.sessionId()).status());
+        }
+        return first.sessionId();
+    }
+
+    private static LocalExecutionEngine.Status advanceApproved(LocalExecutionEngine engine, UUID id) {
+        return (LocalExecutionEngine.orchestrationEnabled()
+                ? engine.confirmStep(engine.nextApproval(id)) : engine.advance(id)).status();
     }
 
     private CoreGoalSession approved() {

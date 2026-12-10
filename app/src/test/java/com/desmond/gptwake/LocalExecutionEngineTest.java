@@ -5,6 +5,8 @@ import static com.desmond.gptwake.LocalExecutionEngine.Result.*;
 import static com.desmond.gptwake.LocalExecutionEngine.Status.*;
 import static org.junit.Assert.*;
 
+import com.desmond.gptwake.LocalExecutionEngine.Check;
+import com.desmond.gptwake.LocalExecutionEngine.OperationState;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -262,11 +264,199 @@ public class LocalExecutionEngineTest {
         assertEquals(10, f.journal.readHistory().size());
     }
 
-    private Fixture fixture() throws IOException {
-        var path = temp.newFolder().toPath().resolve("predeparture.bin");
-        var journal = new LocalExecutionJournal(path);
+    @Test public void orchestrationConsumesExactlyOneApprovalPerStep() throws IOException {
+        var f = orchestration();
+        var proposed = f.engine.propose(f.plan);
+        var id = f.engine.confirm(proposed).sessionId();
+        assertEquals(NO_GRANT, f.engine.advance(id).status());
+        assertEquals(NO_GRANT, f.engine.confirmStep(null).status());
+        assertEquals(BUSY, f.engine.confirm(proposed).status());
+        assertEquals(List.of(OperationState.COMPLETED, OperationState.READY, OperationState.PENDING), states(f));
+        assertEquals(0, f.context.calls);
+
+        var charge = f.engine.nextApproval(id);
+        assertEquals(Check.BATTERY, charge.check());
+        assertSame(charge, f.engine.nextApproval(id));
+        assertNull(f.engine.nextApproval(UUID.randomUUID()));
+        assertEquals(AWAITING_APPROVAL, f.engine.confirmStep(charge).status());
+        assertEquals(NO_GRANT, f.engine.confirmStep(charge).status());
+        assertEquals(NO_GRANT, f.engine.advance(id).status());
+        assertEquals(List.of(OperationState.COMPLETED, OperationState.COMPLETED, OperationState.READY), states(f));
+        assertEquals(RUNNING, f.receipt().status());
+
+        var verify = f.engine.nextApproval(id);
+        assertEquals(Check.VERIFY_LOCAL_EVIDENCE, verify.check());
+        assertEquals(CHECKS_PASSED, f.engine.confirmStep(verify).status());
+        assertEquals(NO_GRANT, f.engine.confirmStep(verify).status());
+        assertEquals(List.of(OperationState.COMPLETED, OperationState.COMPLETED, OperationState.COMPLETED), states(f));
+        var finalReceipt = f.receipt();
+        assertEquals(id, finalReceipt.sessionId());
+        assertEquals(f.plan.goalPlan().planId(), finalReceipt.planId());
+        var evidence = finalReceipt.operations().get(2);
+        assertEquals(LocalExecutionEngine.Source.LOCAL_JOURNAL, evidence.observation().source());
+        assertTrue(evidence.observation().receivedAtMs() >= evidence.startedAtMs());
+        assertEquals(1, f.context.calls);
+    }
+
+    @Test public void orchestrationRechecksApprovalAfterPlanRevisionAndJournalIntent() throws IOException {
+        var f = orchestration();
+        var initial = f.engine.propose(f.plan);
+        f.context.revision++;
+        assertEquals(PLAN_CHANGED, f.engine.confirm(initial).status());
+        assertTrue(f.journal.readHistory().isEmpty());
+        var id = f.start();
+        var second = f.engine.nextApproval(id);
+        f.context.revision++;
+        assertEquals(PLAN_CHANGED, f.engine.confirmStep(second).status());
+        assertEquals(NO_GRANT, f.engine.confirmStep(second).status());
+        assertEquals(0, f.context.calls);
+        assertEquals(List.of(OperationState.COMPLETED, OperationState.BLOCKED, OperationState.PENDING), states(f));
+
+        var journal = new FailingJournal(f.journal);
+        journal.afterReplace = () -> f.context.android = false;
+        var engine = new LocalExecutionEngine(true, true, f.context, journal);
+        assertEquals(ANDROID_UNAVAILABLE, engine.confirm(engine.propose(f.plan)).status());
+        assertEquals(0, f.context.calls);
+        assertEquals(List.of(OperationState.BLOCKED, OperationState.PENDING, OperationState.PENDING), states(f));
+        assertEquals(UNCONFIRMED, f.receipt().departure().result());
+    }
+
+    @Test public void orchestrationRejectsLateReadAfterCancelAndRequiresNewApprovals() throws IOException {
+        var f = orchestration();
+        var id = f.start();
+        var second = f.engine.nextApproval(id);
+        f.context.duringBattery = f.engine::cancel;
+        assertEquals(NO_GRANT, f.engine.confirmStep(second).status());
+        assertNull(f.engine.nextApproval(id));
+        var cancelled = f.receipt();
+        assertTrue(cancelled.cancelled());
+        assertEquals(List.of(OperationState.COMPLETED, OperationState.CANCELLED, OperationState.PENDING), states(f));
+        assertEquals(UNCONFIRMED, cancelled.battery().result());
+        assertEquals(1, f.context.calls);
+        f.context.duringBattery = () -> {};
+        var next = f.start();
+        assertNotEquals(id, next);
+        assertEquals(NO_GRANT, f.engine.confirmStep(second).status());
+        assertEquals(1, f.context.calls);
+        assertEquals(CANCELLED, f.engine.cancel().status());
+        assertEquals(cancelled, f.journal.readHistory().get(0));
+    }
+
+    @Test public void orchestrationBlocksSourcesAndStaleEvidenceWithoutCompleting() throws IOException {
+        var noClock = orchestration();
+        noClock.context.now = null;
+        assertEquals(CLOCK_UNAVAILABLE, noClock.engine.confirm(noClock.engine.propose(noClock.plan)).status());
+        assertTrue(noClock.journal.readHistory().isEmpty());
+
+        var noBattery = orchestration();
+        var id = noBattery.start();
+        noBattery.context.charge = OptionalInt.empty();
+        assertEquals(CHARGE_UNAVAILABLE, noBattery.engine.confirmStep(noBattery.engine.nextApproval(id)).status());
+        assertEquals(List.of(OperationState.COMPLETED, OperationState.FAILED, OperationState.PENDING), states(noBattery));
+        assertEquals(UNCONFIRMED, noBattery.receipt().battery().result());
+        assertNull(noBattery.engine.nextApproval(id));
+
+        var changed = orchestration();
+        var changedId = changed.start();
+        changed.context.charge = OptionalInt.of(74);
+        assertEquals(CHARGE_BLOCKED, changed.engine.confirmStep(changed.engine.nextApproval(changedId)).status());
+        assertEquals(List.of(OperationState.COMPLETED, OperationState.BLOCKED, OperationState.PENDING), states(changed));
+        assertEquals(74, changed.receipt().battery().value());
+
+        var stale = orchestration();
+        var staleId = stale.start();
+        assertEquals(AWAITING_APPROVAL, stale.engine.confirmStep(stale.engine.nextApproval(staleId)).status());
+        var verify = stale.engine.nextApproval(staleId);
+        stale.context.elapsed += 60_000;
+        assertEquals(STALE, stale.engine.confirmStep(verify).status());
+        assertEquals(List.of(OperationState.COMPLETED, OperationState.COMPLETED, OperationState.BLOCKED), states(stale));
+        assertEquals(1, stale.context.calls);
+    }
+
+    @Test public void orchestrationJournalFailureCannotReportCompletionOrRepeat() throws IOException {
+        var f = orchestration();
+        var journal = new FailingJournal(f.journal);
+        var engine = new LocalExecutionEngine(true, true, f.context, journal);
+        var first = engine.confirm(engine.propose(f.plan));
+        assertEquals(AWAITING_APPROVAL, first.status());
+        journal.fail = IN_PROGRESS;
+        assertEquals(JOURNAL_UNAVAILABLE, engine.confirmStep(engine.nextApproval(first.sessionId())).status());
+        assertEquals(0, f.context.calls);
+        assertEquals(VERIFIED, f.receipt().departure().result());
+
+        journal.fail = null;
+        var second = engine.confirm(engine.propose(f.plan)).sessionId();
+        assertEquals(AWAITING_APPROVAL, engine.confirmStep(engine.nextApproval(second)).status());
+        var finalApproval = engine.nextApproval(second);
+        journal.failCompletion = true;
+        assertEquals(JOURNAL_UNAVAILABLE, engine.confirmStep(finalApproval).status());
+        assertEquals(NO_GRANT, engine.confirmStep(finalApproval).status());
+        assertEquals(INTERRUPTED, f.receipt().status());
+        assertEquals(List.of(OperationState.COMPLETED, OperationState.COMPLETED, OperationState.FAILED), states(f));
+        assertEquals(UNCONFIRMED, f.receipt().operations().get(2).observation().result());
+        assertEquals(1, f.context.calls);
+    }
+
+    @Test public void orchestrationRestoresPartialHistoryWithoutOldApprovalAndRefusesCorruption() throws IOException {
+        var f = orchestration();
+        var id = f.start();
+        var approval = f.engine.nextApproval(id);
+        f.journal.release(id); // The in-memory lease is absent after process death.
+        var reopened = new LocalExecutionJournal(f.path, true);
+        var engine = new LocalExecutionEngine(true, true, f.context, reopened);
+        var old = reopened.readHistory().get(0);
+        assertEquals(INTERRUPTED, old.status());
+        assertEquals(VERIFIED, old.departure().result());
+        assertEquals(PENDING, old.battery().result());
+        assertNull(engine.nextApproval(id));
+        assertEquals(NO_GRANT, engine.confirmStep(approval).status());
+        assertEquals(0, f.context.calls);
+
+        byte[] invalid = Files.readAllBytes(f.path);
+        invalid[5] ^= 1;
+        Files.write(f.path, invalid);
+        assertEquals(JOURNAL_UNAVAILABLE, engine.confirm(engine.propose(f.plan)).status());
+        assertArrayEquals(invalid, Files.readAllBytes(f.path));
+    }
+
+    @Test public void orchestrationStorageRejectsOutOfOrderCompletionAndPreservesLegacyFile() throws IOException {
+        var f = orchestration();
+        var id = f.start();
+        var row = f.receipt();
+        var forged = row.with(Check.VERIFY_LOCAL_EVIDENCE,
+                LocalExecutionEngine.Observation.measured(LocalExecutionEngine.Source.LOCAL_JOURNAL, NOW, 0, true),
+                CHECKS_PASSED);
+        assertThrows(IOException.class, () -> f.journal.replace(row, forged));
+        assertEquals(row, f.receipt());
+        var legacyPath = f.path.resolveSibling("predeparture-v1.bin");
+        var legacy = new LocalExecutionJournal(legacyPath);
+        var oldEngine = new LocalExecutionEngine(true, f.context, legacy);
+        assertEquals(BUSY, oldEngine.confirm(oldEngine.propose(f.plan)).status());
+        assertFalse(Files.exists(legacyPath));
+        assertEquals(CANCELLED, f.engine.cancel().status());
+        assertNull(f.engine.nextApproval(id));
+        assertEquals(RUNNING, oldEngine.confirm(oldEngine.propose(f.plan)).status());
+        oldEngine.cancel();
+        byte[] legacyBytes = Files.readAllBytes(legacyPath);
+        assertEquals(1, legacyBytes[0]);
+        assertEquals(CANCELLED, legacy.readHistory().get(0).status());
+        assertEquals(CANCELLED, f.receipt().status());
+        assertArrayEquals(legacyBytes, Files.readAllBytes(legacyPath));
+    }
+
+    private static List<OperationState> states(Fixture f) throws IOException {
+        return f.receipt().operations().stream().map(LocalExecutionEngine.Operation::state).toList();
+    }
+
+    private Fixture orchestration() throws IOException { return fixture(true); }
+
+    private Fixture fixture() throws IOException { return fixture(false); }
+
+    private Fixture fixture(boolean orchestration) throws IOException {
+        var path = temp.newFolder().toPath().resolve(orchestration ? "predeparture-v2.bin" : "predeparture.bin");
+        var journal = new LocalExecutionJournal(path, orchestration);
         var context = new TestContext();
-        return new Fixture(path, journal, context, new LocalExecutionEngine(true, context, journal),
+        return new Fixture(path, journal, context, new LocalExecutionEngine(true, orchestration, context, journal),
                 approved(StrategyEvaluationEngine.Route.REQUIRED));
     }
 
@@ -284,7 +474,8 @@ public class LocalExecutionEngineTest {
                            LocalExecutionEngine engine, CoreGoalSession plan) {
         UUID start() {
             var result = engine.confirm(engine.propose(plan));
-            assertEquals(RUNNING, result.status());
+            var expected = path.getFileName().toString().equals("predeparture-v2.bin") ? AWAITING_APPROVAL : RUNNING;
+            assertEquals(expected, result.status());
             return result.sessionId();
         }
 
@@ -299,6 +490,7 @@ public class LocalExecutionEngineTest {
         boolean androidThrows;
         boolean current = true;
         long elapsed = 1000;
+        long revision;
         ZonedDateTime now = NOW;
         OptionalInt charge = OptionalInt.of(75);
         Runnable duringBattery = () -> {};
@@ -309,6 +501,7 @@ public class LocalExecutionEngineTest {
             return android;
         }
         @Override public boolean isCurrent(CoreGoalSession expected) { return current; }
+        @Override public long revision() { return revision; }
         @Override public long elapsed() { return elapsed; }
         @Override public ZonedDateTime now() { return now; }
         @Override public OptionalInt battery() {
@@ -322,6 +515,8 @@ public class LocalExecutionEngineTest {
         final LocalExecutionJournal delegate;
         LocalExecutionEngine.Result fail;
         boolean failBegin;
+        boolean failCompletion;
+        Runnable afterReplace = () -> {};
 
         FailingJournal(LocalExecutionJournal delegate) { this.delegate = delegate; }
         @Override public boolean begin(LocalExecutionEngine.Receipt row) throws IOException {
@@ -330,8 +525,10 @@ public class LocalExecutionEngineTest {
         }
         @Override public void replace(LocalExecutionEngine.Receipt expected, LocalExecutionEngine.Receipt next)
                 throws IOException {
-            if (fail != null && next.battery().result() == fail) throw new IOException("Journal unavailable");
+            if ((fail != null && next.battery().result() == fail)
+                    || (failCompletion && next.status() == CHECKS_PASSED)) throw new IOException("Journal unavailable");
             delegate.replace(expected, next);
+            afterReplace.run();
         }
         @Override public void release(UUID id) { delegate.release(id); }
     }
