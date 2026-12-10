@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_execution_open">Начать проверку перед выходом</string>
+    <string name="local_execution_scope">Разрешить JARVIS один раз проверить время и заряд, а затем сохранить результат на телефоне?</string>
+    <string name="local_execution_confirm">Разрешить проверку</string>
+    <string name="local_execution_cancel">Отменить проверку</string>
+    <string name="local_execution_running">Проверяю время и заряд…</string>
+    <string name="local_execution_passed">Проверки времени и заряда пройдены. Подтвердите оставшийся шаг вручную.</string>
+    <string name="local_execution_cancelled">Проверка отменена.</string>
+    <string name="local_execution_stale">Утверждённый план изменился или устарел. Пересмотрите план и подтвердите новую версию.</string>
+    <string name="local_execution_clock_unavailable">Время устройства недоступно.</string>
+    <string name="local_execution_battery_unavailable">Заряд аккумулятора недоступен.</string>
+    <string name="local_execution_deadline_blocked">До выхода осталось слишком мало времени. Пересмотрите план.</string>
+    <string name="local_execution_charge_blocked">Заряд больше не соответствует утверждённому плану. Пересмотрите план.</string>
+    <string name="local_execution_journal_unavailable">Не удалось подтвердить запись в журнале проверок.</string>
+    <string name="local_execution_interrupted">Проверка прервана. Незавершённый шаг остался неподтверждённым.</string>
+    <string name="local_execution_busy">Уже выполняется другая локальная проверка.</string>
+    <string name="local_execution_no_access">Проверка недоступна. Оставьте JARVIS открытым и телефон разблокированным.</string>
+    <string name="local_execution_history">Показать журнал проверок</string>
+    <string name="local_execution_history_close">Скрыть журнал проверок</string>
+    <string name="local_execution_history_empty">В журнале пока нет проверок.</string>
+    <string name="local_execution_version">Версия плана %1$d. %2$s</string>
+    <string name="local_execution_clock_receipt">Часы устройства: до выхода %1$d с на момент проверки (%2$s)</string>
+    <string name="local_execution_battery_receipt">Диспетчер батареи: %1$d%% на момент проверки (%2$s)</string>
+</resources>

@@ -36,6 +36,7 @@ import com.desmond.gptwake.CorePhonePlanning
 import com.desmond.gptwake.DeparturePlanner.InputError
 import com.desmond.gptwake.GoalDecompositionEngine
 import com.desmond.gptwake.GoalPlanAnalysis
+import com.desmond.gptwake.LocalExecutionEngine
 import com.desmond.gptwake.R
 import com.desmond.gptwake.StrategyEvaluationEngine
 import com.desmond.gptwake.GoalStep.Id
@@ -147,6 +148,9 @@ internal fun GoalSessionCard(activity: Activity) {
                 Text(stringResource(R.string.goal_session_storage_unavailable), color = MaterialTheme.colorScheme.error)
             }
             if (!focused) return@Column
+            if (LocalExecutionEngine.enabled()) {
+                LocalPreDepartureCheck(activity, session, candidate != null)
+            }
             if (question == Question.GOAL) {
                 Button(onClick = { update(CoreGoalSession.start(Goal.PREPARE_PHONE)) }) {
                     Text(stringResource(R.string.goal_session_begin))

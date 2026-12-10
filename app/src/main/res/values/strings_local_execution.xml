@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_execution_open">Start local departure check</string>
+    <string name="local_execution_scope">Allow JARVIS to check the time and battery charge once and save the result on this phone?</string>
+    <string name="local_execution_confirm">Allow this check</string>
+    <string name="local_execution_cancel">Cancel check</string>
+    <string name="local_execution_running">Checking time and charge…</string>
+    <string name="local_execution_passed">Time and charge checks passed. Confirm the remaining step yourself.</string>
+    <string name="local_execution_cancelled">Check cancelled.</string>
+    <string name="local_execution_stale">The approved plan changed or expired. Review the plan and confirm a new version.</string>
+    <string name="local_execution_clock_unavailable">Device time is unavailable.</string>
+    <string name="local_execution_battery_unavailable">Battery charge is unavailable.</string>
+    <string name="local_execution_deadline_blocked">There is too little time before departure. Review the plan.</string>
+    <string name="local_execution_charge_blocked">Battery charge no longer satisfies the approved plan. Review the plan.</string>
+    <string name="local_execution_journal_unavailable">Could not verify the local check log.</string>
+    <string name="local_execution_interrupted">Check interrupted. Any unconfirmed step remains unverified.</string>
+    <string name="local_execution_busy">Another local check is in progress.</string>
+    <string name="local_execution_no_access">Local check unavailable. Keep JARVIS open and the phone unlocked.</string>
+    <string name="local_execution_history">Show local check history</string>
+    <string name="local_execution_history_close">Hide local check history</string>
+    <string name="local_execution_history_empty">No local checks recorded.</string>
+    <string name="local_execution_version">Plan version %1$d. %2$s</string>
+    <string name="local_execution_clock_receipt">Device clock: %1$d seconds to departure at %2$s</string>
+    <string name="local_execution_battery_receipt">Battery Manager: %1$d%% at %2$s</string>
+</resources>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_execution_open">出発前のローカル確認を開始</string>
+    <string name="local_execution_scope">JARVIS に時刻とバッテリー残量の確認を一度だけ許可し、結果を端末に保存しますか？</string>
+    <string name="local_execution_confirm">この確認を許可</string>
+    <string name="local_execution_cancel">確認をキャンセル</string>
+    <string name="local_execution_running">時刻と残量を確認中…</string>
+    <string name="local_execution_passed">時刻と残量の確認が完了しました。残りの手順は手動で確認してください。</string>
+    <string name="local_execution_cancelled">確認をキャンセルしました。</string>
+    <string name="local_execution_stale">承認した計画が変更されたか、期限切れです。計画を見直して新しい版を承認してください。</string>
+    <string name="local_execution_clock_unavailable">端末の時刻を取得できません。</string>
+    <string name="local_execution_battery_unavailable">バッテリー残量を取得できません。</string>
+    <string name="local_execution_deadline_blocked">出発までの時間が足りません。計画を見直してください。</string>
+    <string name="local_execution_charge_blocked">バッテリー残量が承認時の条件と一致しません。計画を見直してください。</string>
+    <string name="local_execution_journal_unavailable">端末内の確認ログを検証できませんでした。</string>
+    <string name="local_execution_interrupted">確認が中断されました。未完了の手順は未確認のままです。</string>
+    <string name="local_execution_busy">別のローカル確認を実行中です。</string>
+    <string name="local_execution_no_access">確認を実行できません。JARVIS を開いたまま端末のロックを解除してください。</string>
+    <string name="local_execution_history">確認履歴を表示</string>
+    <string name="local_execution_history_close">確認履歴を非表示</string>
+    <string name="local_execution_history_empty">確認の記録はありません。</string>
+    <string name="local_execution_version">計画の版 %1$d。%2$s</string>
+    <string name="local_execution_clock_receipt">端末の時計：出発まで %1$d 秒（%2$s 時点）</string>
+    <string name="local_execution_battery_receipt">Battery Manager：%1$d%%（%2$s 時点）</string>
+</resources>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_execution_open">开始出发前本地检查</string>
+    <string name="local_execution_scope">允许 JARVIS 检查一次时间和电量，并将结果保存在本机吗？</string>
+    <string name="local_execution_confirm">允许本次检查</string>
+    <string name="local_execution_cancel">取消检查</string>
+    <string name="local_execution_running">正在检查时间和电量…</string>
+    <string name="local_execution_passed">时间和电量检查通过。请手动确认剩余步骤。</string>
+    <string name="local_execution_cancelled">检查已取消。</string>
+    <string name="local_execution_stale">已确认的计划已更改或过期。请重新审阅并确认新版本。</string>
+    <string name="local_execution_clock_unavailable">无法获取设备时间。</string>
+    <string name="local_execution_battery_unavailable">无法获取电池电量。</string>
+    <string name="local_execution_deadline_blocked">距离出发的时间不足。请重新审阅计划。</string>
+    <string name="local_execution_charge_blocked">电量已不再符合已确认的计划。请重新审阅计划。</string>
+    <string name="local_execution_journal_unavailable">无法验证本地检查日志。</string>
+    <string name="local_execution_interrupted">检查已中断。未完成的步骤仍未验证。</string>
+    <string name="local_execution_busy">另一项本地检查正在运行。</string>
+    <string name="local_execution_no_access">无法执行检查。请保持 JARVIS 在前台并解锁手机。</string>
+    <string name="local_execution_history">显示检查记录</string>
+    <string name="local_execution_history_close">隐藏检查记录</string>
+    <string name="local_execution_history_empty">没有检查记录。</string>
+    <string name="local_execution_version">计划版本 %1$d。%2$s</string>
+    <string name="local_execution_clock_receipt">设备时钟：距离出发还有 %1$d 秒（%2$s）</string>
+    <string name="local_execution_battery_receipt">电池管理器：%1$d%%（%2$s）</string>
+</resources>

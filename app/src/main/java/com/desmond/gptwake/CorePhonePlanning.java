@@ -8,8 +8,10 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleOwner;
+import java.io.IOException;
 import java.time.Clock;
 import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.UUID;
@@ -248,6 +250,34 @@ public final class CorePhonePlanning {
         var charge = readBattery.get();
         if (!permitted.getAsBoolean()) return unavailable();
         return new Result(DeparturePlanner.plan(request, now, charge), null);
+    }
+
+    public static LocalExecutionEngine localExecution(Activity activity) {
+        boolean enabled = LocalExecutionEngine.enabled();
+        return new LocalExecutionEngine(enabled, new LocalExecutionEngine.Context() {
+            @Override public boolean androidAvailable() { return mayCapture(activity); }
+
+            @Override public boolean isCurrent(CoreGoalSession expected) {
+                var store = activity.getSharedPreferences(GOAL_STORE, Context.MODE_PRIVATE);
+                return pendingRecovery(store) == null
+                        && expected.latestStrategy() != null && GoalPreferences.read(store).matches(expected);
+            }
+
+            @Override public long elapsed() { return SystemClock.elapsedRealtime(); }
+            @Override public ZonedDateTime now() { return ZonedDateTime.now(); }
+            @Override public OptionalInt battery() { return CoreBatteryReader.read(activity); }
+        }, enabled ? executionJournal(activity) : null);
+    }
+
+    /** History is observational. Opening it does not grant a run or read the battery. */
+    public static List<LocalExecutionEngine.Receipt> localExecutionHistory(Activity activity) throws IOException {
+        if (!LocalExecutionEngine.enabled() || !mayCapture(activity)) return List.of();
+        var history = executionJournal(activity).readHistory();
+        return mayCapture(activity) ? history : List.of();
+    }
+
+    private static LocalExecutionJournal executionJournal(Activity activity) {
+        return new LocalExecutionJournal(activity.getNoBackupFilesDir().toPath().resolve("predeparture-v1.bin"));
     }
 
     static boolean mayCapture(Activity activity) {
