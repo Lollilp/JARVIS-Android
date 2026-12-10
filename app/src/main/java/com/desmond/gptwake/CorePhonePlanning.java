@@ -287,6 +287,30 @@ public final class CorePhonePlanning {
         return mayCapture(activity) ? List.copyOf(history) : List.of();
     }
 
+    /** Reread canonical evidence only for an explicit save of the same live, still-current plan. */
+    public static OutcomeEvaluation.Evaluation experienceEvidence(Activity activity, CoreGoalSession session,
+                                                                  OutcomeEvaluation.Criteria criteria) {
+        if (!CoreGoalMemory.experienceEnabled() || !mayCapture(activity) || criteria == null) return null;
+        try {
+            var store = activity.getSharedPreferences(GOAL_STORE, Context.MODE_PRIVATE);
+            if (!criteria.matches(session) || pendingRecovery(store) != null
+                    || !GoalPreferences.read(store).matches(session)
+                    || session.expire(SystemClock.elapsedRealtime(), ZonedDateTime.now()) != session) return null;
+            var receipts = executionJournal(activity, true).readHistory();
+            var now = ZonedDateTime.now();
+            if (!mayCapture(activity) || pendingRecovery(store) != null || !GoalPreferences.read(store).matches(session)
+                    || session.expire(SystemClock.elapsedRealtime(), now) != session) return null;
+            for (var receipt : receipts) {
+                if (!receipt.sessionId().equals(criteria.sessionId())) continue;
+                var evaluation = OutcomeEvaluation.evaluate(criteria, receipt, now.toInstant(), false);
+                return evaluation != null && evaluation.saveable() ? evaluation : null;
+            }
+        } catch (IOException | RuntimeException unavailable) {
+            // A failed read supplies no evidence for a new saved case.
+        }
+        return null;
+    }
+
     public record RecoveryHistory(List<LocalExecutionEngine.Receipt> entries, boolean activeUnavailable,
                                   boolean legacyUnavailable) {}
 

@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.desmond.gptwake.CoreGoalMemory
 import com.desmond.gptwake.CoreGoalSession
 import com.desmond.gptwake.CorePhonePlanning
 import com.desmond.gptwake.ExecutionErrorClassifier.Advice
@@ -36,6 +38,7 @@ import com.desmond.gptwake.LocalExecutionEngine.Outcome
 import com.desmond.gptwake.LocalExecutionEngine.StepOffer
 import com.desmond.gptwake.LocalExecutionEngine.Receipt
 import com.desmond.gptwake.LocalExecutionEngine.Status
+import com.desmond.gptwake.OutcomeEvaluation
 import com.desmond.gptwake.R
 import java.io.IOException
 import java.time.Instant
@@ -43,6 +46,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 @Composable
@@ -50,6 +54,9 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
                                     inputRevision: AtomicLong) {
     val orchestrated = LocalExecutionEngine.orchestrationEnabled()
     val recovery = LocalExecutionEngine.recoveryEnabled()
+    val experience = CoreGoalMemory.experienceEnabled()
+    val experienceScope = remember { AtomicLong() }
+    val planScope = remember(session, reviewing) { AtomicBoolean(true) }
     val engine = remember(activity, inputRevision) {
         try {
             CorePhonePlanning.localExecution(activity, inputRevision::get)
@@ -127,6 +134,7 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
             journalVerified = null
         }
         if (hideHistory) {
+            if (experience) experienceScope.incrementAndGet()
             failure = null
             legacyUnavailable = false
             journalVerified = null
@@ -167,7 +175,10 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
     }
 
     DisposableEffect(session, reviewing) {
-        onDispose { stop() }
+        onDispose {
+            if (experience) planScope.set(false)
+            stop()
+        }
     }
 
     LaunchedEffect(run) {
@@ -197,6 +208,7 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
                 Button(onClick = {
                     if (offer === offered) {
                         offer = null
+                        if (experience) experienceScope.incrementAndGet()
                         showOutcome(engine.confirm(offered))
                     }
                 }) {
@@ -259,7 +271,29 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
             ExecutionReceipt(checkpoint, formatter, stopped = true)
         }
         if (showHistory || checkpoint == null) {
-            for (receipt in receipts) ExecutionReceipt(receipt, formatter)
+            for (receipt in receipts) {
+                ExecutionReceipt(receipt, formatter)
+                if (experience && showHistory && engine.outcomeCriteria(receipt.sessionId()) == null) {
+                    Text(stringResource(R.string.outcome_experience_no_criteria))
+                }
+            }
+        }
+    }
+    if (experience && monitored && !reviewing && session.goal() != null) {
+        val epoch = experienceScope.get()
+        val version = inputRevision.get()
+        val criteria = visibleSession?.let { engine.outcomeCriteria(it) }
+        val checkpoint = diagnostic?.lastConfirmed()
+        val receipt = checkpoint ?: history.firstOrNull { it.sessionId() == visibleSession }
+        val evaluation = OutcomeEvaluation.evaluate(criteria, receipt, Instant.now(), checkpoint?.status() == Status.RUNNING)
+        key(epoch, version, visibleSession, planScope) {
+            OutcomeExperienceCard(activity, session, evaluation, saveEvidence = {
+                if (engine.journalBlocked() || diagnostic != null &&
+                    (diagnostic.outcomeUnknown() && diagnostic.status() == Status.JOURNAL_UNAVAILABLE)) null
+                else CorePhonePlanning.experienceEvidence(activity, session, criteria)
+            }, inScope = {
+                planScope.get() && experienceScope.get() == epoch && inputRevision.get() == version
+            })
         }
     }
 }
@@ -353,7 +387,7 @@ private fun operationState(state: OperationState): Int = when (state) {
     OperationState.CANCELLED -> R.string.local_execution_cancelled
 }
 
-private fun executionStatus(status: Status): Int = when (status) {
+internal fun executionStatus(status: Status): Int = when (status) {
     Status.RUNNING -> R.string.local_execution_running
     Status.AWAITING_APPROVAL -> R.string.local_execution_waiting
     Status.CHECKS_PASSED -> R.string.local_execution_passed

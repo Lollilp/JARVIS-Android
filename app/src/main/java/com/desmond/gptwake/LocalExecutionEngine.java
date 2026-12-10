@@ -204,6 +204,7 @@ public final class LocalExecutionEngine {
     private final Journal journal;
     private Offer offer;
     private Run run;
+    private OutcomeEvaluation.Criteria outcomeCriteria;
 
     LocalExecutionEngine(boolean enabled, Context context, Journal journal) {
         this(enabled, false, context, journal);
@@ -279,12 +280,19 @@ public final class LocalExecutionEngine {
         } catch (IOException | RuntimeException unavailable) {
             return journalFailure(null, Check.DEPARTURE_TIME, Phase.BEFORE_OPERATION, unavailable, null);
         }
+        if (recovery && CoreGoalMemory.experienceEnabled()) {
+            outcomeCriteria = OutcomeEvaluation.Criteria.from(session, receipt.sessionId());
+        }
         var active = new Run(session, confirmation.revision, receipt, snapshot);
         run = active;
         var after = inspect(active);
         if (run != active) return outcome(Status.NO_GRANT, receipt.sessionId());
         if (after.error() != null) return stop(after.error(), after.reason(), Check.DEPARTURE_TIME, Phase.BEFORE_OPERATION);
         return orchestrated ? execute(active, Check.DEPARTURE_TIME) : outcome(Status.RUNNING, receipt.sessionId());
+    }
+
+    public synchronized OutcomeEvaluation.Criteria outcomeCriteria(UUID id) {
+        return outcomeCriteria != null && outcomeCriteria.sessionId().equals(id) ? outcomeCriteria : null;
     }
 
     public synchronized StepOffer nextApproval(UUID id) {

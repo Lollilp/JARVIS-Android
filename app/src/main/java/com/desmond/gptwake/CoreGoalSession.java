@@ -1,6 +1,7 @@
 package com.desmond.gptwake;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.Objects;
 
@@ -10,7 +11,7 @@ public final class CoreGoalSession {
     public enum Question { GOAL, DEPARTURE, MINIMUM, NONE }
 
     private static final String STORAGE_VERSION = "1";
-    private static final long MAX_AGE_MS = 60_000;
+    static final long MAX_AGE_MS = 60_000;
     private static final Duration MAX_WALL_AGE = Duration.ofMillis(MAX_AGE_MS);
 
     @FunctionalInterface
@@ -142,9 +143,15 @@ public final class CoreGoalSession {
     }
 
     private static boolean crossedPlanningBoundary(DeparturePlanner.Plan plan, ZonedDateTime now) {
-        var deadline = plan.departure().toInstant();
-        var captured = plan.capturedAt().toInstant();
-        var current = now.toInstant();
+        return crossedPlanningBoundary(plan.capturedAt().toInstant(), plan.departure().toInstant(), now.toInstant());
+    }
+
+    static boolean crossedPlanningBoundary(long capturedAtMs, ZonedDateTime departure, long nowMs) {
+        return crossedPlanningBoundary(Instant.ofEpochMilli(capturedAtMs),
+                departure.toInstant(), Instant.ofEpochMilli(nowMs));
+    }
+
+    private static boolean crossedPlanningBoundary(Instant captured, Instant deadline, Instant current) {
         if (captured.isBefore(deadline) && !current.isBefore(deadline)) return true;
         var review = deadline.minus(Duration.ofMinutes(DeparturePlanner.REVIEW_MINUTES));
         return !captured.isAfter(review) && current.isAfter(review);

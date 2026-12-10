@@ -21,6 +21,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
+import java.util.Objects;
 
 /** The private, explicitly saved minimum for the single PREPARE_PHONE goal. */
 public final class CoreGoalMemory {
@@ -40,17 +41,102 @@ public final class CoreGoalMemory {
     private final Clock clock;
     private final AtomicLong latestWallTime;
     private final BooleanSupplier mayAccess;
+    private final boolean experienceEnabled;
+    private final GoalExperienceStore experience;
 
     CoreGoalMemory(Path file, Clock clock, AtomicLong latestWallTime, BooleanSupplier mayAccess) {
+        this(file, clock, latestWallTime, mayAccess, experienceEnabled(), new LocalExecutionJournal.FileCommit());
+    }
+
+    CoreGoalMemory(Path file, Clock clock, AtomicLong latestWallTime, BooleanSupplier mayAccess,
+                   boolean experienceEnabled, LocalExecutionJournal.FileCommit commit) {
         this.file = file;
         this.clock = clock;
         this.latestWallTime = latestWallTime;
         this.mayAccess = mayAccess;
+        this.experienceEnabled = experienceEnabled;
+        this.experience = experienceEnabled ? new GoalExperienceStore(file.resolveSibling(GoalExperienceStore.FILE_NAME), commit) : null;
     }
 
     public static boolean enabled() {
         return BuildConfig.CORE_MEMORY_INTEGRATION && CoreAddressMemory.enabled()
                 && CorePhonePlanning.goalSessionEnabled();
+    }
+
+    public static boolean experienceEnabled() {
+        return BuildConfig.CORE_OUTCOME_EXPERIENCE && enabled() && LocalExecutionEngine.recoveryEnabled();
+    }
+
+    public GoalExperience.History readExperiences() {
+        synchronized (FILE_LOCK) {
+            if (!experienceEnabled || !mayAccess.getAsBoolean()) return null;
+            try {
+                var history = experience.visible(checkedWallTime());
+                return mayAccess.getAsBoolean() ? history : null;
+            } catch (IOException | RuntimeException unavailable) {
+                return null;
+            }
+        }
+    }
+
+    public GoalExperience.Result saveExperience(long expected, OutcomeEvaluation.Evaluation evidence,
+                                                GoalExperience.Rating rating, BooleanSupplier confirmed) {
+        Objects.requireNonNull(rating);
+        return changeExperience(confirmed, permitted -> {
+            long now = checkedWallTime();
+            if (evidence == null || !evidence.saveable() || !experienceEvidenceFresh(evidence, now)) {
+                return GoalExperience.Result.CONFLICT;
+            }
+            return experience.save(expected, evidence, rating, now, () -> {
+                long beforePublish = checkedWallTime();
+                return permitted.getAsBoolean() && beforePublish >= now && experienceEvidenceFresh(evidence, beforePublish);
+            });
+        });
+    }
+
+    private static boolean experienceEvidenceFresh(OutcomeEvaluation.Evaluation evidence, long now) {
+        var criteria = evidence.criteria();
+        return now >= evidence.evaluatedAtMs() && now - criteria.capturedAtMs() < CoreGoalSession.MAX_AGE_MS
+                && !CoreGoalSession.crossedPlanningBoundary(criteria.capturedAtMs(), criteria.departure(), now);
+    }
+
+    public GoalExperience.Result editExperience(GoalExperience expected, GoalExperience.Rating rating,
+                                                BooleanSupplier confirmed) {
+        Objects.requireNonNull(expected);
+        Objects.requireNonNull(rating);
+        return changeExperience(confirmed, permitted ->
+                experience.edit(expected, rating, checkedWallTime(), permitted));
+    }
+
+    public GoalExperience.Result deleteExperience(GoalExperience expected, BooleanSupplier confirmed) {
+        Objects.requireNonNull(expected);
+        return changeExperience(confirmed, permitted -> experience.delete(expected, permitted));
+    }
+
+    public GoalExperience.Result clearExperiences(long expected, BooleanSupplier confirmed) {
+        return changeExperience(confirmed, permitted -> experience.clear(expected, permitted));
+    }
+
+    @FunctionalInterface
+    private interface ExperienceChange {
+        GoalExperience.Result run(BooleanSupplier permitted) throws IOException;
+    }
+
+    private GoalExperience.Result changeExperience(BooleanSupplier confirmed, ExperienceChange change) {
+        synchronized (FILE_LOCK) {
+            BooleanSupplier permitted = () -> experienceEnabled && confirmed.getAsBoolean() && mayAccess.getAsBoolean();
+            try {
+                if (!permitted.getAsBoolean()) return GoalExperience.Result.DENIED;
+                var result = change.run(permitted);
+                if (!permitted.getAsBoolean() && (result == GoalExperience.Result.SAVED
+                        || result == GoalExperience.Result.DELETED)) return GoalExperience.Result.UNCERTAIN;
+                return result;
+            } catch (GoalExperienceStore.Uncertain failure) {
+                return GoalExperience.Result.UNCERTAIN;
+            } catch (IOException | RuntimeException failure) {
+                return GoalExperience.Result.UNAVAILABLE;
+            }
+        }
     }
 
     /** Open only from the foreground Goal Session. The caller revokes its scope on exit. */

@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.BatteryManager;
 import android.os.PowerManager;
+import android.os.UserManager;
 import androidx.activity.ComponentActivity;
 import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleRegistry;
@@ -183,6 +184,64 @@ public class LocalExecutionAndroidTest {
             assertNull(engine.cancel().failure());
         }
         assertArrayEquals(invalid, Files.readAllBytes(legacy));
+        verifyNoInteractions(battery);
+    }
+
+    @Test public void experienceBindsToConfirmedExecutionAndSurvivesPlanHistoryRotation() throws Exception {
+        assumeTrue(LocalExecutionEngine.orchestrationEnabled());
+        var dir = temp.newFolder();
+        when(activity.getNoBackupFilesDir()).thenReturn(dir);
+        var unlocked = mock(UserManager.class);
+        when(unlocked.isUserUnlocked()).thenReturn(true);
+        when(activity.getApplicationContext()).thenReturn(activity);
+        when(activity.getSystemService(UserManager.class)).thenReturn(unlocked);
+        var approved = approved();
+        var engine = CorePhonePlanning.localExecution(activity);
+        var id = completeTime(engine, engine.propose(approved));
+        assertEquals(BuildConfig.CORE_OUTCOME_EXPERIENCE, CoreGoalMemory.experienceEnabled());
+        var criteria = engine.outcomeCriteria(id);
+        if (!BuildConfig.CORE_OUTCOME_EXPERIENCE) {
+            assertNull(criteria);
+            assertNull(CorePhonePlanning.experienceEvidence(activity, approved, null));
+            assertNull(CoreGoalMemory.open(activity, () -> true).readExperiences());
+            assertFalse(new java.io.File(dir, GoalExperienceStore.FILE_NAME).exists());
+            assertEquals(CANCELLED, engine.cancel().status());
+            return;
+        }
+        assertEquals(id, criteria.sessionId());
+        assertEquals(approved.goalPlan().planId(), criteria.planId());
+        assertEquals(approved.goalPlan().version(), criteria.version());
+        assertEquals(60, criteria.minimum());
+        assertNull(CorePhonePlanning.experienceEvidence(activity, approved, criteria));
+        assertEquals(AWAITING_APPROVAL, advanceApproved(engine, id));
+        assertEquals(CHECKS_PASSED, advanceApproved(engine, id));
+        var result = CorePhonePlanning.experienceEvidence(activity, approved, criteria);
+        assertNotNull(result);
+        assertEquals(75, result.battery().value());
+        var memory = CoreGoalMemory.open(activity, () -> true);
+        assertNotNull(memory);
+        assertEquals(GoalExperience.Result.SAVED,
+                memory.saveExperience(0, result, GoalExperience.Rating.READY, () -> true));
+        var journal = dir.toPath().resolve("predeparture-v2.bin");
+        byte[] journalBefore = Files.readAllBytes(journal);
+        assertEquals(CoreGoalMemory.Change.SAVED, memory.change(memory.read(), 88, () -> true));
+        var next = CorePhonePlanning.requestGoalPlan(activity, approved.editMinimum("70"));
+        next = CorePhonePlanning.requestGoalPlan(activity, next);
+        assertTrue(CorePhonePlanning.saveGoalSession(activity, next));
+        var restored = CorePhonePlanning.restoreGoalSession(activity);
+        assertTrue(restored.previousGoalPlan().version() > criteria.version());
+        assertNull(CorePhonePlanning.experienceEvidence(activity, next, criteria));
+        var freshEngine = CorePhonePlanning.localExecution(activity);
+        assertNull(freshEngine.outcomeCriteria(id));
+        assertNull(freshEngine.nextApproval(id));
+        var preferences = prefs.getAll();
+        clearInvocations(battery);
+        var past = CoreGoalMemory.open(activity, () -> true).readExperiences().entries().get(0);
+        assertEquals(result, past.evaluation());
+        assertEquals(60, past.evaluation().criteria().minimum());
+        assertEquals(preferences, prefs.getAll());
+        assertArrayEquals(journalBefore, Files.readAllBytes(journal));
+        assertEquals(88, memory.read().minimum());
         verifyNoInteractions(battery);
     }
 
