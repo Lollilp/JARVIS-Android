@@ -233,6 +233,38 @@ public class ExecutionRecoveryTest {
         assertEquals(0, f.context.calls);
     }
 
+    @Test public void missingCanonicalFileCannotClearKnownCorruptionWithoutEvidence() throws IOException {
+        var f = fixture(true);
+        Files.write(f.path, new byte[]{0, 0, 0});
+        var stopped = f.engine.confirm(f.engine.propose(f.plan));
+        assertEquals(Reason.JOURNAL_UNREADABLE, stopped.failure().reason());
+        assertNull(stopped.failure().lastConfirmed());
+        Files.delete(f.path);
+        assertFalse(f.engine.verifyRecoveryJournal());
+        assertFalse(f.engine.canPropose(f.plan));
+        assertEquals(0, f.context.calls);
+    }
+
+    @Test public void changedChargeRequiresNewPlanAndMissingClockIsSourceUnavailable() throws IOException {
+        var f = fixture(true);
+        f.context.now = null;
+        var noClock = f.engine.confirm(f.engine.propose(f.plan));
+        assertEquals(SOURCE_UNAVAILABLE, noClock.failure().category());
+        assertEquals(Reason.CLOCK_UNAVAILABLE, noClock.failure().reason());
+        assertEquals(Check.DEPARTURE_TIME, noClock.failure().operation());
+        assertTrue(f.journal.readHistory().isEmpty());
+
+        f.context.now = NOW;
+        var id = start(f).sessionId();
+        f.context.battery = OptionalInt.of(71);
+        var changed = f.engine.confirmStep(f.engine.nextApproval(id));
+        assertEquals(PLAN_STALE, changed.failure().category());
+        assertEquals(Reason.BATTERY_CHANGED, changed.failure().reason());
+        assertFalse(changed.failure().outcomeUnknown());
+        assertFalse(f.engine.canPropose(f.plan));
+        assertEquals(1, f.context.calls);
+    }
+
     @Test public void recoveryFlagOffKeepsOrchestrationWithoutRecoveryBlockOrDiagnostics() throws IOException {
         var f = fixture(false);
         var first = start(f);
@@ -286,6 +318,7 @@ public class ExecutionRecoveryTest {
         int calls;
         long elapsed = 1000;
         boolean invalid;
+        ZonedDateTime now = NOW;
         OptionalInt battery = OptionalInt.of(70);
         Runnable duringRead = () -> {};
 
@@ -295,7 +328,7 @@ public class ExecutionRecoveryTest {
             return true;
         }
         @Override public long elapsed() { return elapsed; }
-        @Override public ZonedDateTime now() { return NOW; }
+        @Override public ZonedDateTime now() { return now; }
         @Override public OptionalInt battery() {
             calls++;
             duringRead.run();

@@ -186,7 +186,7 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
     }
 
     if (!reviewing && monitored && LocalExecutionEngine.eligible(session)) {
-        if (offer == null && run == null && !engine.journalBlocked()) {
+        if (offer == null && run == null && engine.canPropose(session)) {
             OutlinedButton(onClick = { offer = engine.propose(session) }) {
                 Text(stringResource(R.string.local_execution_open))
             }
@@ -222,12 +222,18 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
         status?.let { Text(stringResource(executionStatus(it))) }
     } else if (monitored) {
         ExecutionFailure(diagnostic, journalVerified)
-        if (engine.journalBlocked()) {
-            OutlinedButton(onClick = {
-                journalVerified = engine.verifyRecoveryJournal()
-                if (journalVerified == true) refresh()
-            }) { Text(stringResource(R.string.local_execution_verify_history)) }
-        }
+    }
+    if (monitored && engine.journalBlocked()) {
+        OutlinedButton(onClick = {
+            journalVerified = engine.verifyRecoveryJournal()
+            if (journalVerified == true) {
+                refresh()
+                if (failure == null && !engine.journalBlocked()) status = null
+            }
+        }) { Text(stringResource(R.string.local_execution_verify_history)) }
+    }
+    if (monitored && diagnostic == null && journalVerified == true) {
+        Text(stringResource(R.string.local_execution_verified_history))
     }
     if (legacyUnavailable && monitored) {
         Text(stringResource(R.string.local_execution_legacy_history_unavailable))
@@ -249,9 +255,10 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
         }
         val checkpoint = diagnostic?.lastConfirmed()
         val receipts = if (showHistory) history.asReversed() else history.filter { it.sessionId() == visibleSession }
-        if (!showHistory && checkpoint != null) {
+        if (checkpoint != null && (!showHistory || receipts.none { it.sessionId() == checkpoint.sessionId() })) {
             ExecutionReceipt(checkpoint, formatter, stopped = true)
-        } else {
+        }
+        if (showHistory || checkpoint == null) {
             for (receipt in receipts) ExecutionReceipt(receipt, formatter)
         }
     }

@@ -172,7 +172,7 @@ public final class LocalExecutionEngine {
         boolean begin(Receipt receipt) throws IOException;
         void replace(Receipt expected, Receipt next) throws IOException;
         void release(UUID id);
-        default void verify(Receipt acknowledged) throws IOException {
+        default void verify(Receipt acknowledged, boolean requireHistory) throws IOException {
             throw new IOException("Journal verification unavailable");
         }
     }
@@ -197,6 +197,8 @@ public final class LocalExecutionEngine {
     private final boolean orchestrated;
     private final boolean recovery;
     private boolean journalBlocked;
+    private boolean requireHistory;
+    private CoreGoalSession rejectedPlan;
     private Receipt recoveryCheckpoint;
     private final Context context;
     private final Journal journal;
@@ -240,8 +242,12 @@ public final class LocalExecutionEngine {
                 && decision.steps().equals(List.of(GoalStep.Id.REVIEW_DEADLINE, GoalStep.Id.CONFIRM_MANUALLY));
     }
 
+    public synchronized boolean canPropose(CoreGoalSession session) {
+        return enabled && run == null && !journalBlocked && session != rejectedPlan && eligible(session);
+    }
+
     public synchronized Offer propose(CoreGoalSession session) {
-        if (!enabled || run != null || journalBlocked || !eligible(session)) return null;
+        if (!canPropose(session)) return null;
         offer = new Offer(session, orchestrated ? context.revision() : 0);
         return offer;
     }
@@ -384,6 +390,7 @@ public final class LocalExecutionEngine {
         if (next != Status.RUNNING) release(active);
         if (next == Status.DEADLINE_BLOCKED || next == Status.CHARGE_BLOCKED) {
             var reason = next == Status.DEADLINE_BLOCKED ? Reason.DEADLINE_CHANGED : Reason.BATTERY_CHANGED;
+            rejectPlan(active, reason);
             return failure(next, id, reason, check, Phase.AFTER_OBSERVATION, active.receipt, null);
         }
         return outcome(orchestrated && next == Status.RUNNING ? Status.AWAITING_APPROVAL : next, id);
@@ -439,6 +446,7 @@ public final class LocalExecutionEngine {
         var active = run;
         run = null; // Revoke before any terminal journal write.
         var id = active.receipt.sessionId();
+        rejectPlan(active, reason);
         try {
             persist(active, active.receipt.stop(status));
             return failure(status, id, reason, check, phase, active.receipt, null);
@@ -446,6 +454,14 @@ public final class LocalExecutionEngine {
             return journalFailure(active, check, Phase.SAVE_STOP, unavailable, reason);
         } finally {
             journal.release(id);
+        }
+    }
+
+    private void rejectPlan(Run active, Reason reason) {
+        if (!recovery) return;
+        switch (reason) {
+            case DEADLINE_CHANGED, BATTERY_CHANGED, EVIDENCE_INVALID -> rejectedPlan = active.session;
+            default -> { }
         }
     }
 
@@ -468,6 +484,8 @@ public final class LocalExecutionEngine {
             case REPLACEMENT -> Reason.JOURNAL_REPLACEMENT_UNCERTAIN;
             case READBACK -> Reason.JOURNAL_READBACK_FAILED;
         } : Reason.UNSPECIFIED;
+        if (recovery && (reason == Reason.JOURNAL_UNREADABLE || reason == Reason.JOURNAL_CONFLICT
+                || reason == Reason.JOURNAL_READBACK_FAILED)) requireHistory = true;
         return failure(Status.JOURNAL_UNAVAILABLE, id, reason, check, phase, recoveryCheckpoint, preceding);
     }
 
@@ -479,6 +497,7 @@ public final class LocalExecutionEngine {
             release(run);
         }
         journalBlocked = true;
+        requireHistory = true;
         return failure(Status.JOURNAL_UNAVAILABLE, recoveryCheckpoint == null ? null : recoveryCheckpoint.sessionId(),
                 Reason.JOURNAL_UNREADABLE, recoveryCheckpoint == null ? null : frontier(recoveryCheckpoint),
                 Phase.READ_HISTORY, recoveryCheckpoint, null);
@@ -490,9 +509,10 @@ public final class LocalExecutionEngine {
     public synchronized boolean verifyRecoveryJournal() {
         if (!recovery || !journalBlocked || run != null || !androidAvailable()) return false;
         try {
-            journal.verify(recoveryCheckpoint);
+            journal.verify(recoveryCheckpoint, requireHistory);
             if (!androidAvailable()) return false;
             journalBlocked = false;
+            requireHistory = false;
             recoveryCheckpoint = null;
             return true;
         } catch (IOException | RuntimeException unavailable) {

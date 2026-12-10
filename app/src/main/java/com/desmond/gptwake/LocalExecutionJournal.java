@@ -120,10 +120,11 @@ final class LocalExecutionJournal implements Journal {
         }
     }
 
-    @Override public void verify(Receipt acknowledged) throws IOException {
+    @Override public void verify(Receipt acknowledged, boolean requireHistory) throws IOException {
         synchronized (ACTIVE) {
             if (ACTIVE.containsKey(lease)) throw new JournalFailure(Fault.CONFLICT, null);
             var history = read();
+            if (requireHistory && history.isEmpty()) throw new JournalFailure(Fault.CONFLICT, null);
             if (acknowledged == null) return;
             for (var row : history) {
                 if (row.sessionId().equals(acknowledged.sessionId()) && row.planId().equals(acknowledged.planId())
