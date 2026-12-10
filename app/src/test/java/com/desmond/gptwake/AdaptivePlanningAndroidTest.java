@@ -31,7 +31,7 @@ public class AdaptivePlanningAndroidTest {
     private final ComponentActivity activity = mock(ComponentActivity.class);
     private final KeyguardManager keyguard = mock(KeyguardManager.class);
     private final BatteryManager battery = mock(BatteryManager.class);
-    private final AdaptivePlanningEngine.Review review = new AdaptivePlanningEngine.Review();
+    private final AdaptivePlanningEngine.Review review = new AdaptivePlanningEngine.Review(AdaptivePlanningEngine.selectiveEnabled(), false);
     private SharedPreferences prefs;
 
     @Before public void setup() {
@@ -81,7 +81,7 @@ public class AdaptivePlanningAndroidTest {
         assertNull(restored.goalPlan());
         assertTrue(restored.refreshRequired());
         assertEquals(INVALID_CANDIDATE, CorePhonePlanning.confirmGoalRevision(activity,
-                new AdaptivePlanningEngine.Review(), proposal.id(), restored).status());
+                new AdaptivePlanningEngine.Review(AdaptivePlanningEngine.selectiveEnabled(), false), proposal.id(), restored).status());
         verify(battery, times(4)).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
     }
 
@@ -158,7 +158,7 @@ public class AdaptivePlanningAndroidTest {
         }
         assertTrue(restarted.refreshRequired());
         assertEquals(INVALID_CANDIDATE, CorePhonePlanning.confirmGoalRevision(activity,
-                new AdaptivePlanningEngine.Review(), proposal.id(), restarted).status());
+                new AdaptivePlanningEngine.Review(AdaptivePlanningEngine.selectiveEnabled(), false), proposal.id(), restarted).status());
 
         // A later explicit write can repair the cache and proceed against the original pair.
         when(activity.getSharedPreferences("core_goal_session", Context.MODE_PRIVATE)).thenReturn(storage.cache);
@@ -171,6 +171,74 @@ public class AdaptivePlanningAndroidTest {
         assertEquals(repaired.save(), prefs.getString("draft", null));
     }
 
+    @Test public void realStrategyFlagControlsPreviewAndTwoExplicitChoicesSurviveRestore() {
+        assumeTrue(AdaptivePlanningEngine.enabled());
+        var base = storedBase();
+        when(battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)).thenReturn(75);
+        var strategyReview = new AdaptivePlanningEngine.Review();
+        assertEquals(PREVIEW, CorePhonePlanning.previewGoalRevision(activity, strategyReview, base).status());
+        var candidate = strategyReview.candidate();
+        if (!StrategyEvaluationEngine.enabled()) {
+            assertNull(candidate.strategies());
+            assertNull(CorePhonePlanning.selectGoalStrategy(activity, strategyReview, candidate.id(),
+                    StrategyEvaluationEngine.Route.WITH_CHECK));
+            return;
+        }
+        assertEquals(2, candidate.strategies().options().size());
+        assertNull(prefs.getString("strategy_decisions_v1", null));
+        assertEquals(AdaptivePlanningEngine.Status.STRATEGY_SELECTION_REQUIRED,
+                CorePhonePlanning.confirmGoalRevision(activity, strategyReview, candidate.id(), base).status());
+        var second = acceptStrategy(strategyReview, base, StrategyEvaluationEngine.Route.WITH_CHECK);
+        assertEquals(PREVIEW, CorePhonePlanning.previewGoalRevision(activity, strategyReview, second).status());
+        var third = acceptStrategy(strategyReview, second, StrategyEvaluationEngine.Route.REQUIRED);
+
+        var restarted = CorePhonePlanning.restoreGoalSession(activity);
+        assertNull(restarted.goalPlan());
+        assertEquals(third.goalPlan(), restarted.historicalGoalPlan());
+        assertEquals(second.goalPlan(), restarted.previousGoalPlan());
+        assertEquals(third.latestStrategy(), restarted.latestStrategy());
+        assertEquals(second.latestStrategy(), restarted.previousStrategy());
+        var malformed = CoreGoalSession.restore(restarted.save(), restarted.saveHistory(), "unknown");
+        assertEquals(restarted.historicalGoalPlan(), malformed.historicalGoalPlan());
+        assertNull(malformed.latestStrategy());
+    }
+
+    @Test public void strategyRollbackAndReopenKeepThePreviousPlanAndChoice() {
+        assumeTrue(StrategyEvaluationEngine.enabled());
+        var base = storedBase();
+        when(battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)).thenReturn(75);
+        var strategyReview = new AdaptivePlanningEngine.Review();
+        assertEquals(PREVIEW, CorePhonePlanning.previewGoalRevision(activity, strategyReview, base).status());
+        var accepted = acceptStrategy(strategyReview, base, StrategyEvaluationEngine.Route.WITH_CHECK);
+        var storage = new FailingGoalStorage(prefs, false);
+        when(activity.getSharedPreferences("core_goal_session", Context.MODE_PRIVATE)).thenReturn(storage.cache);
+        assertEquals(PREVIEW, CorePhonePlanning.previewGoalRevision(activity, strategyReview, accepted).status());
+        var candidate = strategyReview.candidate();
+        var choice = CorePhonePlanning.selectGoalStrategy(activity, strategyReview, candidate.id(),
+                StrategyEvaluationEngine.Route.REQUIRED);
+        var failed = CorePhonePlanning.confirmGoalRevision(activity, strategyReview, candidate.id(), choice.id(), accepted);
+        assertEquals(STORAGE_UNAVAILABLE, failed.status());
+        assertSame(accepted, failed.session());
+        var reopened = CorePhonePlanning.restoreGoalSession(activity);
+        assertEquals(accepted.goalPlan(), reopened.historicalGoalPlan());
+        assertEquals(accepted.latestStrategy(), reopened.latestStrategy());
+        when(activity.getSharedPreferences("core_goal_session", Context.MODE_PRIVATE)).thenReturn(prefs);
+        var restarted = CorePhonePlanning.restoreGoalSession(activity);
+        assertEquals(accepted.goalPlan(), restarted.historicalGoalPlan());
+        assertEquals(accepted.latestStrategy(), restarted.latestStrategy());
+    }
+
+    private CoreGoalSession acceptStrategy(AdaptivePlanningEngine.Review review, CoreGoalSession base,
+                                            StrategyEvaluationEngine.Route route) {
+        var candidate = review.candidate();
+        var selection = CorePhonePlanning.selectGoalStrategy(activity, review, candidate.id(), route);
+        assertNotNull(selection);
+        var result = CorePhonePlanning.confirmGoalRevision(activity, review, candidate.id(), selection.id(), base);
+        assertEquals(ACCEPTED, result.status());
+        assertEquals(route, result.session().latestStrategy().route());
+        return result.session();
+    }
+
     /** Models cache and disk separately while using a real preference file for durable pairs. */
     private static final class FailingGoalStorage {
         final SharedPreferences cache = mock(SharedPreferences.class);
@@ -178,7 +246,7 @@ public class AdaptivePlanningAndroidTest {
         int commits;
 
         FailingGoalStorage(SharedPreferences disk, boolean persistUnacknowledgedWrite) {
-            for (String key : new String[]{"draft", "plan_history_v1"}) memory.put(key, disk.getString(key, null));
+            for (String key : new String[]{"draft", "plan_history_v1", "strategy_decisions_v1"}) memory.put(key, disk.getString(key, null));
             when(cache.getString(anyString(), isNull())).thenAnswer(call -> memory.get(call.getArgument(0)));
             when(cache.edit()).thenAnswer(call -> {
                 var staged = new HashMap<String, String>();

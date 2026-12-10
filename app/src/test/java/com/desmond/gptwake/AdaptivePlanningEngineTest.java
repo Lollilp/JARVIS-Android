@@ -14,7 +14,7 @@ import static org.junit.Assert.*;
 
 public class AdaptivePlanningEngineTest {
     private static final ZonedDateTime NOW = ZonedDateTime.parse("2030-02-09T10:00:00Z");
-    private final AdaptivePlanningEngine.Review review = new AdaptivePlanningEngine.Review();
+    private final AdaptivePlanningEngine.Review review = new AdaptivePlanningEngine.Review(AdaptivePlanningEngine.selectiveEnabled(), false);
     private final CoreGoalSession base = firstPlan();
     private final TestContext context = new TestContext(base);
 
@@ -69,7 +69,7 @@ public class AdaptivePlanningEngineTest {
 
     @Test public void conflictingCardCannotSaveAfterTheFirstCandidateWasAccepted() {
         preview();
-        var second = new AdaptivePlanningEngine.Review();
+        var second = new AdaptivePlanningEngine.Review(AdaptivePlanningEngine.selectiveEnabled(), false);
         assertEquals(PREVIEW, second.preview(base, context).status());
         assertNotEquals(review.candidate().id(), second.candidate().id());
         assertEquals(ACCEPTED, review.confirm(review.candidate().id(), base, context).status());
@@ -105,7 +105,7 @@ public class AdaptivePlanningEngineTest {
         assertEquals(INVALID_CANDIDATE, review.confirm(UUID.randomUUID(), base, context).status());
         assertSame(candidate, review.candidate());
         var restored = CoreGoalSession.restore(base.save(), base.saveHistory());
-        var reopened = new AdaptivePlanningEngine.Review();
+        var reopened = new AdaptivePlanningEngine.Review(AdaptivePlanningEngine.selectiveEnabled(), false);
         assertEquals(INVALID_CANDIDATE, reopened.confirm(candidate.id(), restored, context).status());
         assertEquals(base.goalPlan(), restored.historicalGoalPlan());
         assertEquals(0, context.writes);
@@ -189,6 +189,64 @@ public class AdaptivePlanningEngineTest {
         assertSame(base, outcome.session());
         assertSame(base, context.stored);
         assertEquals(INVALID_CANDIDATE, review.confirm(id, base, context).status());
+    }
+
+    @Test public void strategyCommitRequiresTheCurrentSelectionAndWritesItOnlyAfterConfirmation() {
+        var review = new AdaptivePlanningEngine.Review(true, true);
+        context.charge = OptionalInt.of(75);
+        var preview = review.preview(base, context);
+        assertSame(base, preview.session());
+        var candidate = review.candidate();
+        assertEquals(2, candidate.strategies().options().size());
+        assertEquals(STRATEGY_SELECTION_REQUIRED, review.confirm(candidate.id(), base, context).status());
+        var earlier = review.select(candidate.id(), StrategyEvaluationEngine.Route.REQUIRED);
+        var selected = review.select(candidate.id(), StrategyEvaluationEngine.Route.WITH_CHECK);
+        assertEquals(STRATEGY_SELECTION_REQUIRED, review.confirm(candidate.id(), earlier.id(), base, context).status());
+        assertEquals(0, context.writes);
+        var accepted = review.confirm(candidate.id(), selected.id(), base, context);
+        assertEquals(ACCEPTED, accepted.status());
+        assertEquals(StrategyEvaluationEngine.Route.WITH_CHECK, accepted.session().latestStrategy().route());
+        assertSame(base.goalPlan(), accepted.session().previousGoalPlan());
+        assertEquals(1, context.writes);
+        assertEquals(INVALID_CANDIDATE, review.confirm(candidate.id(), selected.id(), base, context).status());
+    }
+
+    @Test public void strategyConfirmationRefusesCancellationExpiryAndCompetingVersions() {
+        var review = new AdaptivePlanningEngine.Review(true, true);
+        context.charge = OptionalInt.of(75);
+        review.preview(base, context);
+        var candidate = review.candidate().id();
+        var selected = review.select(candidate, StrategyEvaluationEngine.Route.REQUIRED);
+        review.cancel();
+        assertEquals(INVALID_CANDIDATE, review.confirm(candidate, selected.id(), base, context).status());
+
+        review.preview(base, context);
+        candidate = review.candidate().id();
+        selected = review.select(candidate, StrategyEvaluationEngine.Route.REQUIRED);
+        context.tick += 60_000;
+        assertEquals(STALE, review.confirm(candidate, selected.id(), base, context).status());
+
+        review.preview(base, context);
+        candidate = review.candidate().id();
+        selected = review.select(candidate, StrategyEvaluationEngine.Route.REQUIRED);
+        context.stored = base.editMinimum("65");
+        assertEquals(CONFLICT, review.confirm(candidate, selected.id(), base, context).status());
+        assertEquals(0, context.writes);
+    }
+
+    @Test public void strategyConfirmationRefusesChangedReadingsAndUnavailableChargingRoutes() {
+        var review = new AdaptivePlanningEngine.Review(true, true);
+        context.charge = OptionalInt.of(75);
+        review.preview(base, context);
+        var candidate = review.candidate().id();
+        var selected = review.select(candidate, StrategyEvaluationEngine.Route.REQUIRED);
+        context.charge = OptionalInt.of(74);
+        assertEquals(CONTEXT_CHANGED, review.confirm(candidate, selected.id(), base, context).status());
+        context.charge = OptionalInt.of(40);
+        review.preview(base, context);
+        assertNull(review.select(review.candidate().id(), StrategyEvaluationEngine.Route.REQUIRED));
+        assertEquals(STRATEGY_UNAVAILABLE, review.confirm(review.candidate().id(), base, context).status());
+        assertEquals(0, context.writes);
     }
 
     private AdaptivePlanningEngine.Outcome preview() {
