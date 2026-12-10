@@ -22,4 +22,15 @@
     <string name="local_execution_version">計画の版 %1$d。%2$s</string>
     <string name="local_execution_clock_receipt">端末の時計：出発まで %1$d 秒（%2$s 時点）</string>
     <string name="local_execution_battery_receipt">Battery Manager：%1$d%%（%2$s 時点）</string>
+    <string name="local_execution_step_scope">出発時刻の確認を許可しますか？バッテリー残量と記録の照合には個別の確認が必要です。</string>
+    <string name="local_execution_step_time">出発までの時間を確認</string>
+    <string name="local_execution_step_battery">バッテリー残量を確認</string>
+    <string name="local_execution_step_evidence">両方の記録を照合</string>
+    <string name="local_execution_waiting">確認待ちです。</string>
+    <string name="local_execution_operation_status">%1$s · %2$s</string>
+    <string name="local_execution_operation_pending">未開始</string>
+    <string name="local_execution_operation_completed">確認済み</string>
+    <string name="local_execution_operation_failed">未確認</string>
+    <string name="local_execution_operation_blocked">ブロック済み</string>
+    <string name="local_execution_evidence_receipt">端末内の記録を照合しました（%1$s）</string>
 </resources>

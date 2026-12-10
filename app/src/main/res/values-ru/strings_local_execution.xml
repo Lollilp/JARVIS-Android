@@ -22,4 +22,15 @@
     <string name="local_execution_version">Версия плана %1$d. %2$s</string>
     <string name="local_execution_clock_receipt">Часы устройства: до выхода %1$d с на момент проверки (%2$s)</string>
     <string name="local_execution_battery_receipt">Диспетчер батареи: %1$d%% на момент проверки (%2$s)</string>
+    <string name="local_execution_step_scope">Разрешить проверку времени до выхода? Проверка заряда и сверка журнала потребуют отдельных подтверждений.</string>
+    <string name="local_execution_step_time">Проверить время до выхода</string>
+    <string name="local_execution_step_battery">Проверить заряд</string>
+    <string name="local_execution_step_evidence">Сверить обе записи</string>
+    <string name="local_execution_waiting">Ожидается подтверждение.</string>
+    <string name="local_execution_operation_status">%1$s · %2$s</string>
+    <string name="local_execution_operation_pending">Не начато</string>
+    <string name="local_execution_operation_completed">Подтверждено</string>
+    <string name="local_execution_operation_failed">Не подтверждено</string>
+    <string name="local_execution_operation_blocked">Заблокировано</string>
+    <string name="local_execution_evidence_receipt">Локальный журнал сверен в %1$s</string>
 </resources>

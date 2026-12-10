@@ -149,7 +149,7 @@ internal fun GoalSessionCard(activity: Activity) {
             }
             if (!focused) return@Column
             if (LocalExecutionEngine.enabled()) {
-                LocalPreDepartureCheck(activity, session, candidate != null)
+                LocalPreDepartureCheck(activity, session, candidate != null, inputRevision)
             }
             if (question == Question.GOAL) {
                 Button(onClick = { update(CoreGoalSession.start(Goal.PREPARE_PHONE)) }) {
@@ -193,6 +193,7 @@ internal fun GoalSessionCard(activity: Activity) {
                 Button(
                     onClick = {
                         if (CorePhonePlanning.canPreviewRevision(session)) {
+                            if (LocalExecutionEngine.orchestrationEnabled()) inputRevision.incrementAndGet()
                             showRevision(CorePhonePlanning.previewGoalRevision(activity, review, session))
                         } else {
                             update(CorePhonePlanning.requestGoalPlan(activity, session))

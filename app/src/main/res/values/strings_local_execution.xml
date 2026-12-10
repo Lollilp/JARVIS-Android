@@ -22,4 +22,15 @@
     <string name="local_execution_version">Plan version %1$d. %2$s</string>
     <string name="local_execution_clock_receipt">Device clock at %2$s · time to departure (s): %1$d</string>
     <string name="local_execution_battery_receipt">Battery Manager: %1$d%% at %2$s</string>
+    <string name="local_execution_step_scope">Allow the departure time check? Charge and log verification require their own confirmation.</string>
+    <string name="local_execution_step_time">Check time to departure</string>
+    <string name="local_execution_step_battery">Check battery charge</string>
+    <string name="local_execution_step_evidence">Verify both recorded checks</string>
+    <string name="local_execution_waiting">Waiting for confirmation.</string>
+    <string name="local_execution_operation_status">%1$s · %2$s</string>
+    <string name="local_execution_operation_pending">Not started</string>
+    <string name="local_execution_operation_completed">Verified</string>
+    <string name="local_execution_operation_failed">Unconfirmed</string>
+    <string name="local_execution_operation_blocked">Blocked</string>
+    <string name="local_execution_evidence_receipt">Local log verified at %1$s</string>
 </resources>

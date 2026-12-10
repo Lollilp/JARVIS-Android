@@ -11,12 +11,14 @@ import androidx.lifecycle.LifecycleOwner;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 import com.desmond.gptwake.AdaptivePlanningEngine.Status;
@@ -253,8 +255,13 @@ public final class CorePhonePlanning {
     }
 
     public static LocalExecutionEngine localExecution(Activity activity) {
+        return localExecution(activity, () -> 0);
+    }
+
+    public static LocalExecutionEngine localExecution(Activity activity, LongSupplier revision) {
         boolean enabled = LocalExecutionEngine.enabled();
-        return new LocalExecutionEngine(enabled, new LocalExecutionEngine.Context() {
+        boolean orchestrated = LocalExecutionEngine.orchestrationEnabled();
+        return new LocalExecutionEngine(enabled, orchestrated, new LocalExecutionEngine.Context() {
             @Override public boolean androidAvailable() { return mayCapture(activity); }
 
             @Override public boolean isCurrent(CoreGoalSession expected) {
@@ -263,21 +270,26 @@ public final class CorePhonePlanning {
                         && expected.latestStrategy() != null && GoalPreferences.read(store).matches(expected);
             }
 
+            @Override public long revision() { return revision.getAsLong(); }
             @Override public long elapsed() { return SystemClock.elapsedRealtime(); }
             @Override public ZonedDateTime now() { return ZonedDateTime.now(); }
             @Override public OptionalInt battery() { return CoreBatteryReader.read(activity); }
-        }, enabled ? executionJournal(activity) : null);
+        }, enabled ? executionJournal(activity, orchestrated) : null);
     }
 
     /** History is observational. Opening it does not grant a run or read the battery. */
     public static List<LocalExecutionEngine.Receipt> localExecutionHistory(Activity activity) throws IOException {
         if (!LocalExecutionEngine.enabled() || !mayCapture(activity)) return List.of();
-        var history = executionJournal(activity).readHistory();
-        return mayCapture(activity) ? history : List.of();
+        boolean orchestrated = LocalExecutionEngine.orchestrationEnabled();
+        var history = new ArrayList<>(executionJournal(activity, false).readHistory());
+        if (orchestrated) history.addAll(executionJournal(activity, true).readHistory());
+        return mayCapture(activity) ? List.copyOf(history) : List.of();
     }
 
-    private static LocalExecutionJournal executionJournal(Activity activity) {
-        return new LocalExecutionJournal(activity.getNoBackupFilesDir().toPath().resolve("predeparture-v1.bin"));
+    private static LocalExecutionJournal executionJournal(Activity activity, boolean orchestrated) {
+        var path = activity.getNoBackupFilesDir().toPath().resolve(
+                orchestrated ? "predeparture-v2.bin" : "predeparture-v1.bin");
+        return new LocalExecutionJournal(path, orchestrated);
     }
 
     static boolean mayCapture(Activity activity) {

@@ -19,30 +19,41 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
 /** Private, bounded audit history. The on-disk state never grants authority to resume. */
 final class LocalExecutionJournal implements Journal {
-    private static final int FORMAT = 1;
+    private static final int LEGACY_FORMAT = 1;
+    private static final int ORCHESTRATION_FORMAT = 2;
     private static final int MAX_COMPLETED = 10;
     private static final int MAX_BYTES = 4096;
     private static final int DIGEST_BYTES = 32;
     private static final HashMap<Path, UUID> ACTIVE = new HashMap<>();
     private final Path path;
+    private final Path lease;
+    private final boolean orchestrated;
 
     LocalExecutionJournal(Path path) {
+        this(path, false);
+    }
+
+    LocalExecutionJournal(Path path, boolean orchestrated) {
         this.path = path.toAbsolutePath().normalize();
+        this.orchestrated = orchestrated;
+        // Both versions represent the same local execution scope.
+        this.lease = orchestrated ? this.path.resolveSibling("predeparture-v1.bin") : this.path;
     }
 
     @Override public boolean begin(Receipt receipt) throws IOException {
         synchronized (ACTIVE) {
-            if (ACTIVE.containsKey(path)) return false;
+            if (ACTIVE.containsKey(lease)) return false;
             var history = new ArrayList<>(readHistory());
             history.add(receipt);
             write(history);
-            ACTIVE.put(path, receipt.sessionId());
+            ACTIVE.put(lease, receipt.sessionId());
             return true;
         }
     }
@@ -50,7 +61,7 @@ final class LocalExecutionJournal implements Journal {
     @Override public void replace(Receipt expected, Receipt next) throws IOException {
         synchronized (ACTIVE) {
             var history = new ArrayList<>(read());
-            if (!expected.sessionId().equals(ACTIVE.get(path)) || history.isEmpty()
+            if (!expected.sessionId().equals(ACTIVE.get(lease)) || history.isEmpty()
                     || !Objects.equals(history.get(history.size() - 1), expected)) {
                 throw new IOException("Execution journal conflict");
             }
@@ -61,7 +72,7 @@ final class LocalExecutionJournal implements Journal {
 
     @Override public void release(UUID id) {
         synchronized (ACTIVE) {
-            ACTIVE.remove(path, id);
+            ACTIVE.remove(lease, id);
         }
     }
 
@@ -69,7 +80,7 @@ final class LocalExecutionJournal implements Journal {
         synchronized (ACTIVE) {
             var rows = new ArrayList<Receipt>();
             for (var row : read()) {
-                rows.add(row.status() == Status.RUNNING && !row.sessionId().equals(ACTIVE.get(path))
+                rows.add(row.status() == Status.RUNNING && !row.sessionId().equals(ACTIVE.get(lease))
                         ? row.stop(Status.INTERRUPTED) : row);
             }
             return List.copyOf(rows);
@@ -81,19 +92,32 @@ final class LocalExecutionJournal implements Journal {
         var retained = history.subList(Math.max(0, history.size() - limit), history.size());
         var bytes = new ByteArrayOutputStream();
         try (var output = new DataOutputStream(bytes)) {
-            output.writeByte(FORMAT);
+            output.writeByte(orchestrated ? ORCHESTRATION_FORMAT : LEGACY_FORMAT);
             output.writeByte(retained.size());
-            for (var row : retained) {
+            for (int i = 0; i < retained.size(); i++) {
+                var row = retained.get(i);
+                if (row.orchestrated() != orchestrated) throw new IOException("Journal mode mismatch");
+                validate(row, i == retained.size() - 1);
                 writeId(output, row.sessionId());
                 writeId(output, row.planId());
                 output.writeLong(row.version());
                 output.writeUTF(row.status().name());
-                writeObservation(output, row.departure());
-                writeObservation(output, row.battery());
+                if (orchestrated) {
+                    for (var operation : row.operations()) {
+                        output.writeUTF(operation.check().name());
+                        output.writeUTF(operation.state().name());
+                        output.writeLong(operation.startedAtMs());
+                        writeObservation(output, operation.observation());
+                    }
+                } else {
+                    writeObservation(output, row.departure());
+                    writeObservation(output, row.battery());
+                }
                 output.writeBoolean(row.cancelled());
             }
         }
         byte[] data = bytes.toByteArray();
+        if (data.length + DIGEST_BYTES > maxBytes()) throw new IOException("Journal size");
         var temp = Files.createTempFile(path.getParent(), "predeparture-", ".pending");
         try {
             try (var file = FileChannel.open(temp, StandardOpenOption.WRITE)) {
@@ -115,7 +139,7 @@ final class LocalExecutionJournal implements Journal {
     private List<Receipt> read() throws IOException {
         byte[] encoded;
         try (var file = Files.newInputStream(path)) {
-            byte[] limit = new byte[MAX_BYTES + 1];
+            byte[] limit = new byte[maxBytes() + 1];
             int length = 0;
             int n;
             while (length < limit.length && (n = file.read(limit, length, limit.length - length)) != -1) {
@@ -125,21 +149,31 @@ final class LocalExecutionJournal implements Journal {
         } catch (NoSuchFileException absent) {
             return List.of();
         }
-        if (encoded.length <= DIGEST_BYTES || encoded.length > MAX_BYTES) throw new IOException("Journal size");
+        if (encoded.length <= DIGEST_BYTES || encoded.length > maxBytes()) throw new IOException("Journal size");
         int length = encoded.length - DIGEST_BYTES;
         var data = Arrays.copyOf(encoded, length);
         if (!MessageDigest.isEqual(Arrays.copyOfRange(encoded, length, encoded.length), digest(data))) {
             throw new IOException("Journal checksum");
         }
         try (var input = new DataInputStream(new ByteArrayInputStream(data))) {
-            if (input.readUnsignedByte() != FORMAT) throw new IOException("Journal format");
+            int format = orchestrated ? ORCHESTRATION_FORMAT : LEGACY_FORMAT;
+            if (input.readUnsignedByte() != format) throw new IOException("Journal format");
             int count = input.readUnsignedByte();
             if (count == 0 || count > MAX_COMPLETED + 1) throw new IOException("Journal count");
             var receipts = new ArrayList<Receipt>(count);
+            var ids = new HashSet<UUID>();
             for (int i = 0; i < count; i++) {
-                var receipt = new Receipt(readId(input), readId(input), input.readLong(),
-                        Status.valueOf(input.readUTF()), readObservation(input, Source.DEVICE_CLOCK),
-                        readObservation(input, Source.BATTERY_MANAGER), input.readBoolean());
+                var id = readId(input);
+                if (orchestrated && !ids.add(id)) throw new IOException("Repeated session");
+                var plan = readId(input);
+                long version = input.readLong();
+                var status = Status.valueOf(input.readUTF());
+                var receipt = orchestrated ? new Receipt(id, plan, version, status, List.of(
+                        readOperation(input, Check.DEPARTURE_TIME, Source.DEVICE_CLOCK),
+                        readOperation(input, Check.BATTERY, Source.BATTERY_MANAGER),
+                        readOperation(input, Check.VERIFY_LOCAL_EVIDENCE, Source.LOCAL_JOURNAL)), input.readBoolean())
+                        : new Receipt(id, plan, version, status, readObservation(input, Source.DEVICE_CLOCK),
+                                readObservation(input, Source.BATTERY_MANAGER), input.readBoolean());
                 validate(receipt, i == count - 1);
                 receipts.add(receipt);
             }
@@ -150,7 +184,22 @@ final class LocalExecutionJournal implements Journal {
         }
     }
 
+    private int maxBytes() { return orchestrated ? MAX_BYTES * 2 : MAX_BYTES; }
+
+    private static Operation readOperation(DataInputStream input, Check check, Source source) throws IOException {
+        if (!input.readUTF().equals(check.name())) throw new IOException("Invalid operation order");
+        var state = OperationState.valueOf(input.readUTF());
+        return new Operation(check, state, input.readLong(), readObservation(input, source));
+    }
+
     private static void validate(Receipt row, boolean last) throws IOException {
+        if (row.version() < 1 || row.cancelled() != (row.status() == Status.CANCELLED)) {
+            throw new IOException("Invalid journal state");
+        }
+        if (row.orchestrated()) {
+            validateOrchestration(row, last);
+            return;
+        }
         var time = row.departure().result();
         var battery = row.battery().result();
         var status = row.status();
@@ -166,9 +215,66 @@ final class LocalExecutionJournal implements Journal {
                             && (battery == Result.PENDING || time == Result.VERIFIED && battery == Result.UNCONFIRMED);
             default -> false;
         };
-        if (!valid || row.version() < 1 || row.cancelled() != (status == Status.CANCELLED)) {
-            throw new IOException("Invalid journal state");
+        if (!valid) throw new IOException("Invalid journal state");
+    }
+
+    private static void validateOrchestration(Receipt row, boolean last) throws IOException {
+        Operation frontier = null;
+        long previous = 0;
+        int index = 0;
+        for (var operation : row.operations()) {
+            if (operation.check().ordinal() != index++) throw new IOException("Invalid operation order");
+            validateObservation(operation);
+            if (operation.startedAtMs() != 0 && operation.startedAtMs() < previous) {
+                throw new IOException("Invalid observation order");
+            }
+            if (operation.state() == OperationState.COMPLETED && frontier == null) {
+                previous = operation.observation().receivedAtMs();
+                continue;
+            }
+            if (frontier == null) frontier = operation;
+            else if (operation.state() != OperationState.PENDING) throw new IOException("Operation beyond frontier");
         }
+        var state = frontier == null ? OperationState.COMPLETED : frontier.state();
+        boolean valid = switch (row.status()) {
+            case RUNNING -> last && (state == OperationState.READY || state == OperationState.RUNNING);
+            case CHECKS_PASSED -> state == OperationState.COMPLETED;
+            case DEADLINE_BLOCKED -> state == OperationState.BLOCKED && frontier.check() == Check.DEPARTURE_TIME
+                    && frontier.observation().result() == Result.BLOCKED;
+            case CHARGE_BLOCKED -> state == OperationState.BLOCKED && frontier.check() == Check.BATTERY
+                    && frontier.observation().result() == Result.BLOCKED;
+            case CANCELLED -> state == OperationState.CANCELLED;
+            case PLAN_CHANGED, STALE, ANDROID_UNAVAILABLE -> state == OperationState.BLOCKED
+                    && frontier.observation().result() != Result.BLOCKED;
+            case CLOCK_UNAVAILABLE, INTERRUPTED -> state == OperationState.FAILED;
+            case CHARGE_UNAVAILABLE -> state == OperationState.FAILED && frontier.check() == Check.BATTERY;
+            default -> false;
+        };
+        if (!valid) throw new IOException("Invalid orchestration state");
+    }
+
+    private static void validateObservation(Operation operation) throws IOException {
+        var value = operation.observation();
+        long start = operation.startedAtMs();
+        boolean noResult = value.source() == null && value.receivedAtMs() == 0 && value.value() == 0;
+        boolean noObservation = noResult && value.result() == (start == 0 ? Result.PENDING : Result.UNCONFIRMED);
+        var source = switch (operation.check()) {
+            case DEPARTURE_TIME -> Source.DEVICE_CLOCK;
+            case BATTERY -> Source.BATTERY_MANAGER;
+            case VERIFY_LOCAL_EVIDENCE -> Source.LOCAL_JOURNAL;
+        };
+        boolean measured = start > 0 && value.source() == source && value.receivedAtMs() >= start
+                && (source != Source.BATTERY_MANAGER || CoreBatteryStatus.capacity((int) value.value()).isPresent()
+                    && value.value() == (int) value.value())
+                && (source != Source.LOCAL_JOURNAL || value.value() == 0);
+        boolean valid = switch (operation.state()) {
+            case PENDING, READY -> start == 0 && noObservation;
+            case RUNNING -> start > 0 && noResult && value.result() == Result.IN_PROGRESS;
+            case COMPLETED -> measured && value.result() == Result.VERIFIED;
+            case BLOCKED -> (measured && value.result() == Result.BLOCKED) || noObservation;
+            case CANCELLED, FAILED -> noObservation;
+        };
+        if (start < 0 || !valid) throw new IOException("Invalid operation result");
     }
 
     private static void writeObservation(DataOutputStream output, Observation value) throws IOException {

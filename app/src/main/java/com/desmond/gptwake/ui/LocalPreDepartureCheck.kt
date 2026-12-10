@@ -26,7 +26,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.desmond.gptwake.CoreGoalSession
 import com.desmond.gptwake.CorePhonePlanning
 import com.desmond.gptwake.LocalExecutionEngine
+import com.desmond.gptwake.LocalExecutionEngine.Check
 import com.desmond.gptwake.LocalExecutionEngine.Offer
+import com.desmond.gptwake.LocalExecutionEngine.OperationState
+import com.desmond.gptwake.LocalExecutionEngine.Outcome
+import com.desmond.gptwake.LocalExecutionEngine.StepOffer
 import com.desmond.gptwake.LocalExecutionEngine.Receipt
 import com.desmond.gptwake.LocalExecutionEngine.Status
 import com.desmond.gptwake.R
@@ -36,12 +40,15 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 @Composable
-internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession, reviewing: Boolean) {
-    val engine = remember(activity) {
+internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession, reviewing: Boolean,
+                                    inputRevision: AtomicLong) {
+    val orchestrated = LocalExecutionEngine.orchestrationEnabled()
+    val engine = remember(activity, inputRevision) {
         try {
-            CorePhonePlanning.localExecution(activity)
+            CorePhonePlanning.localExecution(activity, inputRevision::get)
         } catch (_: RuntimeException) {
             null
         }
@@ -52,6 +59,8 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
     }
     var offer by remember { mutableStateOf<Offer?>(null) }
     var run by remember { mutableStateOf<UUID?>(null) }
+    var nextApproval by remember { mutableStateOf<StepOffer?>(null) }
+    var visibleSession by remember { mutableStateOf<UUID?>(null) }
     var status by remember { mutableStateOf<Status?>(null) }
     var history by remember { mutableStateOf<List<Receipt>>(emptyList()) }
     var monitored by remember { mutableStateOf(false) }
@@ -69,16 +78,31 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
         }
     }
 
+    fun showOutcome(outcome: Outcome) {
+        status = outcome.status()
+        run = when (outcome.status()) {
+            Status.RUNNING, Status.AWAITING_APPROVAL -> outcome.sessionId()
+            else -> null
+        }
+        nextApproval = if (outcome.status() == Status.AWAITING_APPROVAL) {
+            engine.nextApproval(outcome.sessionId())
+        } else null
+        if (orchestrated && outcome.sessionId() != null) visibleSession = outcome.sessionId()
+        if ((orchestrated || showHistory) && status != Status.JOURNAL_UNAVAILABLE) refresh()
+    }
+
     fun stop(hideHistory: Boolean = false) {
         val stopping = offer != null || run != null
         val outcome = engine.cancel()
         offer = null
         run = null
+        nextApproval = null
         if (stopping) status = outcome.status()
         if (hideHistory) {
             showHistory = false
             history = emptyList()
-        } else if (stopping && showHistory) {
+            visibleSession = null
+        } else if (stopping && (orchestrated || showHistory) && status != Status.JOURNAL_UNAVAILABLE) {
             refresh()
         }
     }
@@ -116,6 +140,7 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
     }
 
     LaunchedEffect(run) {
+        if (orchestrated) return@LaunchedEffect
         val id = run ?: return@LaunchedEffect
         while (run == id) {
             withFrameNanos { }
@@ -136,16 +161,26 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
             }
         }
         offer?.let { offered ->
-            Text(stringResource(R.string.local_execution_scope))
+            Text(stringResource(if (orchestrated) R.string.local_execution_step_scope else R.string.local_execution_scope))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
-                    val result = engine.confirm(offered)
-                    if (result.status() == Status.RUNNING) run = result.sessionId()
-                    status = result.status()
-                    offer = null
-                }) { Text(stringResource(R.string.local_execution_confirm)) }
+                    if (offer === offered) {
+                        offer = null
+                        showOutcome(engine.confirm(offered))
+                    }
+                }) {
+                    Text(stringResource(if (orchestrated) R.string.local_execution_step_time else R.string.local_execution_confirm))
+                }
                 OutlinedButton(onClick = { stop() }) { Text(stringResource(R.string.local_execution_cancel)) }
             }
+        }
+        nextApproval?.let { approval ->
+            Button(onClick = {
+                if (nextApproval === approval) {
+                    nextApproval = null
+                    showOutcome(engine.confirmStep(approval))
+                }
+            }) { Text(stringResource(executionCheck(approval.check()))) }
         }
     }
     if (run != null) {
@@ -160,31 +195,66 @@ internal fun LocalPreDepartureCheck(activity: Activity, session: CoreGoalSession
             Text(stringResource(if (showHistory) R.string.local_execution_history_close else R.string.local_execution_history))
         }
     }
-    if (showHistory) {
-        if (history.isEmpty() && status != Status.JOURNAL_UNAVAILABLE) {
+    if (monitored && (showHistory || visibleSession != null)) {
+        if (showHistory && history.isEmpty() && status != Status.JOURNAL_UNAVAILABLE) {
             Text(stringResource(R.string.local_execution_history_empty))
         }
         val formatter = remember {
             DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
         }
-        history.asReversed().forEach { receipt ->
-            Text(stringResource(R.string.local_execution_version, receipt.version(), stringResource(executionStatus(receipt.status()))))
-            val time = receipt.departure()
-            if (time.source() != null) {
-                Text(stringResource(R.string.local_execution_clock_receipt, time.value(),
-                    formatter.format(Instant.ofEpochMilli(time.receivedAtMs()))))
-            }
-            val battery = receipt.battery()
-            if (battery.source() != null) {
-                Text(stringResource(R.string.local_execution_battery_receipt, battery.value(),
-                    formatter.format(Instant.ofEpochMilli(battery.receivedAtMs()))))
-            }
+        val receipts = if (showHistory) history.asReversed() else history.filter { it.sessionId() == visibleSession }
+        for (receipt in receipts) ExecutionReceipt(receipt, formatter)
+    }
+}
+
+@Composable
+private fun ExecutionReceipt(receipt: Receipt, formatter: DateTimeFormatter) {
+    val status = if (receipt.orchestrated() && receipt.status() == Status.RUNNING) {
+        Status.AWAITING_APPROVAL
+    } else receipt.status()
+    Text(stringResource(R.string.local_execution_version, receipt.version(), stringResource(executionStatus(status))))
+    if (receipt.orchestrated()) {
+        for (operation in receipt.operations()) {
+            Text(stringResource(R.string.local_execution_operation_status, stringResource(executionCheck(operation.check())),
+                stringResource(operationState(operation.state()))))
+        }
+        val evidence = receipt.operations().last().observation()
+        if (evidence.source() != null) {
+            Text(stringResource(R.string.local_execution_evidence_receipt,
+                formatter.format(Instant.ofEpochMilli(evidence.receivedAtMs()))))
         }
     }
+    val time = receipt.departure()
+    if (time.source() != null) {
+        Text(stringResource(R.string.local_execution_clock_receipt, time.value(),
+            formatter.format(Instant.ofEpochMilli(time.receivedAtMs()))))
+    }
+    val battery = receipt.battery()
+    if (battery.source() != null) {
+        Text(stringResource(R.string.local_execution_battery_receipt, battery.value(),
+            formatter.format(Instant.ofEpochMilli(battery.receivedAtMs()))))
+    }
+}
+
+private fun executionCheck(check: Check): Int = when (check) {
+    Check.DEPARTURE_TIME -> R.string.local_execution_step_time
+    Check.BATTERY -> R.string.local_execution_step_battery
+    Check.VERIFY_LOCAL_EVIDENCE -> R.string.local_execution_step_evidence
+}
+
+private fun operationState(state: OperationState): Int = when (state) {
+    OperationState.PENDING -> R.string.local_execution_operation_pending
+    OperationState.READY -> R.string.local_execution_waiting
+    OperationState.RUNNING -> R.string.local_execution_running
+    OperationState.COMPLETED -> R.string.local_execution_operation_completed
+    OperationState.FAILED -> R.string.local_execution_operation_failed
+    OperationState.BLOCKED -> R.string.local_execution_operation_blocked
+    OperationState.CANCELLED -> R.string.local_execution_cancelled
 }
 
 private fun executionStatus(status: Status): Int = when (status) {
     Status.RUNNING -> R.string.local_execution_running
+    Status.AWAITING_APPROVAL -> R.string.local_execution_waiting
     Status.CHECKS_PASSED -> R.string.local_execution_passed
     Status.CANCELLED -> R.string.local_execution_cancelled
     Status.STALE, Status.PLAN_CHANGED -> R.string.local_execution_stale
