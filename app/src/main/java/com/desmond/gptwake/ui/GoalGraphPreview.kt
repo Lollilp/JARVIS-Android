@@ -104,7 +104,7 @@ private fun GoalChangedSteps(label: Int, steps: List<Id>) {
     }
 }
 
-private fun goalStepTitle(id: Id): Int = when (id) {
+internal fun goalStepTitle(id: Id): Int = when (id) {
     Id.REVIEW_DEADLINE -> R.string.goal_graph_title_review_deadline
     Id.REVISE_DEADLINE -> R.string.goal_graph_title_revise_deadline
     Id.CHECK_CHARGE -> R.string.goal_graph_title_check_charge

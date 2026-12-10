@@ -8,10 +8,7 @@ import com.desmond.gptwake.GoalStep.Input;
 import com.desmond.gptwake.GoalStep.Rationale;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.EnumSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import static com.desmond.gptwake.GoalStep.Condition.ALWAYS;
@@ -109,34 +106,6 @@ public final class GoalDecompositionEngine {
 
     /** Stable topological ordering. Template order resolves ties between independent steps. */
     static List<GoalStep> order(Goal goal, List<GoalStep> steps) {
-        Map<Id, GoalStep> byId = new LinkedHashMap<>();
-        for (var step : steps) {
-            if (step.goalId() != goal || byId.putIfAbsent(step.stepId(), step) != null) {
-                throw new IllegalArgumentException("Mismatched goal or duplicate step");
-            }
-        }
-        for (var step : byId.values()) {
-            var dependencies = EnumSet.noneOf(Id.class);
-            for (var edge : step.dependencies()) {
-                var parent = byId.get(edge.stepId());
-                if (parent == null || !dependencies.add(edge.stepId()) || edge.stepId() == step.stepId()
-                        || (edge.onlyIfActive() && parent.type() != CONDITIONAL)
-                        || (step.type() != OPTIONAL && parent.type() == OPTIONAL)
-                        || (step.type() == REQUIRED && parent.type() == CONDITIONAL && !edge.onlyIfActive())) {
-                    throw new IllegalArgumentException("Invalid goal dependency");
-                }
-            }
-        }
-        var ordered = new ArrayList<GoalStep>(steps.size());
-        var emitted = EnumSet.noneOf(Id.class);
-        while (ordered.size() < steps.size()) {
-            var next = byId.values().stream()
-                    .filter(step -> !emitted.contains(step.stepId()))
-                    .filter(step -> step.dependencies().stream().allMatch(edge -> emitted.contains(edge.stepId())))
-                    .findFirst().orElseThrow(() -> new IllegalArgumentException("Cyclic goal dependencies"));
-            ordered.add(next);
-            emitted.add(next.stepId());
-        }
-        return List.copyOf(ordered);
+        return GoalDependencyEngine.order(goal, steps);
     }
 }

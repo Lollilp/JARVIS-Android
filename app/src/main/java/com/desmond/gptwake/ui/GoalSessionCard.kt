@@ -32,6 +32,7 @@ import com.desmond.gptwake.CoreGoalSession.Question
 import com.desmond.gptwake.CoreGoalMemory
 import com.desmond.gptwake.CorePhonePlanning
 import com.desmond.gptwake.GoalDecompositionEngine
+import com.desmond.gptwake.GoalPlanAnalysis
 import com.desmond.gptwake.R
 import java.time.ZonedDateTime
 import java.util.concurrent.atomic.AtomicLong
@@ -163,8 +164,12 @@ internal fun GoalSessionCard(activity: Activity) {
                         )
                     }
                     val graph = session.goalPlan()
-                    if (decompositionEnabled && graph != null) GoalGraphPreview(graph, session.previousGoalPlan())
-                    else PlanPreview(plan)
+                    if (decompositionEnabled && graph != null) {
+                        GoalGraphPreview(graph, session.previousGoalPlan())
+                        remember(session) { GoalPlanAnalysis.forSession(session) }?.let { GoalPlanAnalysisPreview(it) }
+                    } else {
+                        PlanPreview(plan)
+                    }
                 }
             }
         }
