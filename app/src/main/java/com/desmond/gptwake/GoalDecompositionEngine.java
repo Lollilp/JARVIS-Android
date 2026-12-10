@@ -9,6 +9,7 @@ import com.desmond.gptwake.GoalStep.Rationale;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import static com.desmond.gptwake.GoalStep.Condition.ALWAYS;
@@ -108,7 +109,7 @@ public final class GoalDecompositionEngine {
                     List.of(Input.OBSERVED_CHARGE), ALWAYS, ALWAYS, Rationale.SECOND_OPINION));
         }
         if (previous != null) steps.replaceAll(step -> previous.steps().stream()
-                .filter(step::equals).findFirst().orElse(step));
+                .filter(old -> Objects.equals(old, step)).findFirst().orElse(step));
         return new GoalPlan(planId, goal, version, createdAt, snapshot.capturedAt().toInstant(),
                 snapshot, steps, status);
     }
